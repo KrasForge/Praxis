@@ -138,6 +138,32 @@ idempotency keys make this safe. An effect left in `applying` is reported as
 applied again. Reconcile it with
 `POST /v1/processes/{id}/effects/{effect_id}/reconcile`.
 
+### Signed decisions
+
+A reviewer can also decide in Modulo, which signs the decision
+(`modulo.approval.decision.v1`, Ed25519). List the signer's public key in
+`host.toml`; the key in an envelope is never trusted (ADR 0007):
+
+```toml
+[[decision_signers]]
+id = "modulo-server"
+client = "review"                  # the signed actor becomes review/<actor>
+public_key = "MCowBQYDK2VwAyEA..." # base64 SubjectPublicKeyInfo
+```
+
+| Route | Role | What it does |
+| --- | --- | --- |
+| `GET /v1/effects/pending` | `approve` | Pending effects the caller may see, across processes |
+| `GET /v1/effects/events` | `approve` | SSE of `effect.*` events; resume with `after` or `Last-Event-ID` |
+| `POST /v1/effects/{effect_id}/decision` | `approve` | `{"envelope": ...}`: verify, decide, and apply an approved effect once |
+
+The statement must name the effect's id, current version, process, attempt and
+`evidenceDigest` (SHA-256 of the effect's id, process, attempt, kind, target and
+payload as sorted compact JSON). The signed person must be an approver under
+`[[effect_policy]]`. Replaying a settled decision returns the stored response
+without executing again; a different statement under the same `idempotencyKey`
+answers 409.
+
 ## Plans
 
 The host registers the `plan` validator (see

@@ -17,3 +17,4 @@ the decision.
 | [0004](0004-single-controller-ownership.md) | A single controller owns each store | Accepted |
 | [0005](0005-recover-staged-candidate-transactions.md) | Recover staged candidate transactions from the journal | Accepted |
 | [0006](0006-retention-excludes-the-journal.md) | Retention removes files, never the journal | Accepted |
+| [0007](0007-signed-reviewer-decisions.md) | Reviewers decide effects with signed statements | Accepted |

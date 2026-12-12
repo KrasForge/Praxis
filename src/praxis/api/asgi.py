@@ -3,7 +3,7 @@
 import asyncio
 import json
 from urllib.parse import parse_qs
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any
 
 from praxis.api.auth import Actor, SecurityHooks
@@ -38,7 +38,7 @@ class Application:
             parts = scope["path"].strip("/").split("/")
             headers = {key.lower(): value for key, value in scope.get("headers", [])}
             action = ("health" if parts == ["v1", "health"] else "submit" if scope["method"] == "POST" and parts == ["v1", "processes"] else
-                      "inspect" if len(parts) < 4 else parts[3])
+                      "approvals" if parts[:2] == ["v1", "effects"] else "inspect" if len(parts) < 4 else parts[3])
             identity = parts[2] if len(parts) >= 3 and parts[:2] == ["v1", "processes"] else None
             try:
                 actor = self.security.authenticate({k.decode(): v.decode() for k, v in headers.items()})
@@ -59,6 +59,12 @@ class Application:
                 tree = query.get("tree", ["false"])[0] == "true"
                 self.service.events(parts[2], tree=tree, after=after)
                 await self.stream_response(parts[2], tree, after, receive, send)
+                return
+            if scope["method"] == "GET" and parts == ["v1", "effects", "events"]:
+                query = parse_qs(scope.get("query_string", b"").decode())
+                after = int(query.get("after", [headers.get(b"last-event-id", b"0").decode()])[0])
+                self.service.effect_events(actor.identity, after)  # validates before the stream opens
+                await self.stream_events(self.service.stream_effects(actor.identity, after), receive, send)
                 return
             body = bytearray()
             while True:
@@ -105,6 +111,10 @@ class Application:
             result = self.service.submit(data, key, actor=actor.identity)
             return (200 if result["duplicate"] else 202), result
         parts = path.strip("/").split("/")
+        if method == "GET" and parts == ["v1", "effects", "pending"]:
+            return 200, self.service.pending_effects(actor.identity)
+        if method == "POST" and len(parts) == 4 and parts[:2] == ["v1", "effects"] and parts[3] == "decision":
+            return await self.service.decide_effect(parts[2], data, actor.identity)
         if method == "POST" and len(parts) == 4 and parts[:2] == ["v1", "processes"] and parts[3] == "control":
             return 200, await self.service.control(parts[2], data)
         if len(parts) == 4 and parts[:2] == ["v1", "processes"]:
@@ -129,13 +139,15 @@ class Application:
 
     async def stream_response(self, process_id: str, tree: bool, after: int,
                               receive: Receive, send: Send) -> None:
+        await self.stream_events(self.service.stream(process_id, tree=tree, after=after), receive, send)
+
+    async def stream_events(self, iterator: AsyncGenerator[StoredEvent, None], receive: Receive, send: Send) -> None:
         await send({"type": "http.response.start", "status": 200,
                     "headers": [(b"content-type", b"text/event-stream"), (b"cache-control", b"no-cache")]})
         async def disconnected() -> None:
             while (await receive())["type"] != "http.disconnect":
                 pass
         disconnect = asyncio.create_task(disconnected())
-        iterator = self.service.stream(process_id, tree=tree, after=after)
         pending: asyncio.Future[StoredEvent] | None = None
         try:
             while True:

@@ -178,6 +178,36 @@ class ControlPlane:
         return {"approvals": [json.loads(effect.to_json()) for effect in self.effects.pending()
                               if effect.process_id in family and self.may_see(actor, effect)]}
 
+    def pending_effects(self, actor: str | None) -> dict[str, Any]:
+        """Every effect awaiting a decision that ``actor`` may see, across processes (PRAXIS-02)."""
+        if self.effects is None:
+            raise APIError(503, "effect_service_unavailable")
+        return {"effects": [json.loads(effect.to_json()) for effect in self.effects.pending()
+                            if self.may_see(actor, effect)]}
+
+    def effect_events(self, actor: str | None, after: int = 0) -> tuple[tuple[StoredEvent, ...], int]:
+        """Journaled ``effect.*`` events after ``after`` whose effect ``actor`` may see, and the cursor
+        to resume from (the last journal entry read, visible or not)."""
+        if type(after) is not int or after < 0:
+            raise APIError(422, "invalid_event_cursor")
+        if not isinstance(self.kernel.records, ProcessStore):
+            raise APIError(503, "event_store_unavailable")
+        entries = self.kernel.records.read_events(after=after)
+        visible = tuple(entry for entry in entries if entry.event.type.startswith("effect.")
+                        and "effect" in entry.event.payload
+                        and self.may_see(actor, Effect.from_json(entry.event.payload["effect"])))
+        return visible, (entries[-1].cursor if entries else after)
+
+    async def stream_effects(self, actor: str | None, after: int = 0) -> AsyncGenerator[StoredEvent, None]:
+        while True:
+            batch, after = self.effect_events(actor, after)
+            for entry in batch:
+                yield entry
+            await asyncio.sleep(0.05)
+
+    async def decide_effect(self, effect_id: str, data: dict[str, Any], actor: str) -> tuple[int, dict[str, Any]]:
+        raise APIError(503, "signed_decisions_unavailable")
+
     def may_see(self, actor: str | None, effect: Effect) -> bool:
         """Deployments narrow what a caller who does not own the process sees."""
         return True
