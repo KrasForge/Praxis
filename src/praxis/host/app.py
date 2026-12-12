@@ -19,11 +19,12 @@ from typing import Any
 
 from praxis.api.asgi import Application, Receive, Send
 from praxis.api.auth import Actor
-from praxis.api.service import APIError, ControlPlane
+from praxis.api.service import APIError, ControlPlane, receipt_dict
 from praxis.executors.fake import FakeExecutor
 from praxis.executors.local import LocalProcessExecutor
 from praxis.executors.protocol import Executor
 from praxis.host.auth import HostSecurity
+from praxis.host import decisions
 from praxis.host.config import HostConfig, HostConfigError, NoesisConfig, load_host_config
 from praxis.host.effects import HostEffects, build_adapters
 from praxis.host.limits import Limiter, Rejection
@@ -32,7 +33,7 @@ from praxis.kernel.authority import Authority
 from praxis.effects import require_reconcilable
 from praxis.kernel.effect_service import EffectAdapter, EffectService
 from praxis.kernel.capabilities import Resource
-from praxis.kernel.effects import Effect, EffectKind
+from praxis.kernel.effects import Effect, EffectKind, EffectStatus
 from praxis.kernel.planning import PlanMaterializer, PlanningError
 from praxis.storage.graphs import GraphStore
 from praxis.validators.command import CommandValidator
@@ -80,6 +81,75 @@ class HostControlPlane(ControlPlane):
         except PlanningError as exc:
             raise APIError(exc.status, exc.code) from None
         return {"process_id": process_id, **result, "started": started}
+
+    async def decide_effect(self, effect_id: str, data: dict[str, Any], actor: str) -> tuple[int, dict[str, Any]]:
+        """Apply a reviewer's signed decision (PRAXIS-02); see ``praxis.host.decisions``."""
+        if not self.config.decision_signers or self.effects is None:
+            raise APIError(503, "signed_decisions_unavailable")
+        effects = self.effects
+        try:
+            signed = decisions.authenticate(data.get("envelope"), self.config.decision_signers)
+        except decisions.DecisionError as exc:
+            raise APIError(exc.status, exc.code) from None
+        key = signed.fields["idempotencyKey"]
+        store = self.kernel.records
+        async with self.operation_locks.setdefault("decision:" + effect_id, asyncio.Lock()):
+            with store._transaction() as connection:  # type: ignore[union-attr]
+                connection.execute("CREATE TABLE IF NOT EXISTS host_effect_decisions (idempotency_key TEXT PRIMARY KEY, "
+                                   "effect_id TEXT NOT NULL, statement_digest TEXT NOT NULL, status INTEGER NOT NULL, "
+                                   "response TEXT NOT NULL)")
+                row = connection.execute("SELECT effect_id, statement_digest, status, response FROM host_effect_decisions "
+                                         "WHERE idempotency_key=?", (key,)).fetchone()
+            if row is not None:
+                if row[0] != effect_id or row[1] != signed.statement_digest:
+                    raise APIError(409, "decision_idempotency_conflict")
+                return int(row[2]), json.loads(row[3])  # a replay: the stored receipt, nothing executes again
+            try:
+                effect = effects.load(effect_id)
+            except ValueError:
+                raise APIError(404, "effect_not_found") from None
+            process = self.kernel.processes.get(effect.process_id)
+            if process is None or process.attempt_id != effect.attempt_id:
+                raise APIError(409, "stale_process_attempt")
+            settled = effect.status in {EffectStatus.APPROVED, EffectStatus.APPLYING, EffectStatus.APPLIED}
+            if not settled:
+                try:
+                    decision = decisions.bind(signed, effect)
+                    effect = effects.resolve_approval(effect_id, effect.version, decision.approved,
+                                                           actor=decision.actor, reason=decision.reason,
+                                                           expires_at=self.approval_expiry(effect))
+                except decisions.DecisionError as exc:
+                    raise APIError(exc.status, exc.code) from None
+                except PermissionError:
+                    raise APIError(403, "approver_not_authorized") from None
+                except (ValueError, TypeError, KeyError):
+                    raise APIError(409, "approval_rejected") from None
+            else:
+                # Re-driving after a crash: the statement must name this effect, approve it, and come
+                # from the person whose approval is on record.
+                try:
+                    decision = decisions.bind(signed, effect, revision=False)
+                except decisions.DecisionError as exc:
+                    raise APIError(exc.status, exc.code) from None
+                recorded = {record.actor for record in effects.approvals(effect_id) if record.decision == "approved"}
+                if not decision.approved or decision.actor not in recorded:
+                    raise APIError(409, "effect_already_decided")
+            receipt = None
+            if effect.status == EffectStatus.APPROVED or (settled and effect.status != EffectStatus.REJECTED):
+                receipt = await effects.apply(effect_id, effect.version)
+            current = effects.load(effect_id)
+            body = {"process_id": current.process_id, "effect": json.loads(current.to_json()),
+                    "receipt": None if receipt is None else receipt_dict(receipt),
+                    "decision": {"decision_id": signed.fields["decisionId"], "idempotency_key": key,
+                                 "actor": f"{signed.signer.client}/{signed.fields['actor']}",
+                                 "outcome": signed.fields["outcome"]}}
+            status = 200
+            if current.status in {EffectStatus.APPLIED, EffectStatus.REJECTED, EffectStatus.FAILED}:
+                # Only settled outcomes are stored; an uncertain one is re-driven by the next replay.
+                with store._transaction() as connection:  # type: ignore[union-attr]
+                    connection.execute("INSERT INTO host_effect_decisions VALUES (?,?,?,?,?)",
+                                       (key, effect_id, signed.statement_digest, status, json.dumps(body)))
+            return status, body
 
     def approval_expiry(self, effect: Effect) -> str | None:
         return None if self.policy is None else self.policy.expires_at(effect)

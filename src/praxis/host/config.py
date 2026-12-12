@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from praxis.host.decisions import DecisionSigner, parse_signer
+
 ROLES = frozenset({"submit", "read", "control", "approve", "publish", "health", "admin"})
 EFFECT_ADAPTERS = {"git_commit": "git", "message_send": "webhook", "artifact_publish": "http_put"}
 EFFECT_KINDS = frozenset({"file_write", "git_commit", "message_send", "artifact_publish"})
@@ -166,6 +168,7 @@ class HostConfig:
     effects: tuple[EffectAdapterConfig, ...] = ()
     effect_policy: tuple[EffectPolicyRule, ...] = ()
     planning: PlanningConfig = PlanningConfig()
+    decision_signers: tuple[DecisionSigner, ...] = ()
 
     def effect_rule(self, kind: str, target: str) -> EffectPolicyRule | None:
         """The most specific matching rule; None means deny."""
@@ -190,7 +193,7 @@ def load_host_config(path: Path) -> HostConfig:
 
 def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
     _closed("root", data, {"data_dir", "executors", "server", "clients", "noesis", "limits", "retention",
-                           "effects", "effect_policy", "planning"})
+                           "effects", "effect_policy", "planning", "decision_signers"})
     data_dir = _path("data_dir", data.get("data_dir"))
     if data_dir is None:
         raise HostConfigError("data_dir", "required")
@@ -203,7 +206,22 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
     noesis = None if "noesis" not in data else _noesis(data["noesis"])
     return HostConfig(data_dir, clients, frozenset(executors), server, noesis, _limits(data.get("limits", {})),
                       _retention(data.get("retention", {})), _effects(data.get("effects", [])),
-                      _effect_policy(data.get("effect_policy", [])), _planning(data.get("planning", {})))
+                      _effect_policy(data.get("effect_policy", [])), _planning(data.get("planning", {})),
+                      _decision_signers(data.get("decision_signers", [])))
+
+
+def _decision_signers(data: Any) -> tuple[DecisionSigner, ...]:
+    if not isinstance(data, list):
+        raise HostConfigError("decision_signers", "expected array of tables")
+    signers = []
+    for index, entry in enumerate(data):
+        try:
+            signers.append(parse_signer(index, entry))
+        except ValueError as exc:
+            raise HostConfigError(f"decision_signers[{index}]", str(exc)) from None
+    if len({s.id for s in signers}) != len(signers) or len({s.key_id for s in signers}) != len(signers):
+        raise HostConfigError("decision_signers", "duplicate signer id or key")
+    return tuple(signers)
 
 
 def is_loopback(host: str) -> bool:

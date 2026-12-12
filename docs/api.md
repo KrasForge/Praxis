@@ -16,6 +16,9 @@ purpose.
 | GET /v1/processes/{id}/events | SSE, with an after cursor or a Last-Event-ID cursor, and an optional tree=true |
 | POST /v1/processes/{id}/control | Give an operation and the current attempt_id: cancel, suspend, resume, signal or retry |
 | GET/POST /v1/processes/{id}/approvals | Read the pending effects, or give a decision that is bound to an attempt and a version |
+| GET /v1/effects/pending | Read the pending effects the caller may see, across processes (role `approve`) |
+| GET /v1/effects/events | Stream `effect.*` events as SSE; resume with `after` or `Last-Event-ID` (role `approve`) |
+| POST /v1/effects/{effect_id}/decision | Give a signed reviewer decision and apply an approved effect once ([host](host.md#signed-decisions), ADR 0007) |
 | POST /v1/processes/{id}/interventions | Give an audited instruction or signal intervention that has a type |
 | POST /v1/processes/{id}/plan/materialize | Turn the verified plan of a completed planning process into processes and a graph, once |
 | POST /v1/processes/{id}/effects/{effect_id}/apply | Apply an approved effect. The body has `attempt_id` and `version` |
