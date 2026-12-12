@@ -64,6 +64,8 @@ class NoesisConfig:
     publication: str = "manual"
     timeout_seconds: float = 15.0
     context_domains: frozenset[str] | None = None  # None: every domain the Noesis key can read
+    memory_path: str = "/memory/assertions"
+    receipt_key_env: str | None = None  # shared with Noesis (NOESIS_PRAXIS_RECEIPT_KEY); None: no memory publication
 
 
 @dataclass(frozen=True)
@@ -271,7 +273,7 @@ def _clients(data: Any) -> tuple[ClientConfig, ...]:
 def _noesis(data: Any) -> NoesisConfig:
     _closed("noesis", data, {"base_url", "token_env", "token_file", "ca_file", "client_certfile",
                              "client_keyfile", "ingest_path", "publication", "timeout_seconds",
-                             "context_domains"})
+                             "context_domains", "memory_path", "receipt_key_env"})
     base_url = data.get("base_url")
     parsed = urlsplit(base_url) if isinstance(base_url, str) else None
     if (parsed is None or parsed.scheme not in {"http", "https"} or not parsed.hostname
@@ -303,9 +305,16 @@ def _noesis(data: Any) -> NoesisConfig:
     if domains is not None and (not isinstance(domains, list) or not domains or len(set(domains)) != len(domains)
                                 or any(not isinstance(d, str) or not d.strip() or "/" in d for d in domains)):
         raise HostConfigError("noesis.context_domains", "expected unique nonempty domain names")
+    memory_path = data.get("memory_path", "/memory/assertions")
+    if not isinstance(memory_path, str) or not memory_path.startswith("/") or memory_path.startswith("//"):
+        raise HostConfigError("noesis.memory_path", "expected absolute path")
+    receipt_key_env = data.get("receipt_key_env")
+    if receipt_key_env is not None and (not isinstance(receipt_key_env, str)
+                                        or not re.fullmatch(r"[A-Z_][A-Z0-9_]*", receipt_key_env)):
+        raise HostConfigError("noesis.receipt_key_env", "expected environment variable name")
     return NoesisConfig(base_url.rstrip("/"), token_env, token_file, _path("noesis.ca_file", data.get("ca_file")),
                         client_cert, client_key, ingest_path, publication, float(timeout),
-                        None if domains is None else frozenset(domains))
+                        None if domains is None else frozenset(domains), memory_path, receipt_key_env)
 
 
 def _limits(data: Any) -> LimitsConfig:

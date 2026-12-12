@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 from dataclasses import asdict, dataclass, replace
 from enum import Enum
-from typing import Protocol
+from typing import Any, Protocol
 
 from praxis.knowledge.context import ContextProvider, ContextResponse, bound_response
 from praxis.knowledge.dependencies import ContextDependency, RequiredContextUnavailable
@@ -21,6 +21,8 @@ from praxis.kernel.capabilities import Capability, Resource
 from praxis.kernel.contracts import Contract
 from praxis.kernel.effects import Effect
 from praxis.kernel.proposals import ProposalError, proposals_from_files
+from praxis.knowledge.memory import MemoryProposalError
+from praxis.knowledge.memory import proposals_from_files as memory_proposals
 from praxis.kernel.results import ProcessResult
 from praxis.compatibility import negotiate
 from praxis.kernel.events import Event
@@ -96,6 +98,7 @@ class Kernel:
         self.abandoned_transactions: dict[str, str] = {}
         self.retain_workspaces = retain_workspaces
         self.proposal_sink = proposal_sink
+        self.memory_proposed: dict[str, tuple[dict[str, Any], ...] | MemoryProposalError] = {}
         # Effects proposed by a verified snapshot, held until the process completes.
         self.proposed: dict[str, tuple[Effect, ...] | ProposalError] = {}
         self.processes: dict[str, Process] = {}
@@ -265,6 +268,7 @@ class Kernel:
         self.events.append(Event(process.process_id, "process.result", {"result": self.result(process.process_id).to_json()},
                                  parent_id=process.parent_id))
         self._release_proposals(process)
+        self._release_memory(process)
         if handle is not None:
             if self.authority.authorize(process.process_id, Resource.WORKSPACE,
                                         "destroy", process.process_id).allowed:
@@ -396,6 +400,10 @@ class Kernel:
                 self.proposed[process.process_id] = exc
             except ValueError:
                 self.proposed[process.process_id] = ProposalError(".praxis/effects/", "invalid_effect")
+            try:
+                self.memory_proposed[process.process_id] = memory_proposals(source.files)
+            except MemoryProposalError as exc:
+                self.memory_proposed[process.process_id] = exc
         self.events.append(Event(process.process_id, "contract.evaluated", {
             "approved": report.approved, "snapshot_id": report.snapshot_id,
             "missing_outputs": list(report.missing_outputs),
@@ -403,6 +411,22 @@ class Kernel:
             "advisory_failures": list(report.advisory_failures),
         }, parent_id=process.parent_id))
         return report
+
+    def _release_memory(self, process: Process) -> None:
+        """Journal memory proposals for publication, only for work that completed verified."""
+        proposed = self.memory_proposed.pop(process.process_id, None)
+        if proposed is None or process.state != State.COMPLETED:
+            return
+        report = self.verification.get(process.process_id)
+        snapshot_id = None if report is None else report.snapshot_id
+        if isinstance(proposed, MemoryProposalError):
+            self.events.append(Event(process.process_id, "memory.proposals_rejected", {
+                "attempt_id": process.attempt_id, "snapshot_id": snapshot_id,
+                "path": proposed.path, "reason": proposed.reason}, parent_id=process.parent_id))
+        elif proposed:
+            self.events.append(Event(process.process_id, "memory.proposed", {
+                "attempt_id": process.attempt_id, "snapshot_id": snapshot_id,
+                "proposals": list(proposed)}, parent_id=process.parent_id))
 
     def _release_proposals(self, process: Process) -> None:
         """Journal and hand over proposals, only for work that completed verified."""
