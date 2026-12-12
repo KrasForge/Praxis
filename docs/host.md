@@ -220,6 +220,28 @@ process, and `503` for `unavailable`. A publication left in progress by a crash 
 never retried automatically. Reconcile it with its deterministic `document_id` as
 described in [operations](operations.md#recovery).
 
+Every published document carries its provenance in `metadata.praxis.provenance`:
+`process_id`, `attempt_id`, `contract_hash` (SHA-256 of the canonical contract),
+`snapshot_digest` (the snapshot that verification approved) and
+`evidence_locators`. Each `unavailable` retry is journaled as
+`knowledge.publication_retry`; after 8 attempts the publication moves to the
+`host_publication_dead_letter` table and is journaled as
+`knowledge.publication_dead_lettered` for an operator. Local canonical state never
+depends on publication.
+
+**Memory.** A workload proposes memory by writing `praxis.memory-proposal` v1
+documents (`{schema, schema_version: 1, namespace, assertions}`, with
+noesis-memory-v2 assertions) under `.praxis/memory/`. The kernel reads them from the
+verified snapshot only when verification approved the work, and journals
+`memory.proposed` only when the process completed. With `[noesis].receipt_key_env`
+naming a variable that holds the key shared with Noesis (`NOESIS_PRAXIS_RECEIPT_KEY`
+there), publication also sends each proposal to `memory_path` (default
+`/memory/assertions`) with a receipt: HMAC-SHA256 over `process_id`, `attempt_id`,
+`contract_hash`, `snapshot_digest`, the digest of exactly the submitted
+`assertions`, and `issued_at_ms`. Noesis commits the batch into the owner's
+namespace only if the receipt verifies. A failed, partial, timed-out or cancelled
+process publishes nothing, even when its executor exited 0.
+
 ## Limits and deadlines
 
 ```toml
