@@ -606,7 +606,7 @@ class Kernel:
             raise ValueError("usage report from inactive attempt")
         previous = self.usage.entries.get(usage_id)
         if previous is None:
-            self.budgets.check(process_id, values)
+            self.budgets.check(process_id, {k: v for k, v in values.items() if k in RESOURCES})
         self.usage.record(process_id, attempt_id, usage_id, values)
 
     def executor_name(self, process: Process) -> str:

@@ -8,6 +8,8 @@ from praxis.executors.fake import FakeExecutor
 from praxis.executors.features import ExecutorFeatures
 from praxis.executors.outcomes import Outcome, OutcomeStatus
 from praxis.executors.protocol import ControlResult, ExecutionRequest
+from praxis.kernel.allocation import BudgetExceeded
+from praxis.kernel.capabilities import Capability
 from praxis.kernel.events import Event
 from praxis.kernel.lineage import Lineage
 from praxis.observability.tracing import TraceContext, process_context
@@ -35,6 +37,9 @@ class RemoteExecutor(FakeExecutor):
         self.cursors: dict[str, int] = {}
         self.events: list[Event] = []
         self.result_locks: dict[str, asyncio.Lock] = {}
+        # Wired by the scheduler: the kernel's grant view and usage sink for this process.
+        self.authority_view: Callable[[str], tuple[Capability, ...]] | None = None
+        self.usage_sink: Callable[[str, str, str, dict[str, int]], None] | None = None
 
     @property
     def descriptor(self) -> ExecutorFeatures:
@@ -52,7 +57,10 @@ class RemoteExecutor(FakeExecutor):
                             request.attempt_id, self.executor, request.spec.to_json(),
                             WorkspaceBundle.capture(self.workspaces, handle).to_json(),
                             request.lineage_json or Lineage(request.process_id, request.attempt_id).to_json(), request.parent_id,
-                            trace_json=request.trace_json or process_context(request.process_id, lambda identity: None).child("attempt", request.attempt_id).to_json())
+                            trace_json=request.trace_json or process_context(request.process_id, lambda identity: None).child("attempt", request.attempt_id).to_json(),
+                            authority_json=None if self.authority_view is None else json.dumps(
+                                [json.loads(capability.to_json()) for capability in self.authority_view(request.process_id)],
+                                sort_keys=True))
         self.requests[request.attempt_id] = request
         self.dispatches[request.attempt_id] = dispatch
         event = Event(request.process_id, "worker.dispatch_pending", {"attempt_id": request.attempt_id,
@@ -99,13 +107,27 @@ class RemoteExecutor(FakeExecutor):
                     event = Event.from_json(json.dumps(entry["event"]))
                     if event.process_id != dispatch.process_id or event.parent_id != dispatch.parent_id or event.payload.get("attempt_id") != attempt_id:
                         raise ValueError("remote_event_identity_mismatch")
-                    if event.type not in {"worker.execution_started", "worker.execution_completed"} or event.payload.get("worker_id") != self.worker.worker_id or event.payload.get("generation") != self.worker.generation or event.payload.get("lineage") != dispatch.lineage_json:
+                    if event.type not in {"worker.execution_started", "worker.execution_completed", "worker.usage"} or event.payload.get("worker_id") != self.worker.worker_id or event.payload.get("generation") != self.worker.generation or event.payload.get("lineage") != dispatch.lineage_json:
                         raise ValueError("remote_event_provenance_mismatch")
                     expected_trace = None if dispatch.trace_json is None else json.loads(TraceContext.from_json(dispatch.trace_json).child("worker", dispatch.execution_id).to_json())
                     if event.payload.get("trace") != expected_trace:
                         raise ValueError("remote_trace_mismatch")
                     if type(entry["cursor"]) is not int or entry["cursor"] <= self.cursors.get(attempt_id, 0):
                         raise ValueError("remote_event_cursor_replay")
+                    if event.type == "worker.usage":
+                        usage_id, values = event.payload.get("usage_id"), event.payload.get("values")
+                        if not isinstance(usage_id, str) or not usage_id or not isinstance(values, dict):
+                            raise ValueError("remote_usage_invalid")
+                        if self.usage_sink is not None:
+                            try:
+                                # Namespaced per execution: a worker cannot overwrite another attempt's entries.
+                                self.usage_sink(dispatch.process_id, attempt_id, f"{dispatch.execution_id}:{usage_id}", values)
+                            except BudgetExceeded:
+                                self.cursors[attempt_id] = entry["cursor"]
+                                await self._cancel_remote(dispatch, attempt_id)
+                                outcome = Outcome(OutcomeStatus.BUDGET_EXHAUSTED, "remote_budget_exhausted")
+                                self.results[attempt_id] = outcome
+                                return outcome
                     self.events.append(event)
                     if self.event_sink:
                         self.event_sink(event)
@@ -128,6 +150,14 @@ class RemoteExecutor(FakeExecutor):
             return Outcome(OutcomeStatus.PARTIAL, "remote_transport_unavailable")
         except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
             return Outcome(OutcomeStatus.FAILED, "remote_protocol_error")
+
+    async def _cancel_remote(self, dispatch: Dispatch, attempt_id: str) -> None:
+        try:
+            await self.transport.request("POST", "/v1/worker", {
+                "operation": "cancel", "execution_id": dispatch.execution_id,
+                "attempt_id": attempt_id, "generation": self.worker.generation})
+        except TransportError:
+            pass  # the worker keeps running until fenced; the kernel never commits its result
 
     async def cancel(self, attempt_id: str) -> ControlResult:
         if "cancel" not in self.control_features:

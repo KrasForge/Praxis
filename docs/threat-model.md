@@ -66,7 +66,11 @@ that Praxis released. Praxis trusts an authenticated worker to report its
 execution and its usage honestly. Version 1 gives no remote attestation, and it
 does not protect against an operator of a worker that an attacker controls. Put
 a workload that carries secrets only on a worker that you trust with those
-secrets.
+secrets. The authority view in a dispatch comes from the kernel's grant registry,
+names only the dispatched process, and is a snapshot at dispatch time; a worker
+enforces it, and a revocation reaches the worker through cancel and the
+generation fence. A usage report carries the same provenance as the other worker
+events, and its identity is namespaced by the execution.
 
 **TM-7.** A secret value belongs in a provider. It does not belong in a
 specification or in ordinary configuration. Access needs scoped authority to
