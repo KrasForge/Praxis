@@ -225,6 +225,14 @@ queues them. `Supervisor` and the services for speculative candidates
 coordinate the fork, the join, the evaluation, the selection and the
 publication of the winner only.
 
+`run_tournament` (`praxis.kernel.tournament`) is the template for multi-model
+work: one candidate per `Entrant` (an executor and its options, typically a
+different model), each with an equal share of the parent's remaining budget.
+Evaluators score only candidates that completed verified, so a candidate that
+failed verification is never eligible, whatever its score. The selected
+candidate commits, the others are cancelled, and the parent journals
+`tournament.completed` with every entrant's state, verification and scores.
+
 ## To plan: a plan is verified output
 
 Praxis does not plan. A planning process, often an agent, writes `plan.json`
