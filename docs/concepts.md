@@ -305,6 +305,16 @@ result against the current generation before any canonical commit. Thus a late
 result from a stale worker cannot publish. A replay cannot make a second
 execution, and it cannot restore a reservation that Praxis released.
 
+The kernel attaches a **view of the process's grants** to each dispatch: the capabilities that
+are valid when it dispatches, never anything from the spec. A worker uses it to decide what
+the process may reach (network, tools), and the view must name the dispatched process. It is a
+snapshot: revoking a grant later takes effect through cancel and the generation fence, not by
+updating the view. A worker can also **report usage** for a running attempt (`worker.usage`
+events with the same provenance checks as other worker events). The kernel records it under an
+identity namespaced by the execution, checks budgets, and cancels the remote run when a report
+exceeds one. Besides the budgeted resources, usage may carry the prompt-cache counters
+`cache_read_input_tokens` and `cache_creation_input_tokens`, which are measured but never budgeted.
+
 Version 1 authenticates a worker, and it trusts that worker to report its
 execution and its usage honestly. There is no remote attestation. An operator of
 a worker that an attacker controls is outside the model (TM-6). Put a workload

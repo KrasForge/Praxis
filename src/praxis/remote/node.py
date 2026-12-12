@@ -5,18 +5,29 @@ import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import asdict, replace
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 from praxis.executors.outcomes import Outcome, OutcomeStatus
 from praxis.executors.protocol import ExecutionRequest, Executor
 from praxis.kernel.events import Event
 from praxis.kernel.spec import ProcessSpec
+from praxis.kernel.usage import MEASURES
 from praxis.observability.tracing import TraceContext
 from praxis.remote.bundle import WorkspaceBundle
 from praxis.remote.dispatch import Dispatch
 from praxis.remote.workers import Worker, WorkerError
 from praxis.storage.sqlite import SQLiteStore
 from praxis.workspaces.local import LocalWorkspaces
+
+
+UsageReporter = Callable[[str, str, dict[str, int]], None]
+
+
+@runtime_checkable
+class UsageReporting(Protocol):
+    """An executor that measures usage (tokens, cache counters, tool calls) and reports it per attempt."""
+
+    def bind_usage_reporter(self, reporter: UsageReporter) -> None: ...
 
 
 class WorkerNode:
@@ -29,6 +40,10 @@ class WorkerNode:
         self.authenticate = authenticate
         self.tasks: dict[str, asyncio.Task[None]] = {}
         self.started: dict[str, asyncio.Event] = {}
+        self.running: dict[str, Dispatch] = {}
+        for executor in self.executors.values():
+            if isinstance(executor, UsageReporting):
+                executor.bind_usage_reporter(self.report_usage)
         with store._transaction() as connection:
             connection.execute("CREATE TABLE IF NOT EXISTS remote_jobs (id TEXT PRIMARY KEY, digest TEXT, dispatch TEXT, result TEXT)")
             connection.execute("CREATE TABLE IF NOT EXISTS remote_events (cursor INTEGER PRIMARY KEY AUTOINCREMENT, execution_id TEXT, body TEXT)")
@@ -95,8 +110,22 @@ class WorkerNode:
             return asdict(control)
         raise WorkerError("unsupported_worker_operation")
 
-    def _event(self, dispatch: Dispatch, kind: str) -> Event:
-        return Event(dispatch.process_id, kind, {"attempt_id": dispatch.attempt_id,
+    def report_usage(self, attempt_id: str, usage_id: str, values: dict[str, int]) -> None:
+        """Journal a usage report for a running attempt; the kernel receives it on its next poll."""
+        dispatch = self.running.get(attempt_id)
+        if dispatch is None:
+            raise WorkerError("remote_attempt_not_running")
+        if not isinstance(usage_id, str) or not usage_id or len(usage_id) > 200:
+            raise WorkerError("invalid_usage_identity")
+        if not isinstance(values, dict) or not values.keys() <= MEASURES or any(
+                type(v) is not int or v < 0 for v in values.values()):
+            raise WorkerError("invalid_usage_values")
+        event = self._event(dispatch, "worker.usage", {"usage_id": usage_id, "values": dict(sorted(values.items()))})
+        with self.store._transaction() as connection:
+            connection.execute("INSERT INTO remote_events(execution_id,body) VALUES(?,?)", (dispatch.execution_id, event.to_json()))
+
+    def _event(self, dispatch: Dispatch, kind: str, extra: dict[str, Any] | None = None) -> Event:
+        return Event(dispatch.process_id, kind, {**(extra or {}), "attempt_id": dispatch.attempt_id,
                      "worker_id": self.worker.worker_id, "generation": self.worker.generation,
                      "lineage": dispatch.lineage_json, "trace": None if dispatch.trace_json is None else
                      json.loads(TraceContext.from_json(dispatch.trace_json).child("worker", dispatch.execution_id).to_json())}, parent_id=dispatch.parent_id)
@@ -110,7 +139,9 @@ class WorkerNode:
             spec = replace(ProcessSpec.from_json(dispatch.spec_json), executor=dispatch.executor)
             request = ExecutionRequest(dispatch.process_id, dispatch.attempt_id, spec, handle.workspace_id,
                                        self.workspaces.path_for(handle, dispatch.process_id),
-                                       parent_id=dispatch.parent_id, lineage_json=dispatch.lineage_json, trace_json=dispatch.trace_json)
+                                       parent_id=dispatch.parent_id, lineage_json=dispatch.lineage_json, trace_json=dispatch.trace_json,
+                                       authority_json=dispatch.authority_json)
+            self.running[dispatch.attempt_id] = dispatch
             event = self._event(dispatch, "worker.execution_started")
             with self.store._transaction() as connection:
                 connection.execute("INSERT INTO remote_events(execution_id,body) VALUES(?,?)", (dispatch.execution_id, event.to_json()))
@@ -122,6 +153,7 @@ class WorkerNode:
         except Exception:
             outcome = Outcome(OutcomeStatus.FAILED, "remote_executor_error")
         self.started[dispatch.execution_id].set()
+        self.running.pop(dispatch.attempt_id, None)
         event = self._event(dispatch, "worker.execution_completed")
         result = {"outcome": json.loads(outcome.to_json()), "workspace": bundle}
         with self.store._transaction() as connection:

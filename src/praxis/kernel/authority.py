@@ -78,6 +78,11 @@ class Authority:
         }))
         return decision
 
+    def view(self, recipient: str) -> tuple[Capability, ...]:
+        """The capabilities currently valid for ``recipient`` (not revoked, expired or broken)."""
+        return tuple(capability for capability in sorted(self.grants.values(), key=lambda cap: cap.capability_id)
+                     if capability.recipient == recipient and self._invalid_chain(capability) is None)
+
     def require(self, recipient: str, resource: Resource, action: str, target: str) -> None:
         decision = self.authorize(recipient, resource, action, target)
         if not decision.allowed:

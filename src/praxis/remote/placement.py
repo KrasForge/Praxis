@@ -110,6 +110,8 @@ class DistributedScheduler:
             features = next(e.features for e in capabilities.executors if e.name == policy.executor)
             executor = RemoteExecutor(worker, policy.executor, self.kernel.workspaces, self.transports(worker),
                                       self.kernel.events.append, features)
+            executor.authority_view = self.kernel.authority.view
+            executor.usage_sink = self.kernel.report_usage
             executor.generation_current = lambda: (self.placement.heartbeats.registry.load(worker.worker_id).generation == worker.generation
                                                     and worker.worker_id in self.placement.heartbeats.available(include_saturated=True))
             name = f"remote:{worker.worker_id}:{worker.generation}:{process.attempt_id}"

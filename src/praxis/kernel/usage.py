@@ -5,6 +5,9 @@ from dataclasses import dataclass
 from praxis.kernel.budgets import RESOURCES
 from praxis.kernel.events import Event
 
+# Measured and reported, never budgeted: prompt-cache counters from model providers.
+MEASURES = RESOURCES | frozenset({"cache_read_input_tokens", "cache_creation_input_tokens"})
+
 
 @dataclass(frozen=True)
 class UsageEntry:
@@ -30,7 +33,7 @@ class UsageLedger:
                values: dict[str, int], *, emit: bool = True) -> None:
         if process_id not in self.parents or not attempt_id or not usage_id:
             raise ValueError("usage identity required")
-        if not values.keys() <= RESOURCES or any(type(v) is not int or v < 0 for v in values.values()):
+        if not values.keys() <= MEASURES or any(type(v) is not int or v < 0 for v in values.values()):
             raise ValueError("invalid resource usage")
         if self.attempt_owners.get(attempt_id, process_id) != process_id:
             raise ValueError("attempt ownership conflict")

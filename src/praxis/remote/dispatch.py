@@ -4,6 +4,7 @@ import json
 from dataclasses import asdict, dataclass
 from uuid import NAMESPACE_URL, uuid5
 
+from praxis.kernel.capabilities import Capability
 from praxis.kernel.lineage import Lineage
 from praxis.kernel.parsing import load_object
 from praxis.kernel.spec import ProcessSpec
@@ -28,6 +29,7 @@ class Dispatch:
     parent_id: str | None = None
     protocol_version: int = 1
     trace_json: str | None = None
+    authority_json: str | None = None
 
     def __post_init__(self) -> None:
         if any(not isinstance(v, str) or not v for v in (self.worker_id, self.process_id, self.attempt_id, self.executor)):
@@ -39,6 +41,13 @@ class Dispatch:
         WorkspaceBundle.from_json(self.workspace_json)
         if self.trace_json is not None:
             TraceContext.from_json(self.trace_json)
+        if self.authority_json is not None:
+            grants = json.loads(self.authority_json)
+            if not isinstance(grants, list):
+                raise ValueError("invalid_dispatch_authority")
+            for grant in grants:
+                if Capability.from_json(json.dumps(grant)).recipient != self.process_id:
+                    raise ValueError("dispatch_authority_recipient_mismatch")
         lineage = Lineage.from_json(self.lineage_json)
         if (lineage.process_id, lineage.attempt_id) != (self.process_id, self.attempt_id):
             raise ValueError("dispatch_lineage_mismatch")

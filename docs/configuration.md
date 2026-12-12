@@ -84,7 +84,7 @@ See [versions](versions.md).
 | Authority | `capability.issued`, `capability.delegated`, `capability.revoked`, `capability.decision` |
 | Workspace | `workspace.committed`, `workspace.rolled_back`, `transaction.staged`, `transaction.recovered`, `transaction.abandoned` |
 | Effects | `effect.applying`, `effect.applied` |
-| Workers | `worker.registered`, `worker.placed`, `worker.dispatch_pending`, `worker.execution_started`, `worker.execution_completed`, `worker.execution_fenced`, `worker.heartbeat` |
+| Workers | `worker.registered`, `worker.placed`, `worker.dispatch_pending`, `worker.execution_started`, `worker.execution_completed`, `worker.execution_fenced`, `worker.heartbeat`, `worker.usage` |
 | Accounting | `usage.recorded` |
 | Retention | `retention.removed` |
 | Knowledge | `knowledge.published` |
