@@ -43,7 +43,7 @@ from praxis.kernel.runtime import Kernel
 from praxis.knowledge.context import ContextProvider, ContextRequest, ContextResponse
 from praxis.knowledge.noesis import NoesisContextProvider
 from praxis.knowledge.policy import PublicationService
-from praxis.knowledge.publication import NoesisExporter
+from praxis.knowledge.publication import NoesisExporter, NoesisMemoryExporter
 from praxis.observability.redaction import RedactionPolicy
 from praxis.storage.sqlite import SQLiteStore
 from praxis.transport.http import HTTPTransport, JSONTransport
@@ -604,7 +604,16 @@ def _build_host(config: HostConfig, root: Path, lock: Any, env: Mapping[str, str
     publisher = worker = None
     if config.noesis is not None and transport is not None and config.noesis.publication != "off":
         exporter = NoesisExporter(transport, config.noesis.ingest_path)
-        publisher = Publisher(kernel, store, authority, PublicationService(store, authority, exporter, target=TARGET))
+        receipt_key = None
+        if config.noesis.receipt_key_env:
+            secret = env.get(config.noesis.receipt_key_env, "")
+            if not secret:
+                raise ValueError(f"{config.noesis.receipt_key_env} must hold the Noesis receipt key")
+            redaction.register(secret)
+            receipt_key = secret.encode()
+        memory = NoesisMemoryExporter(transport, config.noesis.memory_path) if receipt_key else None
+        publisher = Publisher(kernel, store, authority, PublicationService(
+            store, authority, exporter, target=TARGET, memory=memory, receipt_key=receipt_key))
         if config.noesis.publication == "auto":
             worker = PublicationWorker(publisher)
     planning = PlanMaterializer(kernel, GraphStore(store), lambda: allowlist(live["config"]))

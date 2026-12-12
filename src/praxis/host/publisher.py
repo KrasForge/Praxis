@@ -59,7 +59,10 @@ class Publisher:
 
 class PublicationWorker:
     def __init__(self, publisher: Publisher, *, interval: float = 1.0, max_backoff: float = 300.0,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time, max_attempts: int = 8):
+        if type(max_attempts) is not int or max_attempts < 1:
+            raise ValueError("max_attempts must be a positive integer")
+        self.max_attempts = max_attempts
         self.publisher = publisher
         self.interval = interval
         self.max_backoff = max_backoff
@@ -71,6 +74,9 @@ class PublicationWorker:
             connection.execute("CREATE TABLE IF NOT EXISTS host_publication_queue (process_id TEXT NOT NULL, "
                                "attempt_id TEXT NOT NULL, attempts INTEGER NOT NULL, due REAL NOT NULL, "
                                "PRIMARY KEY(process_id, attempt_id))")
+            connection.execute("CREATE TABLE IF NOT EXISTS host_publication_dead_letter (process_id TEXT NOT NULL, "
+                               "attempt_id TEXT NOT NULL, attempts INTEGER NOT NULL, reason TEXT NOT NULL, "
+                               "at REAL NOT NULL, PRIMARY KEY(process_id, attempt_id))")
 
     def cursor(self) -> int:
         with self.publisher.store._transaction() as connection:
@@ -118,7 +124,12 @@ class PublicationWorker:
             receipt = await self.publisher.publish(process_id)
             done.append((process_id, receipt))
             if receipt.status == "unavailable" and receipt.reason != "publication_in_progress":
+                if attempts + 1 >= self.max_attempts:
+                    self._dead_letter(process_id, attempt_id, attempts + 1, receipt.reason)
+                    continue
                 delay = min(self.max_backoff, self.interval * 2 ** attempts)
+                self._journal(process_id, "knowledge.publication_retry", {
+                    "attempt_id": attempt_id, "reason": receipt.reason, "retry": attempts + 1, "delay_seconds": delay})
                 with self.publisher.store._transaction() as connection:
                     connection.execute("UPDATE host_publication_queue SET attempts=?, due=? WHERE process_id=? "
                                        "AND attempt_id=?", (attempts + 1, self._now() + delay, process_id, attempt_id))
@@ -152,6 +163,29 @@ class PublicationWorker:
 
     def stop(self) -> None:
         self._stopping.set()
+
+    def dead_letters(self) -> tuple[tuple[str, str, int, str], ...]:
+        with self.publisher.store._transaction() as connection:
+            rows = connection.execute("SELECT process_id, attempt_id, attempts, reason FROM host_publication_dead_letter "
+                                      "ORDER BY at, process_id").fetchall()
+        return tuple((str(r[0]), str(r[1]), int(r[2]), str(r[3])) for r in rows)
+
+    def _journal(self, process_id: str, kind: str, payload: dict[str, Any]) -> None:
+        process = self.publisher.kernel.processes.get(process_id)
+        self.publisher.kernel.events.append(Event(process_id, kind, payload,
+                                                  parent_id=None if process is None else process.parent_id))
+
+    def _dead_letter(self, process_id: str, attempt_id: str, attempts: int, reason: str) -> None:
+        """Stop retrying; keep the publication visible for an operator. Local canonical state is untouched."""
+        with self.publisher.store._transaction() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("INSERT OR REPLACE INTO host_publication_dead_letter VALUES (?,?,?,?,?)",
+                               (process_id, attempt_id, attempts, reason, self._now()))
+            connection.execute("DELETE FROM host_publication_queue WHERE process_id=? AND attempt_id=?",
+                               (process_id, attempt_id))
+        self._journal(process_id, "knowledge.publication_dead_lettered",
+                      {"attempt_id": attempt_id, "reason": reason, "attempts": attempts})
+        logger.error("noesis publication for %s dead-lettered after %d attempts (%s)", process_id, attempts, reason)
 
     def _forget(self, process_id: str, attempt_id: str) -> None:
         with self.publisher.store._transaction() as connection:
