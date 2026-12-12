@@ -2,7 +2,8 @@
 
 import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from typing import Any
 from dataclasses import asdict, dataclass
 
 from praxis.executors.outcomes import Outcome, OutcomeStatus
@@ -98,6 +99,8 @@ class DistributedScheduler:
         self.placement = placement
         self.transports = transports
         self.assignments: dict[str, Placement] = {}
+        # Answers worker.request events, e.g. ChildDelegation(...).handle; None refuses them.
+        self.request_handler: Callable[[str, str, str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None
 
     async def run(self, process_id: str, policy: WorkerPlacementPolicy) -> Outcome:
         process = self.kernel.processes[process_id]
@@ -112,6 +115,7 @@ class DistributedScheduler:
                                       self.kernel.events.append, features)
             executor.authority_view = self.kernel.authority.view
             executor.usage_sink = self.kernel.report_usage
+            executor.request_handler = self.request_handler
             executor.generation_current = lambda: (self.placement.heartbeats.registry.load(worker.worker_id).generation == worker.generation
                                                     and worker.worker_id in self.placement.heartbeats.available(include_saturated=True))
             name = f"remote:{worker.worker_id}:{worker.generation}:{process.attempt_id}"

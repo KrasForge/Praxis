@@ -70,7 +70,9 @@ secrets. The authority view in a dispatch comes from the kernel's grant registry
 names only the dispatched process, and is a snapshot at dispatch time; a worker
 enforces it, and a revocation reaches the worker through cancel and the
 generation fence. A usage report carries the same provenance as the other worker
-events, and its identity is namespaced by the execution.
+events, and its identity is namespaced by the execution. A worker request is a
+request, never authority: the kernel decides it against the requester's own valid
+grants, and a reply goes only to the current generation.
 
 **TM-7.** A secret value belongs in a provider. It does not belong in a
 specification or in ordinary configuration. Access needs scoped authority to
