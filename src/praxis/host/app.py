@@ -35,6 +35,8 @@ from praxis.kernel.capabilities import Resource
 from praxis.kernel.effects import Effect, EffectKind
 from praxis.kernel.planning import PlanMaterializer, PlanningError
 from praxis.storage.graphs import GraphStore
+from praxis.validators.command import CommandValidator
+from praxis.validators.noesis import NoesisBundleValidator
 from praxis.validators.plan import AllowedGrant, PlanValidator
 from praxis.kernel.lifecycle import TERMINAL
 from praxis.kernel.runtime import Kernel
@@ -578,7 +580,8 @@ def _build_host(config: HostConfig, root: Path, lock: Any, env: Mapping[str, str
     kernel = Kernel(store, workspaces, registry, authority=authority, context_providers=providers,
                     validators={"plan": PlanValidator(lambda: frozenset(registry),
                                                       lambda pid: kernel.budgets.limits.get(pid),
-                                                      lambda: allowlist(live["config"]))})
+                                                      lambda: allowlist(live["config"])),
+                                "noesis-bundle": NoesisBundleValidator(CommandValidator(authority))})
     kernel.recover_records()
     security = HostSecurity(config, kernel)
     policy = HostEffects(kernel, config, security.owner)
