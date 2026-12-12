@@ -38,6 +38,20 @@ class RedactionPolicy:
             return value
         return value
 
+    def scrub(self, value: Any, *, _depth: int = 0) -> Any:
+        """Replace registered secret values in every string, without key heuristics: protocol
+        documents keep their structure (a ``capabilities`` field stays a field)."""
+        if _depth > 32:
+            return REDACTED
+        if isinstance(value, dict):
+            return {self.scrub(k, _depth=_depth + 1): self.scrub(v, _depth=_depth + 1) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [self.scrub(v, _depth=_depth + 1) for v in value]
+        if isinstance(value, str):
+            for secret in self._secrets:
+                value = value.replace(secret, REDACTED)
+        return value
+
     def emit(self, sink: Callable[[Any], None], value: Any) -> None:
         sink(self.clean(value))
 
