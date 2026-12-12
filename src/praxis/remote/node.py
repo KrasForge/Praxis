@@ -16,6 +16,8 @@ from praxis.kernel.usage import MEASURES
 from praxis.observability.tracing import TraceContext
 from praxis.remote.bundle import WorkspaceBundle
 from praxis.remote.dispatch import Dispatch
+from praxis.observability.redaction import RedactionPolicy
+from praxis.remote.secrets import SecretConsumer, WorkerSecrets
 from praxis.remote.workers import Worker, WorkerError
 from praxis.storage.sqlite import SQLiteStore
 from praxis.workspaces.local import LocalWorkspaces
@@ -42,7 +44,8 @@ class KernelRequests(Protocol):
 
 class WorkerNode:
     def __init__(self, worker: Worker, store: SQLiteStore, workspaces: LocalWorkspaces,
-                 executors: dict[str, Executor], authenticate: Callable[[str], bool]):
+                 executors: dict[str, Executor], authenticate: Callable[[str], bool],
+                 *, secrets: WorkerSecrets | None = None, redaction: RedactionPolicy | None = None):
         self.worker = worker
         self.store = store
         self.workspaces = workspaces
@@ -51,12 +54,16 @@ class WorkerNode:
         self.tasks: dict[str, asyncio.Task[None]] = {}
         self.started: dict[str, asyncio.Event] = {}
         self.running: dict[str, Dispatch] = {}
+        # Egress boundary: values a run received are scrubbed before anything is journaled or sent.
+        self.redaction = redaction or (secrets.redaction if secrets is not None else RedactionPolicy())
         self.pending: dict[str, tuple[str, asyncio.Future[dict[str, Any]]]] = {}
         for executor in self.executors.values():
             if isinstance(executor, UsageReporting):
                 executor.bind_usage_reporter(self.report_usage)
             if isinstance(executor, KernelRequests):
                 executor.bind_kernel_requests(self.request)
+            if secrets is not None and isinstance(executor, SecretConsumer):
+                executor.bind_secrets(secrets.environment)
         with store._transaction() as connection:
             connection.execute("CREATE TABLE IF NOT EXISTS remote_jobs (id TEXT PRIMARY KEY, digest TEXT, dispatch TEXT, result TEXT)")
             connection.execute("CREATE TABLE IF NOT EXISTS remote_events (cursor INTEGER PRIMARY KEY AUTOINCREMENT, execution_id TEXT, body TEXT)")
@@ -175,7 +182,7 @@ class WorkerNode:
             self.pending.pop(request_id, None)
 
     def _event(self, dispatch: Dispatch, kind: str, extra: dict[str, Any] | None = None) -> Event:
-        return Event(dispatch.process_id, kind, {**(extra or {}), "attempt_id": dispatch.attempt_id,
+        return Event(dispatch.process_id, kind, {**(self.redaction.scrub(extra or {})), "attempt_id": dispatch.attempt_id,
                      "worker_id": self.worker.worker_id, "generation": self.worker.generation,
                      "lineage": dispatch.lineage_json, "trace": None if dispatch.trace_json is None else
                      json.loads(TraceContext.from_json(dispatch.trace_json).child("worker", dispatch.execution_id).to_json())}, parent_id=dispatch.parent_id)
@@ -205,7 +212,7 @@ class WorkerNode:
         self.started[dispatch.execution_id].set()
         self.running.pop(dispatch.attempt_id, None)
         event = self._event(dispatch, "worker.execution_completed")
-        result = {"outcome": json.loads(outcome.to_json()), "workspace": bundle}
+        result = {"outcome": self.redaction.scrub(json.loads(outcome.to_json())), "workspace": bundle}
         with self.store._transaction() as connection:
             connection.execute("UPDATE remote_jobs SET result=? WHERE id=?", (json.dumps(result), dispatch.execution_id))
             connection.execute("INSERT INTO remote_events(execution_id,body) VALUES(?,?)", (dispatch.execution_id, event.to_json()))

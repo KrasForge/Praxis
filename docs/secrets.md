@@ -31,6 +31,18 @@ A remote worker and a third-party agent SDK must resolve credentials locally,
 through trusted adapters of the host. A value that the controller resolved must
 never go into a dispatch envelope.
 
+On a remote worker, use `WorkerSecrets(provider, redaction)` and pass it to
+`WorkerNode(..., secrets=...)`. The worker owns its bindings (environment
+variable to secret name) and its provider. An executor that implements
+`SecretConsumer` receives a resolver; for each run it resolves only the bindings
+whose name the kernel granted that process (`secret:read` in the dispatch's
+grant view). Other bindings are skipped and never reach the provider. Each
+resolved value is registered with the worker's `RedactionPolicy`, and
+`WorkerNode` scrubs registered values from outcomes and from every event
+(usage, requests) before it journals them in its SQLite store or sends them to
+the kernel. Scrubbing replaces the values only; it does not apply the key
+heuristics of `clean`, so protocol documents keep their structure.
+
 A workload that holds a secret can encode it deliberately, or write it to an
 artifact. Thus you must restrict the publication of artifacts and the access to
 the network, as TM-7 describes. To deliver a secret is not a claim of protection
