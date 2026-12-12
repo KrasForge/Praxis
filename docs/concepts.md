@@ -127,6 +127,20 @@ A validator result that is absent is `UNAVAILABLE`. It is not a pass.
 no missing outputs, and the quorum holds. Validators are trusted policy: a
 validator that an attacker controls can approve bad content (TM-4).
 
+For research and memory work, the host registers the `noesis-bundle` validator.
+It checks every `noesis-evidence-bundle-v1` file (`*.bundle.json`) offline with
+the standard library: it recomputes the object digests, the manifest and the
+`bundle_id` exactly as Noesis does, and requires a closed reference graph. A
+supported answer statement must reference cited evidence; a statement with
+contradicting evidence cannot be presented as supported; an uncited statement
+passes only when its verdict says so (`unverifiable`, `uncited`, `refused`, …;
+`partial` only with `allow_partial`). It also checks the harness evidence records
+under `.praxis/evidence/`. With `verify_argv` (for example
+`["noesis", "verify", "{bundle}"]`) it also runs that command on a disposable
+copy, under the `validator.command` grant. A process that exits 0 with an
+uncited or tampered bundle therefore ends `failed` with
+`verification.approved == False`, and nothing reaches the canonical directory.
+
 ## To publish: workspaces, snapshots, canonical directories
 
 `CanonicalDirectory` is a managed store of versions. It is not a Git checkout.
