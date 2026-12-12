@@ -314,6 +314,18 @@ events with the same provenance checks as other worker events). The kernel recor
 identity namespaced by the execution, checks budgets, and cancels the remote run when a report
 exceeds one. Besides the budgeted resources, usage may carry the prompt-cache counters
 `cache_read_input_tokens` and `cache_creation_input_tokens`, which are measured but never budgeted.
+A worker that reports usage advertises `resource_reporting`, so budgets other than wall time
+apply to remote runs too.
+
+A running worker may also **ask the kernel** for something it cannot do itself (`worker.request`
+events, answered with a `reply` operation). The only request kind is `spawn`: a child process for
+a sub-task. With `ChildDelegation` as the scheduler's request handler, every requested
+capability must fit inside one of the parent's valid grants, or the request is refused
+(`delegation_widens_authority`) before a child exists. The child is a direct child of the
+requester, receives its extra grants through `Authority.delegate`, gets at most half of the
+parent's remaining budget, and is cancelled if the parent's attempt ends first. The reply holds a
+summary of at most 400 words only when the child completed and verification approved it;
+otherwise only its state and reason.
 
 Version 1 authenticates a worker, and it trusts that worker to report its
 execution and its usage honestly. There is no remote attestation. An operator of

@@ -3,7 +3,8 @@
 import asyncio
 import hashlib
 import json
-from collections.abc import Callable
+import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, replace
 from typing import Any, Protocol, runtime_checkable
 
@@ -21,6 +22,8 @@ from praxis.workspaces.local import LocalWorkspaces
 
 
 UsageReporter = Callable[[str, str, dict[str, int]], None]
+KernelRequester = Callable[[str, str, dict[str, Any]], Awaitable[dict[str, Any]]]
+REQUEST_KINDS = frozenset({"spawn"})
 
 
 @runtime_checkable
@@ -28,6 +31,13 @@ class UsageReporting(Protocol):
     """An executor that measures usage (tokens, cache counters, tool calls) and reports it per attempt."""
 
     def bind_usage_reporter(self, reporter: UsageReporter) -> None: ...
+
+
+@runtime_checkable
+class KernelRequests(Protocol):
+    """An executor that asks the kernel for something mid-run (e.g. a child process) and awaits the reply."""
+
+    def bind_kernel_requests(self, requester: KernelRequester) -> None: ...
 
 
 class WorkerNode:
@@ -41,9 +51,12 @@ class WorkerNode:
         self.tasks: dict[str, asyncio.Task[None]] = {}
         self.started: dict[str, asyncio.Event] = {}
         self.running: dict[str, Dispatch] = {}
+        self.pending: dict[str, tuple[str, asyncio.Future[dict[str, Any]]]] = {}
         for executor in self.executors.values():
             if isinstance(executor, UsageReporting):
                 executor.bind_usage_reporter(self.report_usage)
+            if isinstance(executor, KernelRequests):
+                executor.bind_kernel_requests(self.request)
         with store._transaction() as connection:
             connection.execute("CREATE TABLE IF NOT EXISTS remote_jobs (id TEXT PRIMARY KEY, digest TEXT, dispatch TEXT, result TEXT)")
             connection.execute("CREATE TABLE IF NOT EXISTS remote_events (cursor INTEGER PRIMARY KEY AUTOINCREMENT, execution_id TEXT, body TEXT)")
@@ -90,6 +103,25 @@ class WorkerNode:
                     "generation": dispatch.generation, "events": events,
                     "orphaned": row[1] is None and identity not in self.tasks,
                     "result": None if row[1] is None else json.loads(row[1])}
+        if operation == "reply":
+            identity, request_id = data.get("execution_id"), data.get("request_id")
+            with self.store._transaction() as connection:
+                row = connection.execute("SELECT dispatch FROM remote_jobs WHERE id=?", (identity,)).fetchone()
+            if row is None:
+                raise WorkerError("remote_execution_not_found")
+            dispatch = Dispatch.from_json(row[0])
+            if data.get("attempt_id") != dispatch.attempt_id or data.get("generation") != self.worker.generation \
+                    or dispatch.generation != self.worker.generation:
+                raise WorkerError("stale_remote_control")
+            reply = data.get("reply")
+            if not isinstance(request_id, str) or not isinstance(reply, dict):
+                raise WorkerError("invalid_kernel_reply")
+            waiting = self.pending.get(request_id)
+            if waiting is None or waiting[0] != identity:
+                return {"accepted": False, "reason": "request_not_pending"}
+            if not waiting[1].done():
+                waiting[1].set_result(reply)
+            return {"accepted": True}
         if operation == "cancel":
             identity = data.get("execution_id")
             with self.store._transaction() as connection:
@@ -123,6 +155,24 @@ class WorkerNode:
         event = self._event(dispatch, "worker.usage", {"usage_id": usage_id, "values": dict(sorted(values.items()))})
         with self.store._transaction() as connection:
             connection.execute("INSERT INTO remote_events(execution_id,body) VALUES(?,?)", (dispatch.execution_id, event.to_json()))
+
+    async def request(self, attempt_id: str, kind: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Journal a ``worker.request`` for a running attempt and wait for the kernel's reply."""
+        dispatch = self.running.get(attempt_id)
+        if dispatch is None:
+            raise WorkerError("remote_attempt_not_running")
+        if kind not in REQUEST_KINDS or not isinstance(body, dict):
+            raise WorkerError("invalid_kernel_request")
+        request_id = uuid.uuid4().hex
+        future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        self.pending[request_id] = (dispatch.execution_id, future)
+        event = self._event(dispatch, "worker.request", {"request_id": request_id, "kind": kind, "body": body})
+        try:
+            with self.store._transaction() as connection:
+                connection.execute("INSERT INTO remote_events(execution_id,body) VALUES(?,?)", (dispatch.execution_id, event.to_json()))
+            return await future
+        finally:
+            self.pending.pop(request_id, None)
 
     def _event(self, dispatch: Dispatch, kind: str, extra: dict[str, Any] | None = None) -> Event:
         return Event(dispatch.process_id, kind, {**(extra or {}), "attempt_id": dispatch.attempt_id,

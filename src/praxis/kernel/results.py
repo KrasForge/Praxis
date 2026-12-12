@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass, field
 
 from praxis.executors.outcomes import Outcome
 from praxis.observability.errors import RuntimeErrorRecord, classify
-from praxis.kernel.budgets import RESOURCES
+from praxis.kernel.usage import MEASURES
 from praxis.kernel.claims import Claim
 from praxis.kernel.effects import Effect
 from praxis.kernel.lifecycle import TERMINAL, State
@@ -53,7 +53,7 @@ class ProcessResult:
             claim.validate_evidence(self.evidence)
         if any(not isinstance(question, str) for question in self.unresolved_questions):
             raise ValueError("invalid unresolved question")
-        if not isinstance(self.usage, dict) or not self.usage.keys() <= RESOURCES or any(type(v) is not int or v < 0 for v in self.usage.values()):
+        if not isinstance(self.usage, dict) or not self.usage.keys() <= MEASURES or any(type(v) is not int or v < 0 for v in self.usage.values()):
             raise ValueError("invalid result resource usage")
         if type(self.schema_version) is not int or self.schema_version != 1:
             raise ValueError("unsupported result version")

@@ -209,3 +209,13 @@ def test_reports_for_unknown_attempts_or_unknown_measures_are_refused(tmp_path):
     node.running["a"] = object()
     with pytest.raises(WorkerError, match="invalid_usage_values"):
         node.report_usage("a", "u", {"gpu_hours": 1})
+
+
+def test_a_result_carries_cache_counters_in_its_usage(tmp_path):
+    from praxis.executors.outcomes import Outcome
+    from praxis.kernel.lifecycle import State
+    from praxis.kernel.results import ProcessResult
+
+    usage = {"tokens": 10, "cache_read_input_tokens": 900, "cache_creation_input_tokens": 5}
+    result = ProcessResult("p", "a", State.FAILED, Outcome(OutcomeStatus.FAILED, "stopped", exit_code=1), usage=usage)
+    assert ProcessResult.from_json(result.to_json()).usage == usage
