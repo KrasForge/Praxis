@@ -376,3 +376,28 @@ def test_approvers_see_only_the_effects_they_may_decide(tmp_path):
         assert [e["target"] for e in erin["approvals"]] == ["legal"]
         host.close()
     asyncio.run(exercise())
+
+
+def test_an_approval_lapses_after_expires_seconds_and_the_effect_is_rejected(tmp_path):
+    """Issue #269: expiry from the rule is recorded with the approval and enforced at apply."""
+    async def exercise():
+        sender = Sender()
+        rules = [{"kind": "message_send", "target": "ops", "policy": "human", "approvers": ["review/bob"],
+                  "expires_seconds": 1}]
+        host = build_host(host_config(tmp_path, rules), effect_adapters={EffectKind.MESSAGE_SEND: sender})
+        process_id = await submit(host)
+        attempt = host.kernel.processes[process_id].attempt_id
+        effect = by_kind(host, process_id)["message_send"]
+        status, body = await call(host.app, "POST", f"/v1/processes/{process_id}/approvals", REVIEW,
+                                  {"effect_id": effect["effect_id"], "version": effect["version"], "attempt_id": attempt,
+                                   "approved": True, "reason": "ship it"}, user="bob")
+        assert status == 200 and body["approvals"][-1]["expires_at"] is not None
+        approved = body["effect"]
+        await asyncio.sleep(1.2)
+        status, body = await call(host.app, "POST", f"/v1/processes/{process_id}/effects/{approved['effect_id']}/apply",
+                                  MODULO, {"attempt_id": attempt, "version": approved["version"]}, user="alice")
+        assert body["receipt"]["reason"] == "approval_expired" and not body["receipt"]["applied"]
+        assert host.control.effects.load(approved["effect_id"]).status == EffectStatus.REJECTED
+        assert sender.sent == {}
+        host.close()
+    asyncio.run(exercise())
