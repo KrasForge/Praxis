@@ -34,6 +34,7 @@ class LocalProcessExecutor(FakeExecutor):
         self.output_limited: set[str] = set()
         self.secrets = secrets
         self.secret_bindings = dict(secret_bindings or {})
+        self._terminators: set[asyncio.Task[None]] = set()
         if self.secret_bindings and secrets is None:
             raise ValueError("secret_provider_required")
         self.processes: dict[str, asyncio.subprocess.Process] = {}
@@ -200,4 +201,34 @@ class LocalProcessExecutor(FakeExecutor):
             os.killpg(process.pid, signals[signal_name])
         except ProcessLookupError:
             return ControlResult(True, False, "already_terminal")
+        if signal_name == "terminate":
+            # A child still starting up (a sandboxed shell before it execs its command) can lose the
+            # first SIGTERM (issue #295): repeat it briefly, then end the whole group.
+            task = asyncio.get_running_loop().create_task(self._repeat_terminate(process))
+            self._terminators.add(task)
+            task.add_done_callback(self._terminators.discard)
         return ControlResult(True, True, "signal_delivered")
+
+    async def _repeat_terminate(self, process: asyncio.subprocess.Process, grace: float = 2.0) -> None:
+        """Repeat SIGTERM to the attempt's process group every 0.2 s, then SIGKILL it after ``grace``.
+
+        The group is watched, not the first process: if a sandbox's outer process dies before its
+        inner process has armed --die-with-parent, the inner one lives on in the same group with the
+        output pipes open (issue #295). Like a container stop, a terminated attempt always ends.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + grace
+        group = process.pid
+        while True:
+            await asyncio.sleep(0.2)
+            try:
+                os.killpg(group, 0)
+            except ProcessLookupError:
+                return  # the whole group is gone
+            final = loop.time() >= deadline
+            try:
+                os.killpg(group, signal.SIGKILL if final else signal.SIGTERM)
+            except ProcessLookupError:
+                return
+            if final:
+                return
