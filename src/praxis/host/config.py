@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from praxis.host.decisions import DecisionSigner, parse_signer
+from praxis.host.remote import RemoteConfig, RemoteConfigError, parse_remote
 
 ROLES = frozenset({"submit", "read", "control", "approve", "publish", "health", "admin"})
 EFFECT_ADAPTERS = {"git_commit": "git", "message_send": "webhook", "artifact_publish": "http_put"}
@@ -169,6 +170,7 @@ class HostConfig:
     effect_policy: tuple[EffectPolicyRule, ...] = ()
     planning: PlanningConfig = PlanningConfig()
     decision_signers: tuple[DecisionSigner, ...] = ()
+    remote: RemoteConfig | None = None
 
     def effect_rule(self, kind: str, target: str) -> EffectPolicyRule | None:
         """The most specific matching rule; None means deny."""
@@ -193,7 +195,7 @@ def load_host_config(path: Path) -> HostConfig:
 
 def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
     _closed("root", data, {"data_dir", "executors", "server", "clients", "noesis", "limits", "retention",
-                           "effects", "effect_policy", "planning", "decision_signers"})
+                           "effects", "effect_policy", "planning", "decision_signers", "remote"})
     data_dir = _path("data_dir", data.get("data_dir"))
     if data_dir is None:
         raise HostConfigError("data_dir", "required")
@@ -207,7 +209,17 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
     return HostConfig(data_dir, clients, frozenset(executors), server, noesis, _limits(data.get("limits", {})),
                       _retention(data.get("retention", {})), _effects(data.get("effects", [])),
                       _effect_policy(data.get("effect_policy", [])), _planning(data.get("planning", {})),
-                      _decision_signers(data.get("decision_signers", [])))
+                      _decision_signers(data.get("decision_signers", [])), _remote(data.get("remote"), frozenset(executors)))
+
+
+def _remote(data: Any, local: frozenset[str]) -> RemoteConfig | None:
+    if data is None:
+        return None
+    try:
+        return parse_remote(data, local)
+    except RemoteConfigError as exc:
+        name, _, reason = str(exc).partition(": ")
+        raise HostConfigError(name, reason or "invalid") from None
 
 
 def _decision_signers(data: Any) -> tuple[DecisionSigner, ...]:

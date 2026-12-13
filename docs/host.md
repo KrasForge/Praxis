@@ -164,6 +164,51 @@ payload as sorted compact JSON). The signed person must be an approver under
 without executing again; a different statement under the same `idempotencyKey`
 answers 409.
 
+## Remote workers
+
+A host can run processes on separate worker machines. Each worker runs
+`python -m praxis.host worker --config worker.toml`: it registers at the host's
+`POST /v1/worker` with its registration token, renews a lease with heartbeats that
+advertise its executors and capacity, and serves `POST /v1/worker` itself for
+dispatch, events and results. A process whose `executor` is listed under
+`[remote] executors` is placed on a live worker that advertises that name; its
+workspace is sent as a bundle and the results come back for verification on the
+host. If no live worker can take it, the process fails with `no_compatible_worker`
+(retryable) instead of waiting.
+
+```toml
+[remote]
+executors = ["remote"]                     # must not repeat a local executor name
+dispatch_token_env = "PRAXIS_DISPATCH_TOKEN"   # >= 32 characters; the host's bearer to workers
+heartbeat_ttl_seconds = 30
+
+[[remote.workers]]
+id = "worker-1"
+url = "https://worker-1.internal:9443"     # http only on loopback
+token_sha256 = "..."                       # digest of the worker's registration token
+ca_file = "/etc/praxis/internal-ca.pem"    # optional, with client_certfile/client_keyfile
+```
+
+```toml
+# worker.toml
+worker_id = "worker-1"
+data_dir = "/var/lib/praxis-worker"
+registry_url = "https://praxis.internal:8443"
+registration_token_env = "PRAXIS_WORKER_TOKEN"
+dispatch_token_sha256 = "..."              # digest of the host's dispatch token
+executors = { remote = "local" }           # advertised name -> built-in executor (local or fake)
+capacity = 2
+heartbeat_seconds = 10
+
+[server]
+host = "127.0.0.1"                         # TLS (tls_certfile, tls_keyfile, tls_client_ca) off loopback
+port = 9443
+```
+
+A worker that restarts registers a new generation; dispatches of the old generation
+are refused, so a result is never accepted twice. Workers keep their own journal in
+`data_dir/worker.db`.
+
 ## Plans
 
 The host registers the `plan` validator (see

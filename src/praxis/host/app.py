@@ -25,6 +25,8 @@ from praxis.executors.local import LocalProcessExecutor
 from praxis.executors.protocol import Executor
 from praxis.host.auth import HostSecurity
 from praxis.host import decisions
+from praxis.host.remote import RemoteRuntime, build_remote
+from praxis.remote.asgi import WorkerApplication
 from praxis.host.config import HostConfig, HostConfigError, NoesisConfig, load_host_config
 from praxis.host.effects import HostEffects, build_adapters
 from praxis.host.limits import Limiter, Rejection
@@ -68,6 +70,15 @@ class HostControlPlane(ControlPlane):
         self.policy = policy
         self.planning = planning
         self.owner = owner
+
+    remote: RemoteRuntime | None = None
+
+    def start_process(self, process_id: str) -> None:
+        executor = self.kernel.processes[process_id].spec.executor
+        if self.remote is not None and executor in self.remote.config.executors:
+            self.remote.start(process_id, executor)  # placed on a live worker (issue #297)
+        else:
+            super().start_process(process_id)
 
     async def materialize_plan(self, process_id: str, actor: str) -> dict[str, Any]:
         self.inspect(process_id)
@@ -223,6 +234,7 @@ class HostApplication:
         self.retention_interval: float | None = None
         self.retention_task: asyncio.Task[None] | None = None
         self.background: set[asyncio.Task[None]] = set()
+        self.workers: Application | WorkerApplication | None = None  # the worker registry, POST /v1/worker
         self._sighup = False
 
     async def __call__(self, scope: dict[str, Any], receive: Receive, send: Send) -> None:
@@ -235,6 +247,9 @@ class HostApplication:
 
     async def route(self, scope: dict[str, Any], receive: Receive, send: Send) -> None:
         parts = scope.get("path", "").strip("/").split("/") if scope["type"] == "http" else []
+        if parts == ["v1", "worker"] and self.workers is not None:
+            await self.workers(scope, receive, send)  # workers authenticate with their own tokens
+            return
         if len(parts) == 4 and parts[:2] == ["v1", "processes"] and parts[3] == "publication":
             await self.publication(scope, parts[2], receive, send)
             return
@@ -419,6 +434,7 @@ class Host:
     # Open server transports, so a reload can close clients of a CA that was removed.
     connections: Callable[[], Iterable[asyncio.BaseTransport]] | None = None
     lock: Any = None
+    remote: RemoteRuntime | None = None
     live: dict[str, HostConfig] = field(default_factory=dict)
 
     def close(self) -> None:
@@ -604,7 +620,8 @@ def build_host(config: HostConfig, *, environ: Mapping[str, str] | None = None,
                executors: Mapping[str, Executor] | None = None,
                noesis_transport: JSONTransport | None = None,
                config_path: Path | None = None,
-               effect_adapters: Mapping[EffectKind, EffectAdapter] | None = None) -> Host:
+               effect_adapters: Mapping[EffectKind, EffectAdapter] | None = None,
+               remote_transports: Mapping[str, JSONTransport] | None = None) -> Host:
     """Assemble a recovered kernel and its ASGI app. Extra ``executors`` (agent adapters
     inside isolated workers) are registered alongside the configured built-ins. With
     ``config_path`` the app reloads that file on SIGHUP. Extra ``effect_adapters`` join
@@ -614,7 +631,8 @@ def build_host(config: HostConfig, *, environ: Mapping[str, str] | None = None,
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock = acquire_controller(root)
     try:
-        return _build_host(config, root, lock, env, executors, noesis_transport, config_path, effect_adapters)
+        return _build_host(config, root, lock, env, executors, noesis_transport, config_path, effect_adapters,
+                           remote_transports)
     except BaseException:
         release_controller(lock)
         raise
@@ -622,7 +640,8 @@ def build_host(config: HostConfig, *, environ: Mapping[str, str] | None = None,
 
 def _build_host(config: HostConfig, root: Path, lock: Any, env: Mapping[str, str],
                 executors: Mapping[str, Executor] | None, noesis_transport: JSONTransport | None,
-                config_path: Path | None, effect_adapters: Mapping[EffectKind, EffectAdapter] | None) -> Host:
+                config_path: Path | None, effect_adapters: Mapping[EffectKind, EffectAdapter] | None,
+                remote_transports: Mapping[str, JSONTransport] | None = None) -> Host:
     workspaces = LocalWorkspaces(root / "workspaces")
     registry: dict[str, Executor] = {}
     if "fake" in config.executors:
@@ -633,7 +652,8 @@ def _build_host(config: HostConfig, root: Path, lock: Any, env: Mapping[str, str
         if name in registry:
             raise ValueError(f"executor {name!r} is already configured")
         registry[name] = executor
-    authority = Authority(execution_defaults=frozenset(registry))
+    remote_names = frozenset() if config.remote is None else config.remote.executors
+    authority = Authority(execution_defaults=frozenset(registry) | remote_names)
     store = SQLiteStore(root / "runtime.db")
     redaction = RedactionPolicy()
     providers: dict[str, ContextProvider] = {}
@@ -688,6 +708,8 @@ def _build_host(config: HostConfig, root: Path, lock: Any, env: Mapping[str, str
             worker = PublicationWorker(publisher)
     planning = PlanMaterializer(kernel, GraphStore(store), lambda: allowlist(live["config"]))
     control = HostControlPlane(kernel, effects, config, publisher, policy, planning, security.owner)
+    remote = None if config.remote is None else build_remote(config.remote, kernel, store, env, remote_transports)
+    control.remote = remote
     limits = config.limits
     limited = any(v is not None for v in (limits.requests_per_minute, limits.client_requests_per_minute,
                                          limits.submit_per_minute, limits.max_streams,
@@ -698,6 +720,9 @@ def _build_host(config: HostConfig, root: Path, lock: Any, env: Mapping[str, str
                 transport, noesis_transport is None, config_path, env)
     host.live = live
     host.lock = lock
+    host.remote = remote
+    if remote is not None:
+        app.workers = remote.app
     app.recovery.append(planning.recover)
     if config_path is not None:
         app.reloader = host.reload_from_signal

@@ -1,4 +1,4 @@
-"""Operator commands: ``python -m praxis.host {token,check,serve,retention}``."""
+"""Operator commands: ``python -m praxis.host {token,check,serve,retention,worker}``."""
 
 import argparse
 import importlib
@@ -24,7 +24,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     retention = commands.add_parser("retention", help="report or apply the [retention] policy once")
     retention.add_argument("--config", type=Path, required=True)
     retention.add_argument("--apply", action="store_true", help="remove and journal (stop the controller first); without it nothing changes")
+    worker = commands.add_parser("worker", help="run a remote worker that registers at a host")
+    worker.add_argument("--config", type=Path, required=True)
     args = parser.parse_args(argv)
+    if args.command == "worker":
+        return run_worker(args.config)
 
     if args.command == "token":
         value, digest = new_token()
@@ -42,6 +46,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                   config.noesis.client_keyfile]
     for entry in config.effects:
         files += [entry.token_file, entry.ca_file, entry.client_certfile, entry.client_keyfile]
+    for remote in () if config.remote is None else config.remote.workers:
+        files += [remote.ca_file, remote.client_certfile, remote.client_keyfile]
     missing = [name for name in dict.fromkeys(files) if name is not None and not Path(name).is_file()]
     missing += [path for entry in config.effects for _, path in entry.repositories if not Path(path).is_dir()]
     if missing:
@@ -123,6 +129,39 @@ def main(argv: Sequence[str] | None = None) -> int:
         server_instance.run()
     finally:
         host.close()
+    return 0
+
+
+def run_worker(path: Path) -> int:
+    import asyncio
+    import os
+    from praxis.host.remote import HostWorker, RemoteConfigError, load_worker_config
+    try:
+        uvicorn = importlib.import_module("uvicorn")
+    except ImportError:
+        print("worker requires an ASGI server: uv run --with uvicorn python -m praxis.host worker ...", file=sys.stderr)
+        return 2
+    try:
+        config = load_worker_config(path)
+        node = HostWorker(config, os.environ)
+    except RemoteConfigError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+
+    async def serve() -> None:
+        await node.register()
+        node.start_heartbeats()
+        server = config.server
+        settings = uvicorn.Config(node.app(), host=server.host, port=server.port, lifespan="off", server_header=False,
+                                  ssl_certfile=server.tls_certfile, ssl_keyfile=server.tls_keyfile,
+                                  ssl_ca_certs=server.tls_client_ca,
+                                  ssl_cert_reqs=ssl.CERT_REQUIRED if server.tls_client_ca else ssl.CERT_NONE)
+        try:
+            await uvicorn.Server(settings).serve()
+        finally:
+            await node.stop()
+
+    asyncio.run(serve())
     return 0
 
 

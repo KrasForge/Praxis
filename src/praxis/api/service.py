@@ -67,8 +67,12 @@ class ControlPlane:
             process = self.kernel.create(spec, submission_key=idempotency_key, submission_actor=actor)
         except ValueError:
             raise APIError(422, "submission_rejected") from None
-        self.kernel.start(process.process_id)
+        self.start_process(process.process_id)
         return {"process_id": process.process_id, "state": process.state.value, "duplicate": False}
+
+    def start_process(self, process_id: str) -> None:
+        """Deployments place some executors elsewhere (remote workers); the kernel runs the rest."""
+        self.kernel.start(process_id)
 
     def inspect(self, process_id: str) -> dict[str, Any]:
         process = self.kernel.processes.get(process_id)
