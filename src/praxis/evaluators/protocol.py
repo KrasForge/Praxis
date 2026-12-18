@@ -1,13 +1,43 @@
-"""Evaluation receives serialized snapshots, never mutable live process state."""
-
+from dataclasses import dataclass, field
 import json
-import math
-from dataclasses import asdict, dataclass, field
-from typing import Protocol
-from uuid import uuid4
+from typing import Any, Protocol
 
-from praxis.kernel.events import _validate_json
+from praxis._shared import dump_json, ensure_finite_num, fresh_uuid
+from praxis.kernel.parsing import validate_json
 from praxis.kernel.results import ProcessResult
+
+_STATUSES = frozenset({"ok", "error", "unavailable"})
+_ORDERS = frozenset({-1, 0, 1})
+
+
+def _require_nonempty_str(value: Any, message: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError(message)
+    return value
+
+
+def _check_scores(scores: tuple[tuple[str, float], ...]) -> None:
+    seen: set[str] = set()
+    for entry in scores:
+        if not isinstance(entry, tuple) or len(entry) != 2:
+            raise ValueError("invalid score")
+        cid, raw_score = entry
+        _require_nonempty_str(cid, "invalid score")
+        ensure_finite_num(raw_score, "invalid score")
+        if cid in seen:
+            raise ValueError("duplicate score")
+        seen.add(cid)
+
+
+def _check_comparisons(comparisons: tuple[tuple[str, str, int], ...]) -> None:
+    for entry in comparisons:
+        if not isinstance(entry, tuple) or len(entry) != 3:
+            raise ValueError("invalid comparison")
+        first, second, verdict = entry
+        _require_nonempty_str(first, "invalid comparison")
+        _require_nonempty_str(second, "invalid comparison")
+        if first == second or type(verdict) is not int or verdict not in _ORDERS:
+            raise ValueError("invalid comparison")
 
 
 @dataclass(frozen=True)
@@ -17,28 +47,26 @@ class EvaluationInput:
     rubric_json: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.group_id, str) or not self.group_id:
-            raise ValueError("group identity required")
+        _require_nonempty_str(self.group_id, "group identity required")
         if not isinstance(self.candidates, tuple) or not self.candidates:
             raise ValueError("immutable candidates required")
-        ids = []
-        for pair in self.candidates:
-            if not isinstance(pair, tuple) or len(pair) != 2:
+        seen: list[str] = []
+        for entry in self.candidates:
+            if not isinstance(entry, tuple) or len(entry) != 2:
                 raise ValueError("immutable candidate pair required")
-            identity, raw = pair
-            if not isinstance(identity, str) or not identity:
-                raise ValueError("candidate identity required")
-            ids.append(identity)
-            ProcessResult.from_json(raw)
-        if len(set(ids)) != len(ids):
+            cid, serialized = entry
+            _require_nonempty_str(cid, "candidate identity required")
+            ProcessResult.from_json(serialized)
+            seen.append(cid)
+        if len(set(seen)) != len(seen):
             raise ValueError("duplicate candidate")
-        rubric = json.loads(self.rubric_json)
-        if not isinstance(rubric, dict):
+        parsed = json.loads(self.rubric_json)
+        if not isinstance(parsed, dict):
             raise ValueError("rubric must be an object")
-        _validate_json(rubric)
+        validate_json(parsed)
 
     def results(self) -> tuple[tuple[str, ProcessResult], ...]:
-        return tuple((identity, ProcessResult.from_json(raw)) for identity, raw in self.candidates)
+        return tuple((cid, ProcessResult.from_json(raw)) for cid, raw in self.candidates)
 
 
 @dataclass(frozen=True)
@@ -48,34 +76,22 @@ class Evaluation:
     scores: tuple[tuple[str, float], ...] = ()
     comparisons: tuple[tuple[str, str, int], ...] = ()
     rationale: str = ""
-    evaluation_id: str = field(default_factory=lambda: str(uuid4()))
+    evaluation_id: str = field(default_factory=fresh_uuid)
 
     def __post_init__(self) -> None:
-        if not self.evaluator_id or not self.evaluation_id or self.status not in {"ok", "error", "unavailable"}:
+        _require_nonempty_str(self.evaluator_id, "invalid evaluation")
+        _require_nonempty_str(self.evaluation_id, "invalid evaluation")
+        if self.status not in _STATUSES:
             raise ValueError("invalid evaluation")
         if not isinstance(self.scores, tuple) or not isinstance(self.comparisons, tuple):
             raise ValueError("immutable evaluation required")
-        ids = []
-        for pair in self.scores:
-            if not isinstance(pair, tuple) or len(pair) != 2:
-                raise ValueError("invalid score")
-            identity, score = pair
-            if not isinstance(identity, str) or not identity or type(score) not in (int, float) or not math.isfinite(score):
-                raise ValueError("invalid score")
-            ids.append(identity)
-        if len(set(ids)) != len(ids):
-            raise ValueError("duplicate score")
-        for comparison in self.comparisons:
-            if not isinstance(comparison, tuple) or len(comparison) != 3:
-                raise ValueError("invalid comparison")
-            left, right, order = comparison
-            if not left or not right or left == right or type(order) is not int or order not in {-1, 0, 1}:
-                raise ValueError("invalid comparison")
+        _check_scores(self.scores)
+        _check_comparisons(self.comparisons)
         if self.status != "ok" and (self.scores or self.comparisons):
             raise ValueError("failed evaluation cannot vote")
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), sort_keys=True)
+        return dump_json(self)
 
 
 class Evaluator(Protocol):
@@ -95,12 +111,16 @@ class FakeEvaluator:
 
 async def run_evaluator(evaluator: Evaluator, request: EvaluationInput) -> Evaluation:
     try:
-        result = await evaluator.evaluate(request)
-        candidates = {identity for identity, _ in request.candidates}
-        referenced = {identity for identity, _ in result.scores} | {
-            identity for left, right, _ in result.comparisons for identity in (left, right)}
-        if result.evaluator_id != evaluator.name or not referenced <= candidates:
-            raise ValueError("evaluation identity mismatch")
-        return result
+        verdict = await evaluator.evaluate(request)
+        if not isinstance(verdict, Evaluation) or verdict.evaluator_id != evaluator.name:
+            raise ValueError("evaluator identity mismatch")
+        allowed_ids = {cid for cid, _ in request.candidates}
+        cited_ids = {cid for cid, _ in verdict.scores}
+        for first, second, _ in verdict.comparisons:
+            cited_ids.add(first)
+            cited_ids.add(second)
+        if not cited_ids <= allowed_ids:
+            raise ValueError("evaluation referenced unknown candidate")
+        return verdict
     except Exception:
         return Evaluation(evaluator.name, "error", rationale="evaluator_failed")
