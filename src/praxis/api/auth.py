@@ -1,7 +1,7 @@
-"""Deployment-supplied identity and authorization; anonymous access fails closed."""
-
 from collections.abc import Callable
 from dataclasses import dataclass
+
+from praxis._shared import ensure_text
 
 
 @dataclass(frozen=True)
@@ -10,11 +10,18 @@ class Actor:
     attributes: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
-        if not isinstance(self.identity, str) or not self.identity.strip():
-            raise ValueError("authenticated actor identity required")
+        ensure_text(self.identity, "authenticated actor identity required")
+
+
+def _deny_authentication(headers: dict[str, str]) -> Actor | None:
+    return None
+
+
+def _deny_authorization(actor: Actor, action: str, process: str | None) -> bool:
+    return False
 
 
 @dataclass(frozen=True)
 class SecurityHooks:
-    authenticate: Callable[[dict[str, str]], Actor | None] = lambda headers: None
-    authorize: Callable[[Actor, str, str | None], bool] = lambda actor, action, process: False
+    authenticate: Callable[[dict[str, str]], Actor | None] = _deny_authentication
+    authorize: Callable[[Actor, str, str | None], bool] = _deny_authorization

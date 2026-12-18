@@ -1,5 +1,3 @@
-"""JSON HTTP transport with bounded reads, deadlines and no redirects."""
-
 import asyncio
 import json
 import math
@@ -27,47 +25,75 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class HTTPTransport:
-    def __init__(self, base_url: str, *, headers: dict[str, str] | None = None,
-                 timeout: float = 15, max_bytes: int = 1048576, ssl_context: ssl.SSLContext | None = None):
-        parsed = urlsplit(base_url)
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        timeout: float = 15,
+        max_bytes: int = 1048576,
+        ssl_context: ssl.SSLContext | None = None,
+    ):
+        if not isinstance(base_url, str):
             raise ValueError("invalid transport origin")
-        if not math.isfinite(timeout) or timeout <= 0 or type(max_bytes) is not int or max_bytes < 1:
+        origin = urlsplit(base_url)
+        if (
+            origin.scheme not in ("http", "https")
+            or not origin.hostname
+            or origin.username
+            or origin.password
+            or origin.query
+            or origin.fragment
+        ):
+            raise ValueError("invalid transport origin")
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout)
+            or timeout <= 0
+            or type(max_bytes) is not int
+            or max_bytes < 1
+        ):
             raise ValueError("positive transport bounds required")
-        if ssl_context is not None and parsed.scheme != "https":
+        if ssl_context is not None and origin.scheme != "https":
             raise ValueError("TLS context requires an https origin")
         self.base_url = base_url.rstrip("/")
-        self.headers = dict(headers or {})
+        self.headers = dict(headers) if headers else {}
         self.timeout = timeout
         self.max_bytes = max_bytes
-        # A host-built context carries private CAs and client certificates for mutual TLS.
+        # Optional context for custom CA roots and mutual TLS client certificates.
         self.ssl_context = ssl_context
 
     async def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
-        if not path.startswith("/") or path.startswith("//") or urlsplit(path).scheme:
+        if not isinstance(path, str) or not path.startswith("/") or path.startswith("//") or urlsplit(path).scheme:
             raise TransportError("invalid_transport_path")
-        return await asyncio.to_thread(self._request, method, path, body)
+        return await asyncio.to_thread(self._exchange, method, path, body)
 
-    def _request(self, method: str, path: str, body: dict[str, Any] | None) -> dict[str, Any]:
+    def _exchange(self, method: str, path: str, body: dict[str, Any] | None) -> dict[str, Any]:
+        req_headers = {**self.headers, "Content-Type": "application/json", "Accept": "application/json"}
+        handlers: list[BaseHandler] = [NoRedirect()]
+        if self.ssl_context is not None:
+            handlers.append(HTTPSHandler(context=self.ssl_context))
+        opener = build_opener(*handlers)
         try:
-            request = Request(self.base_url + path, method=method,
-                              data=None if body is None else json.dumps(body, allow_nan=False).encode(),
-                              headers={**self.headers, "Content-Type": "application/json", "Accept": "application/json"})
-            handlers: list[BaseHandler] = [NoRedirect()]
-            if self.ssl_context is not None:
-                handlers.append(HTTPSHandler(context=self.ssl_context))
-            with build_opener(*handlers).open(request, timeout=self.timeout) as response:
-                raw = response.read(self.max_bytes + 1)
+            payload = None if body is None else json.dumps(body, allow_nan=False).encode("utf-8")
+            req = Request(f"{self.base_url}{path}", data=payload, headers=req_headers, method=method)
+            # Keep reading inside the SSL error handler because TLS 1.3 surfaces client-cert rejections on read.
+            with opener.open(req, timeout=self.timeout) as resp:
+                raw = resp.read(self.max_bytes + 1)
             if len(raw) > self.max_bytes:
                 raise TransportError("response_too_large")
-            data = json.loads(raw)
-            if not isinstance(data, dict):
+            decoded = json.loads(raw)
+            if not isinstance(decoded, dict):
                 raise ValueError("object response required")
-            return data
+            return decoded
+        except TransportError:
+            raise
         except HTTPError as exc:
-            raise TransportError("http_error", exc.code) from None
+            status = exc.code
+            exc.close()
+            raise TransportError("http_error", status) from None
         except (URLError, TimeoutError, ConnectionError, ssl.SSLError) as exc:
-            # TLS 1.3 reports a rejected client certificate while the response is read.
             raise TransportError("transport_unavailable") from exc
         except (ValueError, UnicodeError):
             raise TransportError("invalid_response") from None
