@@ -1,10 +1,8 @@
-"""Transactional worker reservations and deterministic distributed placement."""
-
 import asyncio
-import json
 from collections.abc import Awaitable, Callable
-from typing import Any
 from dataclasses import asdict, dataclass
+import json
+from typing import Any
 
 from praxis.executors.outcomes import Outcome, OutcomeStatus
 from praxis.executors.remote import RemoteExecutor
@@ -41,54 +39,66 @@ class WorkerPlacement:
     def __init__(self, heartbeats: Heartbeats):
         self.heartbeats = heartbeats
         self.store = heartbeats.registry.store
-        with self.store._transaction() as connection:
-            connection.execute("CREATE TABLE IF NOT EXISTS worker_assignments (process_id TEXT, attempt_id TEXT, "
-                               "worker_id TEXT, generation INTEGER, state TEXT, body TEXT, PRIMARY KEY(process_id,attempt_id))")
+        with self.store._transaction() as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS worker_assignments "
+                "(process_id TEXT, attempt_id TEXT, worker_id TEXT, generation INTEGER, state TEXT, body TEXT, PRIMARY KEY(process_id,attempt_id))"
+            )
 
     def reserve(self, process: Process, policy: WorkerPlacementPolicy) -> Placement:
         if process.state != State.PENDING:
             raise WorkerError("placement_requires_pending_process")
-        with self.store._transaction() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            if connection.execute("SELECT 1 FROM worker_assignments WHERE process_id=? AND attempt_id=?",
-                                  (process.process_id, process.attempt_id)).fetchone():
+        with self.store._transaction() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if conn.execute(
+                "SELECT 1 FROM worker_assignments WHERE process_id=? AND attempt_id=?",
+                (process.process_id, process.attempt_id),
+            ).fetchone():
                 raise WorkerError("attempt_already_placed")
-            available = self.heartbeats.available()
-            eligible = []
-            rejected = {}
-            for identity, capabilities in available.items():
-                if policy.allowed_workers is not None and identity not in policy.allowed_workers:
-                    rejected[identity] = "policy_excluded"
+            eligible: list[tuple[tuple[int, bool, int, str], Worker]] = []
+            rejected: dict[str, str] = {}
+            for wid, caps in self.heartbeats.available().items():
+                if policy.allowed_workers is not None and wid not in policy.allowed_workers:
+                    rejected[wid] = "policy_excluded"
                     continue
-                if policy.workspace not in capabilities.workspaces or not any(
-                    e.name == policy.executor and e.matches(policy.required_features) for e in capabilities.executors
+                if policy.workspace not in caps.workspaces or not any(
+                    e.name == policy.executor and e.matches(policy.required_features) for e in caps.executors
                 ):
-                    rejected[identity] = "incompatible_capabilities"
+                    rejected[wid] = "incompatible_capabilities"
                     continue
-                worker = self.heartbeats.registry.load(identity)
-                active = connection.execute("SELECT COUNT(*) FROM worker_assignments WHERE worker_id=? AND generation=? AND state IN ('reserved','orphaned')",
-                                            (identity, worker.generation)).fetchone()[0]
-                if active >= capabilities.capacity:
-                    rejected[identity] = "capacity_exhausted"
+                worker = self.heartbeats.registry.load(wid)
+                active = conn.execute(
+                    "SELECT COUNT(*) FROM worker_assignments WHERE worker_id=? AND generation=? AND state IN ('reserved','orphaned')",
+                    (wid, worker.generation),
+                ).fetchone()[0]
+                if active >= caps.capacity:
+                    rejected[wid] = "capacity_exhausted"
                     continue
-                preference = policy.preferred_workers.index(identity) if identity in policy.preferred_workers else len(policy.preferred_workers)
-                eligible.append(((preference, capabilities.locality != policy.locality, active, identity), worker))
+                pref = policy.preferred_workers.index(wid) if wid in policy.preferred_workers else len(policy.preferred_workers)
+                eligible.append(((pref, caps.locality != policy.locality, active, wid), worker))
             if not eligible:
                 raise WorkerError("no_compatible_worker")
-            worker = min(eligible, key=lambda entry: entry[0])[1]
+            worker = min(eligible, key=lambda item: item[0])[1]
             placement = Placement(process.process_id, process.attempt_id, worker.worker_id, worker.generation, policy.executor)
-            connection.execute("INSERT INTO worker_assignments VALUES(?,?,?,?,?,?)", (
-                process.process_id, process.attempt_id, worker.worker_id, worker.generation, "reserved", json.dumps(asdict(placement))))
-            event = Event(process.process_id, "worker.placed", {"placement": asdict(placement),
-                          "locality": policy.locality, "rejected": rejected}, parent_id=process.parent_id)
-            connection.execute("INSERT INTO events(event_id,process_id,body) VALUES(?,?,?)", (event.event_id, event.process_id, event.to_json()))
+            conn.execute(
+                "INSERT INTO worker_assignments VALUES(?,?,?,?,?,?)",
+                (process.process_id, process.attempt_id, worker.worker_id, worker.generation, "reserved", json.dumps(asdict(placement))),
+            )
+            ev = Event(
+                process.process_id,
+                "worker.placed",
+                {"placement": asdict(placement), "locality": policy.locality, "rejected": rejected},
+                parent_id=process.parent_id,
+            )
+            conn.execute("INSERT INTO events(event_id,process_id,body) VALUES(?,?,?)", (ev.event_id, ev.process_id, ev.to_json()))
             return placement
 
     def finish(self, placement: Placement, *, uncertain: bool = False) -> None:
-        with self.store._transaction() as connection:
-            connection.execute("UPDATE worker_assignments SET state=? WHERE process_id=? AND attempt_id=? AND worker_id=? AND generation=? AND state!='released'",
-                               ("orphaned" if uncertain else "released", placement.process_id, placement.attempt_id,
-                                placement.worker_id, placement.generation))
+        with self.store._transaction() as conn:
+            conn.execute(
+                "UPDATE worker_assignments SET state=? WHERE process_id=? AND attempt_id=? AND worker_id=? AND generation=? AND state!='released'",
+                ("orphaned" if uncertain else "released", placement.process_id, placement.attempt_id, placement.worker_id, placement.generation),
+            )
 
 
 class DistributedScheduler:
@@ -99,26 +109,27 @@ class DistributedScheduler:
         self.placement = placement
         self.transports = transports
         self.assignments: dict[str, Placement] = {}
-        # Answers worker.request events, e.g. ChildDelegation(...).handle; None refuses them.
         self.request_handler: Callable[[str, str, str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None
 
     async def run(self, process_id: str, policy: WorkerPlacementPolicy) -> Outcome:
-        process = self.kernel.processes[process_id]
+        proc = self.kernel.processes[process_id]
         self.kernel.authority.require(process_id, Resource.EXECUTOR, "execute", policy.executor)
-        placement = self.placement.reserve(process, policy)
+        placement = self.placement.reserve(proc, policy)
         self.assignments[process_id] = placement
         try:
-            worker = self.placement.heartbeats.registry.load(placement.worker_id)
-            capabilities = self.placement.heartbeats.available()[worker.worker_id]
-            features = next(e.features for e in capabilities.executors if e.name == policy.executor)
-            executor = RemoteExecutor(worker, policy.executor, self.kernel.workspaces, self.transports(worker),
-                                      self.kernel.events.append, features)
+            hb = self.placement.heartbeats
+            worker = hb.registry.load(placement.worker_id)
+            caps = hb.available()[worker.worker_id]
+            features = next(e.features for e in caps.executors if e.name == policy.executor)
+            executor = RemoteExecutor(worker, policy.executor, self.kernel.workspaces, self.transports(worker), self.kernel.events.append, features)
             executor.authority_view = self.kernel.authority.view
             executor.usage_sink = self.kernel.report_usage
             executor.request_handler = self.request_handler
-            executor.generation_current = lambda: (self.placement.heartbeats.registry.load(worker.worker_id).generation == worker.generation
-                                                    and worker.worker_id in self.placement.heartbeats.available(include_saturated=True))
-            name = f"remote:{worker.worker_id}:{worker.generation}:{process.attempt_id}"
+            executor.generation_current = lambda: (
+                hb.registry.load(worker.worker_id).generation == worker.generation
+                and worker.worker_id in hb.available(include_saturated=True)
+            )
+            name = f"remote:{worker.worker_id}:{worker.generation}:{proc.attempt_id}"
             self.kernel.executors[name] = executor
             self.kernel.authority.issue(process_id, Resource.EXECUTOR, frozenset({"execute", "control"}), name)
             self.kernel.assignments[process_id] = name
@@ -126,12 +137,12 @@ class DistributedScheduler:
             self.placement.finish(placement)
             outcome = Outcome(OutcomeStatus.UNAVAILABLE, "remote_placement_setup_failed", retryable=True)
             self.kernel.results[process_id] = outcome
-            self.kernel._move(process, State.FAILED)
+            self.kernel._move(proc, State.FAILED)
             self.kernel.budgets.release(process_id)
-            self.kernel.events.append(Event(process_id, "process.outcome", json.loads(outcome.to_json()), parent_id=process.parent_id))
+            self.kernel.events.append(Event(process_id, "process.outcome", json.loads(outcome.to_json()), parent_id=proc.parent_id))
             return outcome
         self.kernel.start(process_id)
         try:
             return await asyncio.shield(self.kernel.tasks[process_id])
         finally:
-            self.placement.finish(placement, uncertain=process.attempt_id not in executor.results)
+            self.placement.finish(placement, uncertain=proc.attempt_id not in executor.results)

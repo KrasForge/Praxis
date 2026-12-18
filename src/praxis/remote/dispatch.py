@@ -1,9 +1,8 @@
-"""Versioned dispatch envelope; execution identity is deterministic per attempt."""
-
+from dataclasses import dataclass
 import json
-from dataclasses import asdict, dataclass
 from uuid import NAMESPACE_URL, uuid5
 
+from praxis._shared import dump_json, ensure_int, ensure_v1
 from praxis.kernel.capabilities import Capability
 from praxis.kernel.lineage import Lineage
 from praxis.kernel.parsing import load_object
@@ -34,8 +33,8 @@ class Dispatch:
     def __post_init__(self) -> None:
         if any(not isinstance(v, str) or not v for v in (self.worker_id, self.process_id, self.attempt_id, self.executor)):
             raise ValueError("invalid_dispatch_identity")
-        if type(self.generation) is not int or self.generation < 1 or type(self.protocol_version) is not int or self.protocol_version != 1:
-            raise ValueError("incompatible_dispatch")
+        ensure_int(self.generation, "incompatible_dispatch", minimum=1)
+        ensure_v1(self.protocol_version, "incompatible_dispatch")
         if ProcessSpec.from_json(self.spec_json).capabilities:
             raise ValueError("dispatch_cannot_assert_authority")
         WorkspaceBundle.from_json(self.workspace_json)
@@ -57,7 +56,7 @@ class Dispatch:
         return execution_id(self.process_id, self.attempt_id)
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), sort_keys=True)
+        return dump_json(self)
 
     @classmethod
     def from_json(cls, raw: str) -> "Dispatch":

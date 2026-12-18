@@ -1,8 +1,6 @@
-"""Kernel-side remote executor; transport success never substitutes for an outcome."""
-
 import asyncio
-import json
 from collections.abc import Awaitable, Callable
+import json
 from typing import Any
 
 from praxis.executors.fake import FakeExecutor
@@ -21,15 +19,22 @@ from praxis.transport.http import JSONTransport, TransportError
 from praxis.workspaces.local import LocalWorkspaces
 from praxis.workspaces.protocol import WorkspaceHandle
 
+_EVENT_TYPES = frozenset({"worker.execution_started", "worker.execution_completed", "worker.usage", "worker.request"})
+
 
 class RemoteExecutor(FakeExecutor):
-    def __init__(self, worker: Worker, executor: str, workspaces: LocalWorkspaces,
-                 transport: JSONTransport, event_sink: Callable[[Event], None] | None = None,
-                 features: frozenset[str] = frozenset()):
+    def __init__(
+        self,
+        worker: Worker,
+        executor: str,
+        workspaces: LocalWorkspaces,
+        transport: JSONTransport,
+        event_sink: Callable[[Event], None] | None = None,
+        features: frozenset[str] = frozenset(),
+    ):
         super().__init__()
         self.generation_current: Callable[[], bool] = lambda: True
         self.control_features = features & {"cancel"}
-        # Usage arrives as worker.usage events, so a reporting worker's measurements reach budgets.
         self.reporting_features = features & {"resource_reporting"}
         self.worker = worker
         self.executor = executor
@@ -40,16 +45,22 @@ class RemoteExecutor(FakeExecutor):
         self.cursors: dict[str, int] = {}
         self.events: list[Event] = []
         self.result_locks: dict[str, asyncio.Lock] = {}
-        # Wired by the scheduler: the kernel's grant view and usage sink for this process.
         self.authority_view: Callable[[str], tuple[Capability, ...]] | None = None
         self.usage_sink: Callable[[str, str, str, dict[str, int]], None] | None = None
-        # Kernel-side handler for worker.request events (e.g. a child process); None refuses them.
         self.request_handler: Callable[[str, str, str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None
         self.request_tasks: dict[str, dict[str, asyncio.Task[None]]] = {}
 
     @property
     def descriptor(self) -> ExecutorFeatures:
         return ExecutorFeatures("remote", frozenset({"streaming"}) | self.control_features | self.reporting_features)
+
+    async def _rpc(self, **payload: Any) -> dict[str, Any]:
+        return await self.transport.request("POST", "/v1/worker", payload)
+
+    def _emit(self, event: Event) -> None:
+        self.events.append(event)
+        if self.event_sink:
+            self.event_sink(event)
 
     async def start(self, request: ExecutionRequest) -> ControlResult:
         if request.attempt_id in self.requests:
@@ -59,34 +70,44 @@ class RemoteExecutor(FakeExecutor):
         handle = WorkspaceHandle(request.workspace_id, request.process_id, "local")
         if self.workspaces.path_for(handle, request.process_id) != request.workspace_path.resolve():
             return ControlResult(True, False, "workspace_mismatch")
-        dispatch = Dispatch(self.worker.worker_id, self.worker.generation, request.process_id,
-                            request.attempt_id, self.executor, request.spec.to_json(),
-                            WorkspaceBundle.capture(self.workspaces, handle).to_json(),
-                            request.lineage_json or Lineage(request.process_id, request.attempt_id).to_json(), request.parent_id,
-                            trace_json=request.trace_json or process_context(request.process_id, lambda identity: None).child("attempt", request.attempt_id).to_json(),
-                            authority_json=None if self.authority_view is None else json.dumps(
-                                [json.loads(capability.to_json()) for capability in self.authority_view(request.process_id)],
-                                sort_keys=True))
+        authority = None if self.authority_view is None else json.dumps(
+            [json.loads(c.to_json()) for c in self.authority_view(request.process_id)], sort_keys=True
+        )
+        trace = request.trace_json or process_context(request.process_id, lambda _: None).child("attempt", request.attempt_id).to_json()
+        disp = Dispatch(
+            self.worker.worker_id,
+            self.worker.generation,
+            request.process_id,
+            request.attempt_id,
+            self.executor,
+            request.spec.to_json(),
+            WorkspaceBundle.capture(self.workspaces, handle).to_json(),
+            request.lineage_json or Lineage(request.process_id, request.attempt_id).to_json(),
+            request.parent_id,
+            trace_json=trace,
+            authority_json=authority,
+        )
         self.requests[request.attempt_id] = request
-        self.dispatches[request.attempt_id] = dispatch
-        event = Event(request.process_id, "worker.dispatch_pending", {"attempt_id": request.attempt_id,
-                      "worker_id": self.worker.worker_id, "execution_id": dispatch.execution_id,
-                      "lineage": dispatch.lineage_json}, parent_id=request.parent_id)
-        self.events.append(event)
-        if self.event_sink:
-            self.event_sink(event)
+        self.dispatches[request.attempt_id] = disp
+        self._emit(
+            Event(
+                request.process_id,
+                "worker.dispatch_pending",
+                {"attempt_id": request.attempt_id, "worker_id": self.worker.worker_id, "execution_id": disp.execution_id, "lineage": disp.lineage_json},
+                parent_id=request.parent_id,
+            )
+        )
         return await self.reconnect(request.attempt_id)
 
     async def reconnect(self, attempt_id: str) -> ControlResult:
-        dispatch = self.dispatches.get(attempt_id)
-        if dispatch is None:
+        disp = self.dispatches.get(attempt_id)
+        if disp is None:
             return ControlResult(True, False, "attempt_not_found")
         try:
-            reply = await self.transport.request("POST", "/v1/worker", {"operation": "dispatch", "dispatch": json.loads(dispatch.to_json())})
-            if reply.get("accepted") is not True or reply.get("execution_id") != dispatch.execution_id:
+            reply = await self._rpc(operation="dispatch", dispatch=json.loads(disp.to_json()))
+            if reply.get("accepted") is not True or reply.get("execution_id") != disp.execution_id:
                 return ControlResult(True, False, "remote_dispatch_rejected")
         except TransportError:
-            # The worker may have accepted the dispatch before the acknowledgement was lost.
             return ControlResult(True, True, "remote_dispatch_uncertain")
         return ControlResult(True, True, "duplicate" if reply.get("duplicate") else "started")
 
@@ -98,60 +119,65 @@ class RemoteExecutor(FakeExecutor):
                 if attempt_id in self.results:
                     self._stop_requests(attempt_id)
 
+    def _validate_event(self, disp: Dispatch, attempt_id: str, entry: dict[str, Any], expected_trace: Any) -> Event:
+        ev = Event.from_json(json.dumps(entry["event"]))
+        p = ev.payload
+        if ev.process_id != disp.process_id or ev.parent_id != disp.parent_id or p.get("attempt_id") != attempt_id:
+            raise ValueError("remote_event_identity_mismatch")
+        if (
+            ev.type not in _EVENT_TYPES
+            or p.get("worker_id") != self.worker.worker_id
+            or p.get("generation") != self.worker.generation
+            or p.get("lineage") != disp.lineage_json
+        ):
+            raise ValueError("remote_event_provenance_mismatch")
+        if p.get("trace") != expected_trace:
+            raise ValueError("remote_trace_mismatch")
+        if type(entry["cursor"]) is not int or entry["cursor"] <= self.cursors.get(attempt_id, 0):
+            raise ValueError("remote_event_cursor_replay")
+        return ev
+
     async def _collect_result(self, attempt_id: str) -> Outcome:
         if attempt_id in self.results:
             return self.results[attempt_id]
-        if attempt_id not in self.dispatches:
+        disp = self.dispatches.get(attempt_id)
+        if disp is None:
             return Outcome(OutcomeStatus.UNAVAILABLE, "attempt_not_found")
-        dispatch = self.dispatches[attempt_id]
+        expected_trace = None if disp.trace_json is None else json.loads(
+            TraceContext.from_json(disp.trace_json).child("worker", disp.execution_id).to_json()
+        )
         try:
             while True:
                 if not self.generation_current():
                     return Outcome(OutcomeStatus.PARTIAL, "remote_generation_fenced")
-                reply = await self.transport.request("POST", "/v1/worker", {
-                    "operation": "poll", "execution_id": dispatch.execution_id, "after": self.cursors.get(attempt_id, 0)})
+                reply = await self._rpc(operation="poll", execution_id=disp.execution_id, after=self.cursors.get(attempt_id, 0))
                 if (reply.get("execution_id"), reply.get("process_id"), reply.get("attempt_id"), reply.get("generation")) != (
-                    dispatch.execution_id, dispatch.process_id, attempt_id, self.worker.generation):
+                    disp.execution_id, disp.process_id, attempt_id, self.worker.generation
+                ):
                     raise ValueError("remote_result_identity_mismatch")
                 for entry in reply["events"]:
-                    event = Event.from_json(json.dumps(entry["event"]))
-                    if event.process_id != dispatch.process_id or event.parent_id != dispatch.parent_id or event.payload.get("attempt_id") != attempt_id:
-                        raise ValueError("remote_event_identity_mismatch")
-                    if event.type not in {"worker.execution_started", "worker.execution_completed", "worker.usage",
-                                          "worker.request"} or event.payload.get("worker_id") != self.worker.worker_id or event.payload.get("generation") != self.worker.generation or event.payload.get("lineage") != dispatch.lineage_json:
-                        raise ValueError("remote_event_provenance_mismatch")
-                    expected_trace = None if dispatch.trace_json is None else json.loads(TraceContext.from_json(dispatch.trace_json).child("worker", dispatch.execution_id).to_json())
-                    if event.payload.get("trace") != expected_trace:
-                        raise ValueError("remote_trace_mismatch")
-                    if type(entry["cursor"]) is not int or entry["cursor"] <= self.cursors.get(attempt_id, 0):
-                        raise ValueError("remote_event_cursor_replay")
-                    if event.type == "worker.request":
-                        request_id, kind, body = (event.payload.get("request_id"), event.payload.get("kind"),
-                                                  event.payload.get("body"))
-                        if not isinstance(request_id, str) or not request_id or not isinstance(kind, str) \
-                                or not isinstance(body, dict):
+                    ev = self._validate_event(disp, attempt_id, entry, expected_trace)
+                    if ev.type == "worker.request":
+                        req_id, kind, body = ev.payload.get("request_id"), ev.payload.get("kind"), ev.payload.get("body")
+                        if not isinstance(req_id, str) or not req_id or not isinstance(kind, str) or not isinstance(body, dict):
                             raise ValueError("remote_request_invalid")
                         tasks = self.request_tasks.setdefault(attempt_id, {})
-                        if request_id not in tasks:
-                            tasks[request_id] = asyncio.create_task(
-                                self._answer(dispatch, attempt_id, request_id, kind, body))
-                    if event.type == "worker.usage":
-                        usage_id, values = event.payload.get("usage_id"), event.payload.get("values")
+                        if req_id not in tasks:
+                            tasks[req_id] = asyncio.create_task(self._answer(disp, attempt_id, req_id, kind, body))
+                    elif ev.type == "worker.usage":
+                        usage_id, values = ev.payload.get("usage_id"), ev.payload.get("values")
                         if not isinstance(usage_id, str) or not usage_id or not isinstance(values, dict):
                             raise ValueError("remote_usage_invalid")
                         if self.usage_sink is not None:
                             try:
-                                # Namespaced per execution: a worker cannot overwrite another attempt's entries.
-                                self.usage_sink(dispatch.process_id, attempt_id, f"{dispatch.execution_id}:{usage_id}", values)
+                                self.usage_sink(disp.process_id, attempt_id, f"{disp.execution_id}:{usage_id}", values)
                             except BudgetExceeded:
                                 self.cursors[attempt_id] = entry["cursor"]
-                                await self._cancel_remote(dispatch, attempt_id)
+                                await self._cancel_remote(disp, attempt_id)
                                 outcome = Outcome(OutcomeStatus.BUDGET_EXHAUSTED, "remote_budget_exhausted")
                                 self.results[attempt_id] = outcome
                                 return outcome
-                    self.events.append(event)
-                    if self.event_sink:
-                        self.event_sink(event)
+                    self._emit(ev)
                     self.cursors[attempt_id] = entry["cursor"]
                 if reply.get("orphaned") is True:
                     self._stop_requests(attempt_id)
@@ -162,9 +188,10 @@ class RemoteExecutor(FakeExecutor):
                     result = reply["result"]
                     outcome = Outcome.from_json(json.dumps(result["outcome"]))
                     if result["workspace"] is not None:
-                        request = self.requests[attempt_id]
-                        WorkspaceBundle.from_json(json.dumps(result["workspace"])).restore(self.workspaces,
-                            WorkspaceHandle(request.workspace_id, request.process_id, "local"))
+                        req = self.requests[attempt_id]
+                        WorkspaceBundle.from_json(json.dumps(result["workspace"])).restore(
+                            self.workspaces, WorkspaceHandle(req.workspace_id, req.process_id, "local")
+                        )
                     self.results[attempt_id] = outcome
                     self._stop_requests(attempt_id)
                     return outcome
@@ -174,8 +201,7 @@ class RemoteExecutor(FakeExecutor):
         except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
             return Outcome(OutcomeStatus.FAILED, "remote_protocol_error")
 
-    async def _answer(self, dispatch: Dispatch, attempt_id: str, request_id: str, kind: str,
-                      body: dict[str, Any]) -> None:
+    async def _answer(self, dispatch: Dispatch, attempt_id: str, request_id: str, kind: str, body: dict[str, Any]) -> None:
         if self.request_handler is None:
             answer: dict[str, Any] = {"error": "unsupported_request"}
         else:
@@ -183,16 +209,21 @@ class RemoteExecutor(FakeExecutor):
                 answer = await self.request_handler(dispatch.process_id, attempt_id, kind, body)
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:  # the handler's refusal reaches the worker as a typed error
+            except Exception as exc:
                 answer = {"error": str(exc) or getattr(exc, "code", None) or "request_failed"}
         if not self.generation_current():
-            return  # a fenced generation receives nothing more
+            return
         try:
-            await self.transport.request("POST", "/v1/worker", {
-                "operation": "reply", "execution_id": dispatch.execution_id, "attempt_id": attempt_id,
-                "generation": self.worker.generation, "request_id": request_id, "reply": answer})
+            await self._rpc(
+                operation="reply",
+                execution_id=dispatch.execution_id,
+                attempt_id=attempt_id,
+                generation=self.worker.generation,
+                request_id=request_id,
+                reply=answer,
+            )
         except TransportError:
-            pass  # the worker's request stays pending; its own deadline or cancel ends it
+            pass
 
     def _stop_requests(self, attempt_id: str) -> None:
         for task in self.request_tasks.pop(attempt_id, {}).values():
@@ -201,28 +232,24 @@ class RemoteExecutor(FakeExecutor):
 
     async def _cancel_remote(self, dispatch: Dispatch, attempt_id: str) -> None:
         try:
-            await self.transport.request("POST", "/v1/worker", {
-                "operation": "cancel", "execution_id": dispatch.execution_id,
-                "attempt_id": attempt_id, "generation": self.worker.generation})
+            await self._rpc(operation="cancel", execution_id=dispatch.execution_id, attempt_id=attempt_id, generation=self.worker.generation)
         except TransportError:
-            pass  # the worker keeps running until fenced; the kernel never commits its result
+            pass
 
     async def cancel(self, attempt_id: str) -> ControlResult:
         if "cancel" not in self.control_features:
             return ControlResult(False, False, "cancel_unavailable")
-        dispatch = self.dispatches.get(attempt_id)
-        if dispatch is None:
+        disp = self.dispatches.get(attempt_id)
+        if disp is None:
             return ControlResult(True, False, "attempt_not_found")
         try:
-            reply = await self.transport.request("POST", "/v1/worker", {
-                "operation": "cancel", "execution_id": dispatch.execution_id,
-                "attempt_id": attempt_id, "generation": self.worker.generation})
+            reply = await self._rpc(operation="cancel", execution_id=disp.execution_id, attempt_id=attempt_id, generation=self.worker.generation)
             if any(type(reply.get(k)) is not bool for k in ("supported", "applied")):
                 raise ValueError("invalid remote control")
-            control = ControlResult(**reply)
-            if control.applied:
+            ctrl = ControlResult(**reply)
+            if ctrl.applied:
                 await self.collect_result(attempt_id)
-            return control
+            return ctrl
         except TransportError:
             return ControlResult(True, False, "remote_transport_unavailable")
         except (ValueError, TypeError):
