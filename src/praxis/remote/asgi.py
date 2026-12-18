@@ -2,6 +2,7 @@ import json
 from typing import Any, Protocol
 
 from praxis.api.asgi import Receive, Send
+from praxis.kernel.parsing import load_value
 from praxis.remote.workers import WorkerError
 
 _MAX_BODY = 16 * 1024 * 1024
@@ -33,7 +34,7 @@ class WorkerApplication:
                     break
             headers = {k.lower(): v for k, v in scope.get("headers", [])}
             cred = headers.get(b"authorization", b"").decode()
-            data = json.loads(body)
+            data = load_value(bytes(body).decode("utf-8"))
             if not isinstance(data, dict):
                 raise ValueError("object required")
             response = await self.node.rpc(data, cred)

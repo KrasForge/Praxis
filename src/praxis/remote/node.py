@@ -23,6 +23,13 @@ from praxis.workspaces.local import LocalWorkspaces
 UsageReporter = Callable[[str, str, dict[str, int]], None]
 KernelRequester = Callable[[str, str, dict[str, Any]], Awaitable[dict[str, Any]]]
 REQUEST_KINDS = frozenset({"spawn"})
+_CONTROL_FIELDS = frozenset({"operation", "execution_id", "attempt_id", "generation"})
+_WORKER_FIELDS: dict[str, frozenset[str]] = {
+    "dispatch": frozenset({"operation", "dispatch"}),
+    "poll": frozenset({"operation", "execution_id", "after"}),
+    "reply": _CONTROL_FIELDS | {"request_id", "reply"},
+    "cancel": _CONTROL_FIELDS,
+}
 
 
 @runtime_checkable
@@ -98,6 +105,9 @@ class WorkerNode:
         if not authorized:
             raise WorkerError("dispatch_unauthorized")
         op = data.get("operation")
+        allowed = _WORKER_FIELDS.get(op) if isinstance(op, str) else None
+        if allowed is not None and set(data) - allowed:
+            raise ValueError("unknown_worker_field")
         if op == "dispatch":
             disp = Dispatch.from_json(json.dumps(data["dispatch"]))
             if (disp.worker_id, disp.generation) != (self.worker.worker_id, self.worker.generation):

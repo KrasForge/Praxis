@@ -42,14 +42,24 @@ def _unique_object(entries: list[tuple[str, Any]]) -> dict[str, Any]:
     return out
 
 
-def load_object(raw: str) -> dict[str, Any]:
+def _reject_constant(name: str) -> Any:
+    raise ValueError(f"non-finite JSON number {name}")
+
+
+def load_value(raw: str) -> Any:
+    """Strict JSON: unique keys, finite numbers and bounded size/complexity."""
     try:
         if not isinstance(raw, str) or len(raw) > _MAX_RAW_LEN:
             raise ValueError("JSON size limit")
-        parsed = json.loads(raw, object_pairs_hook=_unique_object)
-        if not isinstance(parsed, dict):
-            raise ValueError("JSON object required")
+        parsed = json.loads(raw, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
         validate_json(parsed)
         return parsed
     except (RecursionError, TypeError, ValueError):
         raise ValueError("invalid JSON document") from None
+
+
+def load_object(raw: str) -> dict[str, Any]:
+    parsed = load_value(raw)
+    if not isinstance(parsed, dict):
+        raise ValueError("invalid JSON document")
+    return parsed

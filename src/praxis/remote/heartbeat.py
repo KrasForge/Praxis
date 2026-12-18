@@ -126,12 +126,21 @@ class Heartbeats:
         return result
 
 
+_REGISTRY_FIELDS: dict[str, frozenset[str]] = {
+    "register": frozenset({"operation", "worker_id", "incarnation", "protocol_version", "protocol_versions", "replace_generation"}),
+    "heartbeat": frozenset({"operation", "worker_id", "generation", "sequence", "capabilities"}),
+}
+
+
 class RegistryRPC:
     def __init__(self, heartbeats: Heartbeats):
         self.heartbeats = heartbeats
 
     async def rpc(self, data: dict[str, Any], credential: str) -> dict[str, Any]:
         op = data.get("operation")
+        allowed = _REGISTRY_FIELDS.get(op) if isinstance(op, str) else None
+        if allowed is not None and set(data) - allowed:
+            raise ValueError("unknown_worker_field")
         if op == "register":
             ver = negotiate("worker", data["protocol_versions"]) if "protocol_versions" in data else data["protocol_version"]
             worker = self.heartbeats.registry.register(

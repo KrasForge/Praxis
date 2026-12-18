@@ -1,9 +1,9 @@
 from collections.abc import Hashable, Mapping
-import json
 from typing import Any
 
 from praxis._shared import canonical_bytes, sha256_hex
 from praxis.kernel.contracts import Check
+from praxis.kernel.parsing import load_value
 from praxis.validators.protocol import CheckResult, CheckStatus, ValidationInput
 
 _BUNDLE_CONTRACT = "noesis-evidence-bundle-v1"
@@ -11,6 +11,31 @@ _EVIDENCE_DIR = ".praxis/evidence/"
 _IDENTITY_KEYS = ("contract", "created_at_ms", "operation", "roots", "manifest", "external_references", "completeness")
 _UNCITED_VERDICTS = frozenset({"unverifiable", "uncited", "refused", "insufficient_evidence", "not_found"})
 _MAX_ERRORS = 20
+_CONTRADICTED_VERDICTS = frozenset({"contradicted", "refuted"})
+
+
+def _parse(raw: bytes) -> Any:
+    """Strict JSON for evidence files; raises ValueError for anything that is not clean JSON."""
+    try:
+        return load_value(raw.decode("utf-8"))
+    except (UnicodeError, ValueError, RecursionError, TypeError, AttributeError):
+        raise ValueError("invalid JSON") from None
+
+
+def _safe_bundle_errors(raw: bytes, *, allow_partial: bool) -> list[str]:
+    try:
+        parsed = _parse(raw)
+    except ValueError:
+        return ["not valid JSON"]
+    try:
+        return bundle_errors(parsed, allow_partial=allow_partial)
+    except Exception:
+        return ["bundle structure is incomplete"]
+
+
+def _argv_path(path: str) -> str:
+    # A leading "-" would be read as an option by the verifier: anchor it to the workspace.
+    return "./" + path if path.startswith("-") else path
 
 
 def _sha256_tag(value: Any) -> str:
@@ -59,8 +84,8 @@ def _object_semantics(
             issues.append(f"answer {rec_id!r} has no structured statements")
         for idx, stmt in enumerate(statements):
             verdict = str(stmt.get("verdict") or stmt.get("status") or "").lower()
-            if verdict == "supported" and (stmt.get("contradicting_evidence") or stmt.get("contradicting_refs")):
-                issues.append(f"answer {rec_id!r} statement {idx} is contradicted but presented as supported")
+            if (stmt.get("contradicting_evidence") or stmt.get("contradicting_refs")) and verdict not in _CONTRADICTED_VERDICTS:
+                issues.append(f"answer {rec_id!r} statement {idx} is contradicted but presented as {verdict or 'unmarked'}")
             if not _has_cited_evidence(index, stmt.get("evidence_refs", [])) and verdict not in allowed_verdicts:
                 issues.append(f"answer {rec_id!r} statement {idx} is uncited and not marked unverifiable")
     elif kind == "claim":
@@ -106,7 +131,7 @@ def bundle_errors(bundle: Any, *, allow_partial: bool = False) -> list[str]:
         if isinstance(refs, list):
             for ref in refs:
                 if not isinstance(ref, Hashable) or (ref not in by_id and ref not in ext_ids):
-                    issues.append(f"object {rec['id']!r} references missing {ref!r}")
+                    issues.append(f"object {rec.get('id')!r} references missing {ref!r}")
     raw_roots = bundle.get("roots", [])
     if isinstance(raw_roots, list):
         for root in raw_roots:
@@ -114,11 +139,15 @@ def bundle_errors(bundle: Any, *, allow_partial: bool = False) -> list[str]:
                 issues.append(f"root {root!r} is not in the bundle")
 
     comp = bundle.get("completeness")
-    if isinstance(comp, dict) and comp.get("status") == "partial" and not allow_partial:
-        issues.append("bundle is partial and the contract does not allow partial evidence")
+    comp_status = comp.get("status") if isinstance(comp, dict) else None
+    if comp_status == "partial":
+        if not allow_partial:
+            issues.append("bundle is partial and the contract does not allow partial evidence")
+    elif comp_status != "complete":
+        issues.append(f"bundle completeness status {comp_status!r} is not recognised")
 
-    allowed = _UNCITED_VERDICTS | ({"partial"} if allow_partial else set())
-    for rec in objects:
+    allowed = _UNCITED_VERDICTS | _CONTRADICTED_VERDICTS | ({"partial"} if allow_partial else set())
+    for rec in by_id.values():
         issues.extend(_object_semantics(rec, by_id, allowed))
     return issues
 
@@ -127,8 +156,8 @@ def _evidence_record_errors(
     raw: bytes, files: Mapping[str, bytes], verified: set[str], allow_partial: bool
 ) -> list[str]:
     try:
-        record = json.loads(raw)
-    except (ValueError, UnicodeError):
+        record = _parse(raw)
+    except ValueError:
         return ["evidence record is not valid JSON"]
     if not isinstance(record, dict) or not isinstance(record.get("statement"), str):
         return ["evidence record has no statement"]
@@ -142,13 +171,8 @@ def _evidence_record_errors(
     if bpath is not None:
         if not isinstance(bpath, str) or bpath not in files:
             return [f"evidence bundle {bpath!r} is missing"]
-        if bpath not in verified:
-            try:
-                parsed = json.loads(files[bpath])
-            except (ValueError, UnicodeError, RecursionError):
-                return [f"evidence bundle {bpath!r} does not verify"]
-            if bundle_errors(parsed, allow_partial=allow_partial):
-                return [f"evidence bundle {bpath!r} does not verify"]
+        if bpath not in verified and _safe_bundle_errors(files[bpath], allow_partial=allow_partial):
+            return [f"evidence bundle {bpath!r} does not verify"]
     return []
 
 
@@ -176,10 +200,7 @@ class NoesisBundleValidator:
             if bpath not in files:
                 issues.append(f"{bpath}: required bundle is missing")
                 continue
-            try:
-                found = bundle_errors(json.loads(files[bpath]), allow_partial=allow_partial)
-            except (ValueError, UnicodeError, RecursionError):
-                found = ["not valid JSON"]
+            found = _safe_bundle_errors(files[bpath], allow_partial=allow_partial)
             if found:
                 issues.extend(f"{bpath}: {msg}" for msg in found)
             else:
@@ -198,7 +219,10 @@ class NoesisBundleValidator:
                 return CheckResult(check.check_id, CheckStatus.UNAVAILABLE, "noesis_verify_unavailable")
             timeout = params.get("timeout", 60)
             for bpath in targets:
-                subcheck = Check(check.check_id, "command", parameters={"argv": [tok.replace("{bundle}", bpath) for tok in verify_argv], "timeout": timeout})
+                if not isinstance(verify_argv, list) or not all(isinstance(tok, str) for tok in verify_argv):
+                    return CheckResult(check.check_id, CheckStatus.ERROR, "invalid_bundle_parameters")
+                argv = [tok.replace("{bundle}", _argv_path(bpath)) for tok in verify_argv]
+                subcheck = Check(check.check_id, "command", parameters={"argv": argv, "timeout": timeout})
                 res = await self.command.validate(source, subcheck)
                 if res.status is not CheckStatus.PASS:
                     return CheckResult(check.check_id, res.status, f"noesis_verify_{res.reason}", res.stdout, res.stderr, res.exit_code)

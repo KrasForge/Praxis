@@ -197,8 +197,12 @@ class WorkspaceTransaction:
                 shutil.copytree(staged_dir, tree_dir, symlinks=True)
                 # Strip kernel-reserved .praxis/ proposals before publishing into canonical storage.
                 reserved_dir = tree_dir / RESERVED_PREFIX.rstrip("/")
-                if reserved_dir.is_dir() and not reserved_dir.is_symlink():
+                if reserved_dir.is_symlink() or reserved_dir.is_file():
+                    reserved_dir.unlink()
+                elif reserved_dir.is_dir():
                     shutil.rmtree(reserved_dir)
+                elif reserved_dir.exists():
+                    raise WorkspaceError("reserved_path_not_publishable")
                 if _scan_tree(tree_dir)[1] != _published_digest(current):
                     raise WorkspaceError("staged_workspace_changed")
                 event = Event(
