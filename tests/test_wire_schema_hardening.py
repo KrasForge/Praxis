@@ -83,7 +83,8 @@ def test_worker_rpc_rejects_duplicates_non_finite_and_unknown_fields():
         node = Recorder()
         app = WorkerApplication(node)
         for raw in (b'{"operation":"poll","operation":"cancel"}', b'{"operation":"poll","after":NaN}'):
-            status, resp = response(await _asgi_request(app, "POST", "/v1/worker", body(raw)))
+            status, resp = response(await _asgi_request(app, "POST", "/v1/worker", body(raw),
+                                                        headers=((b"authorization", b"Bearer t"),)))
             assert (status, resp) == (422, {"error": {"code": "invalid_worker_request"}})
         assert node.calls == []
     asyncio.run(go())

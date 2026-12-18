@@ -83,6 +83,8 @@ class LimitsConfig:
     max_streams: int | None = None
     request_timeout_seconds: float | None = None
     exempt_admin: bool = True
+    client_submit_per_minute: int | None = None
+    client_max_streams: int | None = None
 
 
 @dataclass(frozen=True)
@@ -326,10 +328,14 @@ def _limits(data: Any) -> LimitsConfig:
     _closed("limits", data, {
         "requests_per_minute", "client_requests_per_minute", "submit_per_minute",
         "max_streams", "request_timeout_seconds", "exempt_admin",
+        "client_submit_per_minute", "client_max_streams",
     })
     counts = {
         k: None if data.get(k) is None else _int_range("limits." + k, data.get(k), 1, 1_000_000, "expected positive integer")
-        for k in ("requests_per_minute", "client_requests_per_minute", "submit_per_minute", "max_streams")
+        for k in (
+            "requests_per_minute", "client_requests_per_minute", "submit_per_minute", "max_streams",
+            "client_submit_per_minute", "client_max_streams",
+        )
     }
     raw_t = data.get("request_timeout_seconds")
     timeout = None if raw_t is None else _num_range("limits.request_timeout_seconds", raw_t, 0, 3600, strict_low=True)

@@ -20,6 +20,7 @@ from praxis.executors.protocol import Executor
 from praxis.kernel.events import Event
 from praxis.kernel.lifecycle import TERMINAL, State
 from praxis.kernel.runtime import Kernel
+from praxis.observability.redaction import RedactionPolicy
 from praxis.remote.asgi import WorkerApplication
 from praxis.remote.heartbeat import Heartbeats, RegistryRPC, WorkerCapabilities
 from praxis.remote.node import WorkerNode
@@ -284,6 +285,8 @@ class HostWorker:
             ctx = _client_ssl(config.registry_ca_file, config.registry_client_certfile, config.registry_client_keyfile) if config.registry_url.startswith("https://") else None
             registry = HTTPTransport(config.registry_url, headers={"Authorization": "Bearer " + token}, ssl_context=ctx)
         self.registry = registry
+        self.redaction = RedactionPolicy()
+        self.redaction.register(token)
         self.incarnation = uuid.uuid4().hex
         self.sequence = 0
         self.worker: Worker | None = None
@@ -303,6 +306,8 @@ class HostWorker:
         return Path(self.config.data_dir) / "generation.json"
 
     def _authenticate(self, credential: str) -> bool:
+        if self.revoked:
+            return False
         digest = _digest(credential)
         return digest is not None and hmac.compare_digest(digest, self.config.dispatch_token_sha256)
 

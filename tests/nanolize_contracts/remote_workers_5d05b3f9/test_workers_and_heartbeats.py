@@ -357,17 +357,26 @@ def test_registry_rpc_and_worker_application_asgi_protocol(tmp_path):
             rpc = RegistryRPC(heartbeats)
             app = WorkerApplication(rpc)
 
+            auth = [(b"authorization", b"Bearer secret")]
             # Non-HTTP scopes and http.disconnect send no messages.
             assert await call_asgi(app, {"type": "lifespan"}, []) == []
             assert await call_asgi(app, {"type": "websocket"}, []) == []
             assert await call_asgi(
                 app,
-                {"type": "http", "method": "POST", "path": "/v1/worker", "headers": []},
+                {"type": "http", "method": "POST", "path": "/v1/worker", "headers": auth},
                 [{"type": "http.disconnect"}],
             ) == []
-            assert await call_asgi(
+            # Without a bearer credential the body is never read.
+            unread = await call_asgi(
                 app,
                 {"type": "http", "method": "POST", "path": "/v1/worker", "headers": []},
+                [],
+            )
+            assert unread[0]["status"] == 403
+            assert json.loads(unread[1]["body"]) == {"error": {"code": "worker_unauthorized"}}
+            assert await call_asgi(
+                app,
+                {"type": "http", "method": "POST", "path": "/v1/worker", "headers": auth},
                 [{"type": "http.request", "body": b"{", "more_body": True}, {"type": "http.disconnect"}],
             ) == []
 
@@ -386,7 +395,7 @@ def test_registry_rpc_and_worker_application_asgi_protocol(tmp_path):
             half = b" " * (8 * 1024 * 1024)
             oversized = await call_asgi(
                 app,
-                {"type": "http", "method": "POST", "path": "/v1/worker", "headers": []},
+                {"type": "http", "method": "POST", "path": "/v1/worker", "headers": auth},
                 [
                     {"type": "http.request", "body": half, "more_body": True},
                     {"type": "http.request", "body": half + b"x", "more_body": False},
@@ -395,13 +404,19 @@ def test_registry_rpc_and_worker_application_asgi_protocol(tmp_path):
             assert oversized[0]["status"] == 409
             assert json.loads(oversized[1]["body"]) == {"error": {"code": "worker_request_too_large"}}
 
-            # Malformed bodies & non-UTF-8 header -> 422 invalid_worker_request.
+            # A non-ASCII authorization header is refused before the body is read.
+            bad_header = await call_asgi(
+                app,
+                {"type": "http", "method": "POST", "path": "/v1/worker", "headers": [(b"authorization", b"\xff\xfe")]},
+                [{"type": "http.request", "body": b"{}"}],
+            )
+            assert bad_header[0]["status"] == 403
+            # Malformed bodies -> 422 invalid_worker_request.
             for headers, raw_body in (
-                ([(b"authorization", b"\xff\xfe")], b"{}"),
-                ([], b"\xff\xfe"),
-                ([], b"not-json"),
-                ([], b"[1, 2]"),
-                ([], b'"scalar"'),
+                (auth, b"\xff\xfe"),
+                (auth, b"not-json"),
+                (auth, b"[1, 2]"),
+                (auth, b'"scalar"'),
             ):
                 sent = await call_asgi(
                     app,

@@ -308,8 +308,9 @@ verified snapshot only when verification approved the work, and journals
 naming a variable that holds the key shared with Noesis (`NOESIS_PRAXIS_RECEIPT_KEY`
 there), publication also sends each proposal to `memory_path` (default
 `/memory/assertions`) with a receipt: HMAC-SHA256 over `process_id`, `attempt_id`,
-`contract_hash`, `snapshot_digest`, the digest of exactly the submitted
-`assertions`, and `issued_at_ms`. Noesis commits the batch into the owner's
+`namespace`, `contract_hash`, `snapshot_digest`, the digest of exactly the submitted
+`assertions`, and `issued_at_ms`. Signing the namespace stops a receipt from being
+replayed into another namespace; the Noesis verifier must include it too. Noesis commits the batch into the owner's
 namespace only if the receipt verifies. A failed, partial, timed-out or cancelled
 process publishes nothing, even when its executor exited 0.
 
@@ -321,9 +322,15 @@ requests_per_minute = 120         # per acting identity: <client> or <client>/<u
 client_requests_per_minute = 1200 # per client, all of its users together
 submit_per_minute = 20            # POST /v1/processes, per acting identity
 max_streams = 4                   # concurrent SSE streams per acting identity
+client_submit_per_minute = 200    # POST /v1/processes, per client, all of its users together
+client_max_streams = 40           # concurrent SSE streams per client, all of its users together
 request_timeout_seconds = 30      # non-streaming requests
 exempt_admin = true               # the default
 ```
+
+Both process event streams and `GET /v1/effects/events` count as streams; neither is
+subject to `request_timeout_seconds`. The per-client limits stop a delegating client
+from resetting its budget by rotating `X-Praxis-On-Behalf-Of`.
 
 Every key is optional. Rates are token buckets that start full, so a rate of *N* per
 minute also allows a burst of *N*. A request over a limit gets `429` with

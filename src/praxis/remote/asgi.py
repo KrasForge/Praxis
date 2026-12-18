@@ -22,6 +22,14 @@ class WorkerApplication:
         try:
             if scope["method"] != "POST" or scope["path"] != "/v1/worker":
                 raise WorkerError("worker_route_not_found")
+            # Authenticate the header's shape before buffering or parsing up to 16 MiB of body.
+            headers = {k.lower(): v for k, v in scope.get("headers", [])}
+            try:
+                cred = headers.get(b"authorization", b"").decode("ascii")
+            except UnicodeError:
+                raise WorkerError("worker_unauthorized") from None
+            if not cred.startswith("Bearer ") or len(cred) <= len("Bearer ") or not cred[7:].strip():
+                raise WorkerError("worker_unauthorized")
             body = bytearray()
             while True:
                 msg = await receive()
@@ -32,8 +40,6 @@ class WorkerApplication:
                     raise WorkerError("worker_request_too_large")
                 if not msg.get("more_body", False):
                     break
-            headers = {k.lower(): v for k, v in scope.get("headers", [])}
-            cred = headers.get(b"authorization", b"").decode()
             data = load_value(bytes(body).decode("utf-8"))
             if not isinstance(data, dict):
                 raise ValueError("object required")
