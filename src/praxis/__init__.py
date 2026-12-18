@@ -1,5 +1,6 @@
-"""Praxis execution runtime."""
+from importlib.metadata import PackageNotFoundError, version
 
-from importlib.metadata import version
-
-__version__ = version("praxis-runtime")
+try:
+    __version__ = version("praxis-runtime")
+except PackageNotFoundError:
+    __version__ = "0.0.0"
