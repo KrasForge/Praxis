@@ -1,10 +1,10 @@
-"""Validated context dependencies declared by a ProcessSpec."""
-
-import json
 from dataclasses import dataclass
+import json
 from typing import Any
 
 from praxis.knowledge.context import ContextRequest
+
+_DEP_FIELDS = frozenset({"context_id", "provider", "request", "required"})
 
 
 class RequiredContextUnavailable(ValueError):
@@ -20,11 +20,13 @@ class ContextDependency:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ContextDependency":
-        if not isinstance(data, dict) or set(data) - {"context_id", "provider", "request", "required"}:
+        if not isinstance(data, dict) or not set(data).issubset(_DEP_FIELDS):
             raise ValueError("invalid context dependency")
-        if any(not isinstance(data.get(k), str) or not data[k] for k in ("context_id", "provider")):
+        cid, prov = data.get("context_id"), data.get("provider")
+        if not isinstance(cid, str) or not cid or not isinstance(prov, str) or not prov:
             raise ValueError("context identity and provider required")
-        if type(data.get("required", True)) is not bool:
+        req_flag = data.get("required", True)
+        if type(req_flag) is not bool:
             raise ValueError("context required must be boolean")
-        return cls(data["context_id"], data["provider"],
-                   ContextRequest.from_json(json.dumps(data.get("request"))), data.get("required", True))
+        req = ContextRequest.from_json(json.dumps(data.get("request")))
+        return cls(cid, prov, req, req_flag)
