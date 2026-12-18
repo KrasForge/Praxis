@@ -17,7 +17,7 @@ uv sync --locked
 uv run python scripts/qualify.py
 ```
 
-Local qualification: the fresh-wheel gate installed 1.3.0, and 1,105 tests
+Local qualification: the fresh-wheel gate installed 1.3.0, and 1,106 tests
 passed. Ruff passed. mypy passed across 124 source files. All seven example
 checks passed. The CLI reported praxis 1.3.0.
 
@@ -107,6 +107,10 @@ compatibility policy in [versions](versions.md) permits for security fixes:
 - New optional limits `client_submit_per_minute` and `client_max_streams`, and
   `[remote]`, `noesis.memory_path` and `noesis.receipt_key_env` now need a
   restart instead of a SIGHUP reload.
+
+Bubblewrap's argument fd falls back to an unlinked temporary file on Python
+builds without `os.memfd_create` (some portable CPython builds), and rmtree
+error recovery now works on Python 3.11, where `shutil.rmtree` has no `onexc`.
 
 It also fixes nested SQLite transactions committing early, a second fsync per
 transition, retention deleting snapshots that active effects or unmaterialized
