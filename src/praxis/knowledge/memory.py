@@ -1,18 +1,21 @@
 from collections.abc import Mapping
 import hashlib
 import hmac
-import json
 import re
 from typing import Any
 
 from praxis._shared import canonical_bytes, sha256_hex
+from praxis.kernel.parsing import load_object
 
 SCHEMA = "praxis.memory-proposal"
 PREFIX = ".praxis/memory/"
 MAX_PROPOSALS = 16
 MAX_ASSERTIONS = 100
 MAX_BYTES = 1_048_576
-_RECEIPT_KEYS = ("process_id", "attempt_id", "contract_hash", "snapshot_digest", "assertions_digest", "issued_at_ms")
+# The namespace is signed so a receipt cannot be replayed into a different memory namespace.
+_RECEIPT_KEYS = (
+    "process_id", "attempt_id", "namespace", "contract_hash", "snapshot_digest", "assertions_digest", "issued_at_ms",
+)
 _PROPOSAL_KEYS = frozenset({"schema", "schema_version", "namespace", "assertions"})
 _NS_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 
@@ -32,7 +35,7 @@ def parse_proposal(path: str, raw: bytes) -> dict[str, Any]:
     if len(raw) > MAX_BYTES:
         raise MemoryProposalError(path, "too_large")
     try:
-        doc = json.loads(raw)
+        doc = load_object(raw.decode("utf-8"))
     except (ValueError, UnicodeError):
         raise MemoryProposalError(path, "invalid_json") from None
     if not isinstance(doc, dict) or doc.keys() != _PROPOSAL_KEYS:
@@ -78,6 +81,7 @@ def memory_batch(
     receipt_body = {
         "process_id": process_id,
         "attempt_id": attempt_id,
+        "namespace": proposal["namespace"],
         "contract_hash": contract_hash(contract),
         "snapshot_digest": snapshot_id,
         "assertions_digest": sha256_hex(canonical_bytes(proposal["assertions"])),

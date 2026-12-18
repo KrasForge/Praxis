@@ -105,12 +105,12 @@ def test_a_verified_commit_publishes_provenance_and_a_receipt_noesis_can_verify(
     assert provenance["snapshot_digest"] == result.verification.snapshot_id
     [batch] = [body for path, body in noesis.requests if path == "/memory/assertions"]
     receipt = batch["praxis_receipt"]
-    fields = ("process_id", "attempt_id", "contract_hash", "snapshot_digest", "assertions_digest", "issued_at_ms")
+    fields = ("process_id", "attempt_id", "namespace", "contract_hash", "snapshot_digest", "assertions_digest", "issued_at_ms")
     # Exactly what Noesis's src/kb/memory_receipts.verify recomputes:
     assert receipt["signature"] == hmac.new(KEY, c14n({f: receipt[f] for f in fields}), hashlib.sha256).hexdigest()
     assert receipt["assertions_digest"] == hashlib.sha256(c14n(batch["assertions"])).hexdigest()
     assert batch["praxis_process_id"] == receipt["process_id"] == result.process_id
-    assert batch["assertions"] == ASSERTIONS and batch["namespace"] == "owner"
+    assert batch["assertions"] == ASSERTIONS and batch["namespace"] == "owner" == receipt["namespace"]
     assert "knowledge.memory_published" in [e.type for e in events]
 
 

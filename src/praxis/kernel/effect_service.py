@@ -305,6 +305,21 @@ class EffectService:
             approval=(decider, "approved" if approved else "denied", reason, expires_at),
         )
 
+    def reject_by_policy(self, effect_id: str, expected_version: int, *, actor: str, reason: str) -> Effect:
+        """Record a configured denial. Denying never requires, or grants, approval authority."""
+        effect = self.load(effect_id)
+        if not isinstance(actor, str) or not actor or not isinstance(reason, str) or not reason.strip():
+            raise ValueError("approval actor, reason, and decision required")
+        if type(expected_version) is not int or effect.version != expected_version or effect.status is not EffectStatus.PROPOSED:
+            raise StoreConflict("stale_approval")
+        return self._commit_transition(
+            effect,
+            expected_version,
+            EffectStatus.REJECTED,
+            conflict_code="stale_approval",
+            approval=(actor, "denied", reason, None),
+        )
+
     def apply_policy(
         self,
         effect_id: str,

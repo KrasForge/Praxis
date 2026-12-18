@@ -1,10 +1,11 @@
 from collections.abc import Callable, Mapping
+from datetime import datetime, timezone
 import json
 import re
 from typing import Protocol, runtime_checkable
 
 from praxis.executors.protocol import ExecutionRequest
-from praxis.kernel.capabilities import Resource, scope_contains
+from praxis.kernel.capabilities import Capability, Resource, scope_contains
 from praxis.kernel.secrets import SecretProvider
 from praxis.observability.redaction import RedactionPolicy
 
@@ -20,11 +21,27 @@ class WorkerSecrets:
     def granted(self, request: ExecutionRequest) -> tuple[str, ...]:
         if not request.authority_json:
             return ()
-        return tuple(
-            str(g.get("scope"))
-            for g in json.loads(request.authority_json)
-            if isinstance(g, dict) and g.get("resource") == Resource.SECRET.value and "read" in (g.get("actions") or [])
-        )
+        try:
+            raw = json.loads(request.authority_json)
+        except ValueError:
+            return ()
+        if not isinstance(raw, list):
+            return ()
+        current = datetime.now(timezone.utc)
+        scopes: list[str] = []
+        for grant in raw:
+            try:
+                cap = Capability.from_json(json.dumps(grant))
+            except (ValueError, TypeError):
+                continue
+            if cap.resource is not Resource.SECRET or "read" not in cap.actions:
+                continue
+            if cap.recipient != request.process_id:
+                continue
+            if cap.expires_at is not None and datetime.fromisoformat(cap.expires_at) <= current:
+                continue
+            scopes.append(cap.scope)
+        return tuple(scopes)
 
     def environment(self, request: ExecutionRequest, bindings: Mapping[str, str]) -> dict[str, str]:
         if any(

@@ -6,7 +6,7 @@ import pytest
 
 from praxis.executors.protocol import ExecutionRequest
 from praxis.kernel.authority import Authority
-from praxis.kernel.capabilities import Resource
+from praxis.kernel.capabilities import Capability, Resource
 from praxis.kernel.lineage import Lineage
 from praxis.kernel.spec import ProcessSpec
 from praxis.observability.redaction import REDACTED, RedactionPolicy
@@ -253,8 +253,10 @@ def test_worker_secrets_grants_bindings_wildcards_limits_and_redaction(tmp_path)
         {"resource": "network", "actions": ["connect"], "scope": "example.com"},
         {"resource": "secret", "actions": ["write"], "scope": "svc/write-only"},
         {"resource": "secret", "actions": [], "scope": "svc/no-actions"},
-        {"resource": "secret", "actions": ["read"], "scope": "svc/first"},
-        {"resource": "secret", "actions": ["read"], "scope": "svc/second"},
+        {"resource": "secret", "actions": ["read"], "scope": "svc/partial-grant-ignored"},
+        json.loads(Capability(Resource.SECRET, frozenset({"read"}), "svc/first", "kernel", "p").to_json()),
+        json.loads(Capability(Resource.SECRET, frozenset({"read"}), "svc/second", "kernel", "p").to_json()),
+        json.loads(Capability(Resource.SECRET, frozenset({"read"}), "svc/other", "kernel", "other-process").to_json()),
     ])
     req_mixed = ExecutionRequest("p", "a", spec, "w", tmp_path, authority_json=mixed_grants)
 
@@ -303,7 +305,7 @@ def test_worker_secrets_grants_bindings_wildcards_limits_and_redaction(tmp_path)
     wild_provider = RecordingProvider({"s/z": "val-z", "s/a": "val-a"})
     wild_req = ExecutionRequest(
         "p", "a", spec, "w", tmp_path,
-        authority_json=json.dumps([{"resource": "secret", "actions": ["read"], "scope": "*"}]),
+        authority_json=json.dumps([json.loads(Capability(Resource.SECRET, frozenset({"read"}), "*", "kernel", "p").to_json())]),
     )
     wild_env = WorkerSecrets(wild_provider).environment(wild_req, {"Z_VAR": "s/z", "A_VAR": "s/a"})
     assert wild_env == {"A_VAR": "val-a", "Z_VAR": "val-z"}

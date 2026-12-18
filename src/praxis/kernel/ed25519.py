@@ -81,12 +81,32 @@ def _secret(seed: bytes) -> tuple[int, bytes]:
     return scalar, digest[32:]
 
 
+IDENTITY: Point = (0, 1, 1, 0)
+
+
+def _small_order(point: Point) -> bool:
+    # The cofactor is 8: a point of order 1, 2, 4 or 8 collapses to the identity.
+    return _equal(_mul(8, point), IDENTITY)
+
+
+def is_valid_public_key(public_key: bytes) -> bool:
+    """A canonical encoding of a point in the prime-order subgroup, excluding small-order points."""
+    if len(public_key) != 32:
+        return False
+    point = _decompress(public_key)
+    if point is None or _compress(point) != public_key or _small_order(point):
+        return False
+    return _equal(_mul(L, point), IDENTITY)
+
+
 def verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
     if len(public_key) != 32 or len(signature) != 64:
         return False
     a, r = _decompress(public_key), _decompress(signature[:32])
     s = int.from_bytes(signature[32:], "little")
     if a is None or r is None or s >= L:
+        return False
+    if _small_order(a) or _small_order(r):
         return False
     h = _hash_int(signature[:32] + public_key + message) % L
     return _equal(_mul(s, G), _add(r, _mul(h, a)))
