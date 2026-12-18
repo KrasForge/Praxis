@@ -1,15 +1,31 @@
-"""Noesis noesis-kb-v1 REST adapter.
-
-https://github.com/KrasForge/Noesis/blob/main/contracts/noesis-kb-v1.md
-Freshness is the KB observation time (as_of_ms), not document publication time.
-"""
-
-import json
 from datetime import datetime, timezone
+import json
+from typing import Any
 from urllib.parse import quote, urlencode
 
 from praxis.knowledge.context import ContextItem, ContextRequest, ContextResponse, bound_response
 from praxis.transport.http import JSONTransport, TransportError
+
+_KB_CONTRACT = "noesis-kb-v1"
+
+
+def _decode_kb_items(reply: Any, domain: str) -> tuple[ContextItem, ...]:
+    if not isinstance(reply, dict) or reply.get("contract") != _KB_CONTRACT or reply.get("domain") != domain:
+        raise ValueError("noesis_contract_mismatch")
+    as_of_ms, rows = reply["as_of_ms"], reply["data"]
+    if type(as_of_ms) is not int or not isinstance(rows, list):
+        raise ValueError("invalid_noesis_payload")
+    observed_at = datetime.fromtimestamp(as_of_ms / 1000, timezone.utc).isoformat()
+    items: list[ContextItem] = []
+    for entry in rows:
+        if not isinstance(entry, dict):
+            raise ValueError("invalid_noesis_row")
+        source_id = entry["id"] if "id" in entry else entry.get("document_id")
+        if not isinstance(source_id, str) or not source_id:
+            raise ValueError("missing_source_id")
+        prov = {"noesis": {"contract": _KB_CONTRACT, "domain": domain, "as_of_ms": as_of_ms, "source": entry}}
+        items.append(ContextItem(source_id, json.dumps(entry, ensure_ascii=False), observed_at, json.dumps(prov)))
+    return tuple(items)
 
 
 class NoesisContextProvider:
@@ -17,30 +33,14 @@ class NoesisContextProvider:
         self.transport = transport
 
     async def query(self, request: ContextRequest) -> ContextResponse:
-        filters = dict(request.filters)
-        if set(filters) != {"domain"}:
+        if len(request.filters) != 1 or request.filters[0][0] != "domain":
             return ContextResponse("unavailable", reason="noesis_domain_filter_required")
-        domain = filters["domain"]
-        path = "/api/v1/kb/" + quote(domain, safe="") + "/search?" + urlencode({
-            "q": request.query, "limit": request.max_results})
+        domain = request.filters[0][1]
+        endpoint = f"/api/v1/kb/{quote(domain, safe='')}/search?{urlencode({'q': request.query, 'limit': request.max_results})}"
         try:
-            reply = await self.transport.request("GET", path)
-            if reply.get("contract") != "noesis-kb-v1" or reply.get("domain") != domain:
-                raise ValueError("noesis_contract_mismatch")
-            as_of = reply["as_of_ms"]
-            if type(as_of) is not int or not isinstance(reply["data"], list):
-                raise ValueError("invalid noesis response")
-            observed = datetime.fromtimestamp(as_of / 1000, timezone.utc).isoformat()
-            items = []
-            for row in reply["data"]:
-                identity = row.get("id", row.get("document_id"))
-                if not isinstance(identity, str) or not identity:
-                    raise ValueError("missing source identity")
-                items.append(ContextItem(identity, json.dumps(row, ensure_ascii=False), observed,
-                                         json.dumps({"noesis": {"contract": reply["contract"],
-                                                    "domain": domain, "as_of_ms": as_of, "source": row}})))
-            return bound_response(request, ContextResponse("available", tuple(items)))
-        except TransportError as exc:
-            return ContextResponse("unavailable", reason="noesis_" + exc.code)
+            items = _decode_kb_items(await self.transport.request("GET", endpoint), domain)
+        except TransportError as err:
+            return ContextResponse("unavailable", reason=f"noesis_{err.code}")
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError, OSError):
             return ContextResponse("unavailable", reason="noesis_invalid_response")
+        return bound_response(request, ContextResponse("available", items))
