@@ -32,7 +32,13 @@ mounts. For example, on a Debian-family host `/usr/bin/python3` links to
 `/usr/bin/python3.11`.
 
 A subprocess receives only the declared environment, together with the provider
-values that Praxis authorized. It inherits pipes, not a terminal, and the
+values that Praxis authorized. Bubblewrap itself starts with an empty
+environment: the workload environment is set inside the sandbox through
+`--clearenv`/`--setenv`, passed with `--args` from a private memfd, so the host
+dynamic loader never sees it and values stay off the command line. Keys that a
+loader, runtime or HTTP stack would act on (`LD_*`, `GLIBC_*`, `GCONV_PATH`,
+`LOCPATH`, `NODE_OPTIONS`, `PYTHON*`, `*_PROXY`, `*_BASE_URL`) are refused with
+`unsafe_environment`, by every executor ([ADR 0008](adr/0008-fail-closed-hardening-for-1.3.md)). It inherits pipes, not a terminal, and the
 launcher makes a new session. A symlink in a workspace cannot show a file that
 is absent from the mount namespace. The validation at the boundaries of snapshot
 and import rejects an unsafe link. The host must not replace the metadata of a

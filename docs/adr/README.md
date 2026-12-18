@@ -18,3 +18,4 @@ the decision.
 | [0005](0005-recover-staged-candidate-transactions.md) | Recover staged candidate transactions from the journal | Accepted |
 | [0006](0006-retention-excludes-the-journal.md) | Retention removes files, never the journal | Accepted |
 | [0007](0007-signed-reviewer-decisions.md) | Reviewers decide effects with signed statements | Accepted |
+| [0008](0008-fail-closed-hardening-for-1.3.md) | Fail-closed hardening at the environment, wire and visibility boundaries | Accepted |
