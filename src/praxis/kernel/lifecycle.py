@@ -1,5 +1,3 @@
-"""Explicit process lifecycle; terminal states cannot be resumed."""
-
 from enum import Enum
 from types import MappingProxyType
 from typing import Mapping
@@ -14,16 +12,17 @@ class State(str, Enum):
     CANCELLED = "cancelled"
 
 
-TRANSITIONS: Mapping[State, frozenset[State]] = MappingProxyType({
-    State.PENDING: frozenset({State.RUNNING, State.FAILED, State.CANCELLED}),
-    State.RUNNING: frozenset({State.SUSPENDED, State.COMPLETED, State.FAILED,
-                              State.CANCELLED}),
-    State.SUSPENDED: frozenset({State.RUNNING, State.FAILED, State.CANCELLED}),
-    State.COMPLETED: frozenset(),
-    State.FAILED: frozenset(),
-    State.CANCELLED: frozenset(),
-})
 TERMINAL = frozenset({State.COMPLETED, State.FAILED, State.CANCELLED})
+TRANSITIONS: Mapping[State, frozenset[State]] = MappingProxyType(
+    {
+        State.PENDING: frozenset({State.RUNNING, State.FAILED, State.CANCELLED}),
+        State.RUNNING: frozenset({State.SUSPENDED, State.COMPLETED, State.FAILED, State.CANCELLED}),
+        State.SUSPENDED: frozenset({State.RUNNING, State.FAILED, State.CANCELLED}),
+        State.COMPLETED: frozenset(),
+        State.FAILED: frozenset(),
+        State.CANCELLED: frozenset(),
+    }
+)
 
 
 class TransitionError(ValueError):

@@ -1,12 +1,13 @@
-"""Strict TOML configuration with deterministic precedence."""
-
-import json
-import os
-import tomllib
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
+import os
 from pathlib import Path
+import tomllib
 from typing import Any
+
+from praxis._shared import dump_json
+
+_VALID_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 
 
 class ConfigError(ValueError):
@@ -29,17 +30,32 @@ class Config:
     max_concurrency: int = 4
 
     def __post_init__(self) -> None:
-        for key in ("storage_path", "workspace_root"):
-            value = getattr(self, key)
-            if not isinstance(value, str) or not value.strip() or "\x00" in value:
-                raise ConfigError(key, "expected nonempty path")
-        if self.log_level not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+        for attr in ("storage_path", "workspace_root"):
+            raw = getattr(self, attr)
+            if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
+                raise ConfigError(attr, "expected nonempty path")
+        if self.log_level not in _VALID_LEVELS:
             raise ConfigError("log_level", "unsupported log level")
         if type(self.max_concurrency) is not int or self.max_concurrency < 1:
             raise ConfigError("max_concurrency", "expected positive integer")
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), sort_keys=True)
+        return dump_json(self)
+
+
+def _apply_mapping(dest: dict[str, Any], updates: Mapping[str, Any]) -> None:
+    unknown = set(updates) - set(dest)
+    if unknown:
+        raise ConfigError("schema", "unknown configuration field")
+    dest.update(updates)
+
+
+def _read_toml(path: Path) -> Mapping[str, Any]:
+    try:
+        with path.open("rb") as fh:
+            return tomllib.load(fh)
+    except (OSError, ValueError) as exc:
+        raise ConfigError("file", "cannot read valid TOML") from exc
 
 
 def load_config(
@@ -47,31 +63,21 @@ def load_config(
     environ: Mapping[str, str] | None = None,
     overrides: Mapping[str, Any] | None = None,
 ) -> Config:
-    values = asdict(Config())
+    merged = asdict(Config())
     if path is not None:
-        try:
-            with path.open("rb") as stream:
-                file_values = tomllib.load(stream)
-        except (OSError, ValueError) as exc:
-            raise ConfigError("file", "cannot read valid TOML") from exc
-        _merge(values, file_values)
-    env = os.environ if environ is None else environ
-    for key in values:
-        name = f"PRAXIS_{key.upper()}"
-        if name in env:
-            value: Any = env[name]
-            if key == "max_concurrency":
-                try:
-                    value = int(value)
-                except ValueError:
-                    raise ConfigError(key, "expected positive integer") from None
-            values[key] = value
-    _merge(values, overrides or {})
-    return Config(**values)
-
-
-def _merge(values: dict[str, Any], incoming: Mapping[str, Any]) -> None:
-    for key, value in incoming.items():
-        if key not in values:
-            raise ConfigError("schema", "unknown configuration field")
-        values[key] = value
+        _apply_mapping(merged, _read_toml(path))
+    env_map = os.environ if environ is None else environ
+    for key in tuple(merged):
+        env_var = f"PRAXIS_{key.upper()}"
+        if env_var not in env_map:
+            continue
+        raw_val: Any = env_map[env_var]
+        if key == "max_concurrency":
+            try:
+                raw_val = int(raw_val)
+            except ValueError:
+                raise ConfigError(key, "expected positive integer") from None
+        merged[key] = raw_val
+    if overrides:
+        _apply_mapping(merged, overrides)
+    return Config(**merged)

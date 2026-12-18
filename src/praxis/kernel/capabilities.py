@@ -1,16 +1,15 @@
-"""Typed authority claims; serialized claims do not themselves grant authority."""
-
-import ipaddress
-import json
-from praxis.kernel.parsing import load_object
-import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from enum import Enum
+import ipaddress
+import json
 from pathlib import Path
-from uuid import UUID, uuid4
+import re
 
-from praxis.kernel.process import now
+from praxis._shared import ensure_int, ensure_text, ensure_uuid, ensure_v1, fresh_uuid, parse_aware_iso, utc_now
+from praxis.kernel.parsing import load_object
+
+_HOST_LABEL_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
 class Resource(str, Enum):
@@ -32,106 +31,36 @@ ACTIONS = {
 }
 
 
-@dataclass(frozen=True)
-class Capability:
-    resource: Resource
-    actions: frozenset[str]
-    scope: str
-    issuer: str
-    recipient: str
-    capability_id: str = field(default_factory=lambda: str(uuid4()))
-    parent_id: str | None = None
-    issued_at: str = field(default_factory=now)
-    expires_at: str | None = None
-    max_bytes: int | None = None
-    schema_version: int = 1
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.resource, Resource):
-            raise ValueError("unknown capability resource")
-        if not isinstance(self.actions, frozenset) or not self.actions or not self.actions <= ACTIONS[self.resource]:
-            raise ValueError("invalid capability actions")
-        for value in (self.scope, self.issuer, self.recipient):
-            if not isinstance(value, str) or not value.strip() or "\x00" in value:
-                raise ValueError("capability scope and provenance required")
-        object.__setattr__(self, "scope", normalize_scope(self.resource, self.scope))
-        UUID(self.capability_id)
-        if self.parent_id is not None:
-            UUID(self.parent_id)
-            if self.parent_id == self.capability_id:
-                raise ValueError("self-delegation")
-        issued = datetime.fromisoformat(self.issued_at)
-        if issued.utcoffset() is None:
-            raise ValueError("issued_at must have timezone")
-        if self.expires_at is not None:
-            expires = datetime.fromisoformat(self.expires_at)
-            if expires.utcoffset() is None or expires <= issued:
-                raise ValueError("invalid capability expiration")
-        if self.max_bytes is not None and (type(self.max_bytes) is not int or self.max_bytes < 0):
-            raise ValueError("invalid byte constraint")
-        if type(self.schema_version) is not int or self.schema_version != 1:
-            raise ValueError("unsupported capability version")
-
-    def is_subset_of(self, parent: "Capability") -> bool:
-        return (
-            self.resource == parent.resource
-            and self.actions <= parent.actions
-            and scope_contains(self.resource, parent.scope, self.scope)
-            and (parent.max_bytes is None or (
-                self.max_bytes is not None and self.max_bytes <= parent.max_bytes
-            ))
-            and (parent.expires_at is None or (
-                self.expires_at is not None
-                and datetime.fromisoformat(self.expires_at) <= datetime.fromisoformat(parent.expires_at)
-            ))
-        )
-
-    def to_json(self) -> str:
-        data = asdict(self)
-        data["actions"] = sorted(self.actions)
-        return json.dumps(data, sort_keys=True)
-
-    @classmethod
-    def from_json(cls, raw: str) -> "Capability":
-        try:
-            data = load_object(raw)
-            data["resource"] = Resource(data["resource"])
-            if not isinstance(data["actions"], list) or len(data["actions"]) != len(set(data["actions"])):
-                raise ValueError("actions must be a unique array")
-            data["actions"] = frozenset(data["actions"])
-            return cls(**data)
-        except (ValueError, TypeError, KeyError, AttributeError, OSError, RuntimeError) as exc:
-            raise ValueError("invalid capability") from exc
+def _normalize_network(scope: str) -> str:
+    is_wild = scope.startswith("*.")
+    target = scope[2:] if is_wild else scope
+    try:
+        addr = ipaddress.ip_address(target)
+    except ValueError:
+        addr = None
+    if addr is not None:
+        if is_wild:
+            raise ValueError("IP wildcards are unsupported")
+        return str(addr)
+    ascii_host = target.rstrip(".").encode("idna").decode("ascii").lower()
+    labels = ascii_host.split(".")
+    if len(ascii_host) > 253 or any(_HOST_LABEL_RE.fullmatch(part) is None for part in labels):
+        raise ValueError("invalid network host scope")
+    return f"*.{ascii_host}" if is_wild else ascii_host
 
 
 def normalize_scope(resource: Resource, scope: str) -> str:
     if not isinstance(scope, str) or not scope or "\x00" in scope:
         raise ValueError("invalid resource scope")
     if scope == "*":
-        return scope
-    if resource == Resource.FILESYSTEM:
-        path = Path(scope)
-        if not path.is_absolute():
+        return "*"
+    if resource is Resource.FILESYSTEM:
+        fs_path = Path(scope)
+        if not fs_path.is_absolute():
             raise ValueError("filesystem scope must be absolute")
-        return str(path.resolve())
-    if resource == Resource.NETWORK:
-        wildcard = scope.startswith("*.")
-        host = scope[2:] if wildcard else scope
-        try:
-            address = ipaddress.ip_address(host)
-        except ValueError:
-            address = None
-        if address is not None:
-            if wildcard:
-                raise ValueError("IP wildcards are unsupported")
-            return str(address)
-        host = host.rstrip(".").encode("idna").decode("ascii").lower()
-        if len(host) > 253 or not all(
-            re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
-            for label in host.split(".")
-        ):
-            raise ValueError("invalid network host scope")
-        return ("*." if wildcard else "") + host
+        return str(fs_path.resolve())
+    if resource is Resource.NETWORK:
+        return _normalize_network(scope)
     if "*" in scope:
         raise ValueError("partial wildcard is unsupported")
     return scope
@@ -139,16 +68,86 @@ def normalize_scope(resource: Resource, scope: str) -> str:
 
 def scope_contains(resource: Resource, granted: str, requested: str) -> bool:
     try:
-        granted = normalize_scope(resource, granted)
-        requested = normalize_scope(resource, requested)
+        norm_granted = normalize_scope(resource, granted)
+        norm_requested = normalize_scope(resource, requested)
     except (ValueError, OSError, UnicodeError, RuntimeError):
         return False
-    if granted == "*":
+    if norm_granted == "*":
         return True
-    if requested == "*":
+    if norm_requested == "*":
         return False
-    if resource == Resource.FILESYSTEM:
-        return Path(requested).is_relative_to(Path(granted))
-    if resource == Resource.NETWORK and granted.startswith("*."):
-        return requested == granted or requested.removeprefix("*.").endswith(granted[1:])
-    return granted == requested
+    if resource is Resource.FILESYSTEM:
+        return Path(norm_requested).is_relative_to(Path(norm_granted))
+    if resource is Resource.NETWORK and norm_granted.startswith("*."):
+        suffix = norm_granted[1:]
+        return norm_requested == norm_granted or norm_requested.removeprefix("*.").endswith(suffix)
+    return norm_granted == norm_requested
+
+
+@dataclass(frozen=True)
+class Capability:
+    resource: Resource
+    actions: frozenset[str]
+    scope: str
+    issuer: str
+    recipient: str
+    capability_id: str = field(default_factory=fresh_uuid)
+    parent_id: str | None = None
+    issued_at: str = field(default_factory=utc_now)
+    expires_at: str | None = None
+    max_bytes: int | None = None
+    schema_version: int = 1
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.resource, Resource):
+            raise ValueError("unknown capability resource")
+        if not isinstance(self.actions, frozenset) or not self.actions or not self.actions.issubset(ACTIONS[self.resource]):
+            raise ValueError("invalid capability actions")
+        for item in (self.scope, self.issuer, self.recipient):
+            ensure_text(item, "capability scope and provenance required", no_nul=True)
+        object.__setattr__(self, "scope", normalize_scope(self.resource, self.scope))
+        ensure_uuid(self.capability_id)
+        if self.parent_id is not None:
+            ensure_uuid(self.parent_id)
+            if self.parent_id == self.capability_id:
+                raise ValueError("self-delegation")
+        issued_dt = parse_aware_iso(self.issued_at, "issued_at must have timezone")
+        if self.expires_at is not None:
+            exp_dt = parse_aware_iso(self.expires_at, "invalid capability expiration")
+            if exp_dt <= issued_dt:
+                raise ValueError("invalid capability expiration")
+        if self.max_bytes is not None:
+            ensure_int(self.max_bytes, "invalid byte constraint", minimum=0)
+        ensure_v1(self.schema_version, "unsupported capability version")
+
+    def is_subset_of(self, parent: "Capability") -> bool:
+        if self.resource != parent.resource or not self.actions.issubset(parent.actions):
+            return False
+        if not scope_contains(self.resource, parent.scope, self.scope):
+            return False
+        if parent.max_bytes is not None and (self.max_bytes is None or self.max_bytes > parent.max_bytes):
+            return False
+        if parent.expires_at is not None:
+            if self.expires_at is None:
+                return False
+            if datetime.fromisoformat(self.expires_at) > datetime.fromisoformat(parent.expires_at):
+                return False
+        return True
+
+    def to_json(self) -> str:
+        encoded = asdict(self)
+        encoded["actions"] = sorted(self.actions)
+        return json.dumps(encoded, sort_keys=True)
+
+    @classmethod
+    def from_json(cls, raw: str) -> "Capability":
+        try:
+            obj = load_object(raw)
+            obj["resource"] = Resource(obj["resource"])
+            raw_actions = obj["actions"]
+            if not isinstance(raw_actions, list) or len(raw_actions) != len(set(raw_actions)):
+                raise ValueError("actions must be a unique array")
+            obj["actions"] = frozenset(raw_actions)
+            return cls(**obj)
+        except (ValueError, TypeError, KeyError, AttributeError, OSError, RuntimeError) as exc:
+            raise ValueError("invalid capability") from exc

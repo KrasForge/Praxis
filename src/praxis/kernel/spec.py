@@ -1,15 +1,15 @@
-"""Versioned, vendor-independent process submission schema."""
-
+from dataclasses import dataclass, field
 import json
-from praxis.kernel.parsing import load_object
-from dataclasses import asdict, dataclass, field
-from datetime import datetime
 from typing import Any
 
-from praxis.knowledge.dependencies import ContextDependency
+from praxis._shared import dump_json, parse_aware_iso
 from praxis.kernel.budgets import ResourceBudget
 from praxis.kernel.contracts import Contract
 from praxis.kernel.events import EventError, _validate_json
+from praxis.kernel.parsing import load_object
+from praxis.knowledge.dependencies import ContextDependency
+
+_DICT_FIELDS = ("inputs", "environment", "contract", "budget", "metadata")
 
 
 class SpecError(ValueError):
@@ -22,6 +22,26 @@ class SpecError(ValueError):
 
     def to_dict(self) -> dict[str, str]:
         return {"code": self.code, "field": self.field, "reason": self.reason}
+
+
+def _assert_finite_json(field_name: str, value: Any) -> None:
+    try:
+        _validate_json(value)
+    except (EventError, RecursionError):
+        raise SpecError(field_name, "expected finite JSON values") from None
+
+
+def _check_context_deps(raw_context: Any, inputs: Any) -> None:
+    try:
+        if not isinstance(raw_context, list):
+            raise ValueError("context must be an array")
+        parsed = [ContextDependency.from_dict(entry) for entry in raw_context]
+        if len({dep.context_id for dep in parsed}) != len(parsed):
+            raise ValueError("duplicate context identity")
+        if parsed and "praxis.context" in inputs:
+            raise ValueError("reserved context input")
+    except (ValueError, TypeError) as exc:
+        raise SpecError("context", "invalid context dependency") from exc
 
 
 @dataclass(frozen=True)
@@ -40,27 +60,18 @@ class ProcessSpec:
     context: list[dict[str, Any]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
-        try:
-            if not isinstance(self.context, list):
-                raise ValueError("context must be an array")
-            dependencies = [ContextDependency.from_dict(item) for item in self.context]
-            if len({d.context_id for d in dependencies}) != len(dependencies):
-                raise ValueError("duplicate context identity")
-            if dependencies and "praxis.context" in self.inputs:
-                raise ValueError("reserved context input")
-        except (ValueError, TypeError) as exc:
-            raise SpecError("context", "invalid context dependency") from exc
-        for name in ("objective", "executor"):
-            value = getattr(self, name)
-            if not isinstance(value, str) or not value.strip():
-                raise SpecError(name, "required nonempty string")
+        _check_context_deps(self.context, self.inputs)
+        for text_field in ("objective", "executor"):
+            val = getattr(self, text_field)
+            if not isinstance(val, str) or not val.strip():
+                raise SpecError(text_field, "required nonempty string")
         if type(self.schema_version) is not int or self.schema_version != 1:
             raise SpecError("schema_version", "unsupported version")
-        for name in ("inputs", "environment", "contract", "budget", "metadata"):
-            value = getattr(self, name)
-            if not isinstance(value, dict):
-                raise SpecError(name, "expected object")
-            self._json(name, value)
+        for mapping_field in _DICT_FIELDS:
+            val = getattr(self, mapping_field)
+            if not isinstance(val, dict):
+                raise SpecError(mapping_field, "expected object")
+            _assert_finite_json(mapping_field, val)
         if type(self.priority) is not int:
             raise SpecError("priority", "expected integer")
         try:
@@ -71,38 +82,26 @@ class ProcessSpec:
             Contract.from_json(json.dumps(self.contract))
         except ValueError:
             raise SpecError("contract", "invalid contract") from None
-        if any(not isinstance(v, str) for v in self.environment.values()):
+        if not all(isinstance(v, str) for v in self.environment.values()):
             raise SpecError("environment", "expected string values")
-        if not isinstance(self.capabilities, list) or any(
-            not isinstance(item, dict) for item in self.capabilities
-        ):
+        if not isinstance(self.capabilities, list) or not all(isinstance(el, dict) for el in self.capabilities):
             raise SpecError("capabilities", "expected array of objects")
-        self._json("capabilities", self.capabilities)
+        _assert_finite_json("capabilities", self.capabilities)
         if self.deadline is not None:
             try:
-                if datetime.fromisoformat(self.deadline).utcoffset() is None:
-                    raise ValueError()
-            except (ValueError, TypeError):
+                parse_aware_iso(self.deadline, "expected timezone-aware timestamp")
+            except ValueError:
                 raise SpecError("deadline", "expected timezone-aware timestamp") from None
-
-    @staticmethod
-    def _json(name: str, value: Any) -> None:
-        try:
-            _validate_json(value)
-        except (EventError, RecursionError):
-            raise SpecError(name, "expected finite JSON values") from None
 
     def to_json(self) -> str:
         self.__post_init__()
-        return json.dumps(asdict(self), sort_keys=True, allow_nan=False)
+        return dump_json(self)
 
     @classmethod
     def from_json(cls, raw: str) -> "ProcessSpec":
         try:
-            data = load_object(raw)
-            if not isinstance(data, dict):
-                raise SpecError("schema", "expected object")
-            return cls(**data)
+            obj = load_object(raw)
+            return cls(**obj)
         except SpecError:
             raise
         except (ValueError, TypeError, RecursionError):

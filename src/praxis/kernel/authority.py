@@ -1,11 +1,14 @@
-"""Kernel-owned authority registry and one audited authorization path."""
-
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
+from praxis._shared import ensure_text
 from praxis.kernel.capabilities import Capability, Resource, scope_contains
 from praxis.kernel.events import Event
 from praxis.kernel.process import now
+
+_DEFAULT_EXECUTOR_ACTIONS = frozenset({"execute", "control"})
+_DEFAULT_WORKSPACE_ACTIONS = frozenset({"create", "inspect", "snapshot", "destroy"})
 
 
 @dataclass(frozen=True)
@@ -27,126 +30,188 @@ class Authority:
         self.parents: dict[str, str | None] = {}
         self.revoked: set[str] = set()
 
+    def _emit(
+        self,
+        process_id: str,
+        event_type: str,
+        payload: dict[str, Any],
+        *,
+        parent_id: str | None = None,
+    ) -> None:
+        self.events.append(Event(process_id, event_type, payload, parent_id=parent_id))
+
+    def _grants_for(self, recipient: str) -> list[Capability]:
+        return sorted(
+            (cap for cap in self.grants.values() if cap.recipient == recipient),
+            key=lambda cap: cap.capability_id,
+        )
+
+    def _chain_defect(self, capability: Capability) -> str | None:
+        seen: set[str] = set()
+        cutoff = datetime.fromisoformat(now())
+        cur = capability
+        while True:
+            cid = cur.capability_id
+            if cid in seen:
+                return "capability_lineage_cycle"
+            seen.add(cid)
+            if cid in self.revoked:
+                return "capability_revoked"
+            if cur.expires_at is not None and datetime.fromisoformat(cur.expires_at) <= cutoff:
+                return "capability_expired"
+            if cur.parent_id is None:
+                return None if cur.issuer == "kernel" else "forged_capability_provenance"
+            upstream = self.grants.get(cur.parent_id)
+            if upstream is None or upstream.recipient != cur.issuer or not cur.is_subset_of(upstream):
+                return "broken_capability_lineage"
+            if self.parents.get(cur.recipient) != cur.issuer:
+                return "broken_process_lineage"
+            cur = upstream
+
     def configure_process(self, process_id: str, parent_id: str | None = None) -> None:
         if process_id in self.parents:
             raise ValueError("process already configured")
         if parent_id is not None and parent_id not in self.parents:
             raise ValueError("unknown parent")
         self.parents[process_id] = parent_id
-        for executor in sorted(self.execution_defaults):
-            self.issue(process_id, Resource.EXECUTOR, frozenset({"execute", "control"}), executor)
+        for exec_name in sorted(self.execution_defaults):
+            self.issue(process_id, Resource.EXECUTOR, _DEFAULT_EXECUTOR_ACTIONS, exec_name)
         if self.execution_defaults:
-            self.issue(process_id, Resource.WORKSPACE,
-                       frozenset({"create", "inspect", "snapshot", "destroy"}), process_id)
+            self.issue(process_id, Resource.WORKSPACE, _DEFAULT_WORKSPACE_ACTIONS, process_id)
 
     def issue(
-        self, recipient: str, resource: Resource, actions: frozenset[str], scope: str,
-        *, expires_at: str | None = None, max_bytes: int | None = None,
+        self,
+        recipient: str,
+        resource: Resource,
+        actions: frozenset[str],
+        scope: str,
+        *,
+        expires_at: str | None = None,
+        max_bytes: int | None = None,
     ) -> Capability:
-        capability = Capability(resource, actions, scope, "kernel", recipient,
-                                expires_at=expires_at, max_bytes=max_bytes)
-        self.grants[capability.capability_id] = capability
-        self.events.append(Event(recipient, "capability.issued", {
-            "capability_id": capability.capability_id, "capability": capability.to_json(),
-        }))
-        return capability
+        cap = Capability(
+            resource,
+            actions,
+            scope,
+            "kernel",
+            recipient,
+            expires_at=expires_at,
+            max_bytes=max_bytes,
+        )
+        self.grants[cap.capability_id] = cap
+        self._emit(
+            recipient,
+            "capability.issued",
+            {"capability_id": cap.capability_id, "capability": cap.to_json()},
+        )
+        return cap
 
     def authorize(
-        self, recipient: str, resource: Resource, action: str, target: str,
-        *, byte_count: int | None = None,
+        self,
+        recipient: str,
+        resource: Resource,
+        action: str,
+        target: str,
+        *,
+        byte_count: int | None = None,
     ) -> Decision:
-        decision = Decision(False, "no_matching_capability")
-        for capability in sorted(self.grants.values(), key=lambda cap: cap.capability_id):
-            if capability.recipient != recipient or capability.resource != resource:
+        verdict = Decision(False, "no_matching_capability")
+        for cap in self._grants_for(recipient):
+            if cap.resource != resource or action not in cap.actions:
                 continue
-            if action not in capability.actions or not scope_contains(resource, capability.scope, target):
+            if not scope_contains(resource, cap.scope, target):
                 continue
-            invalid = self._invalid_chain(capability)
-            if invalid is not None:
-                decision = Decision(False, invalid)
+            defect = self._chain_defect(cap)
+            if defect is not None:
+                verdict = Decision(False, defect)
                 continue
-            if capability.max_bytes is not None and (
-                type(byte_count) is not int or byte_count < 0 or byte_count > capability.max_bytes
+            if cap.max_bytes is not None and (
+                type(byte_count) is not int or byte_count < 0 or byte_count > cap.max_bytes
             ):
-                decision = Decision(False, "constraint_exceeded")
+                verdict = Decision(False, "constraint_exceeded")
                 continue
-            decision = Decision(True, "allowed", capability.capability_id)
+            verdict = Decision(True, "allowed", cap.capability_id)
             break
-        self.events.append(Event(recipient, "capability.decision", {
-            "resource": resource.value, "action": action, "allowed": decision.allowed,
-            "reason": decision.reason, "capability_id": decision.capability_id,
-        }))
-        return decision
+        self._emit(
+            recipient,
+            "capability.decision",
+            {
+                "resource": resource.value,
+                "action": action,
+                "allowed": verdict.allowed,
+                "reason": verdict.reason,
+                "capability_id": verdict.capability_id,
+            },
+        )
+        return verdict
 
     def view(self, recipient: str) -> tuple[Capability, ...]:
-        """The capabilities currently valid for ``recipient`` (not revoked, expired or broken)."""
-        return tuple(capability for capability in sorted(self.grants.values(), key=lambda cap: cap.capability_id)
-                     if capability.recipient == recipient and self._invalid_chain(capability) is None)
+        return tuple(cap for cap in self._grants_for(recipient) if self._chain_defect(cap) is None)
 
     def require(self, recipient: str, resource: Resource, action: str, target: str) -> None:
-        decision = self.authorize(recipient, resource, action, target)
-        if not decision.allowed:
-            raise AuthorizationError(decision.reason)
+        verdict = self.authorize(recipient, resource, action, target)
+        if not verdict.allowed:
+            raise AuthorizationError(verdict.reason)
 
     def delegate(
-        self, parent_id: str, child_id: str, capability_id: str,
-        *, actions: frozenset[str], scope: str, max_bytes: int | None = None,
+        self,
+        parent_id: str,
+        child_id: str,
+        capability_id: str,
+        *,
+        actions: frozenset[str],
+        scope: str,
+        max_bytes: int | None = None,
         expires_at: str | None = None,
     ) -> Capability:
-        parent = self.grants.get(capability_id)
-        if parent is None or parent.recipient != parent_id:
+        upstream = self.grants.get(capability_id)
+        if upstream is None or upstream.recipient != parent_id:
             raise AuthorizationError("unknown_parent_capability")
-        if child_id not in self.parents or self.parents[child_id] != parent_id:
+        if self.parents.get(child_id) != parent_id or child_id not in self.parents:
             raise AuthorizationError("not_direct_child")
-        invalid = self._invalid_chain(parent)
-        if invalid is not None:
-            raise AuthorizationError(invalid)
-        child = Capability(
-            parent.resource, actions, scope, parent_id, child_id, parent_id=capability_id,
-            max_bytes=parent.max_bytes if max_bytes is None else max_bytes,
-            expires_at=parent.expires_at if expires_at is None else expires_at,
+        defect = self._chain_defect(upstream)
+        if defect is not None:
+            raise AuthorizationError(defect)
+        delegated = Capability(
+            upstream.resource,
+            actions,
+            scope,
+            parent_id,
+            child_id,
+            parent_id=capability_id,
+            max_bytes=upstream.max_bytes if max_bytes is None else max_bytes,
+            expires_at=upstream.expires_at if expires_at is None else expires_at,
         )
-        if not child.is_subset_of(parent):
+        if not delegated.is_subset_of(upstream):
             raise AuthorizationError("delegation_widens_authority")
-        self.grants[child.capability_id] = child
-        self.events.append(Event(child_id, "capability.delegated", {
-            "capability_id": child.capability_id, "parent_capability_id": capability_id,
-            "capability": child.to_json(),
-            "issuer": parent_id, "recipient": child_id, "issued_at": child.issued_at,
-        }, parent_id=parent_id))
-        return child
-
-    def _invalid_chain(self, capability: Capability) -> str | None:
-        visited: set[str] = set()
-        current = datetime.fromisoformat(now())
-        while True:
-            if capability.capability_id in visited:
-                return "capability_lineage_cycle"
-            visited.add(capability.capability_id)
-            if capability.capability_id in self.revoked:
-                return "capability_revoked"
-            if capability.expires_at is not None and datetime.fromisoformat(capability.expires_at) <= current:
-                return "capability_expired"
-            if capability.parent_id is None:
-                return None if capability.issuer == "kernel" else "forged_capability_provenance"
-            parent = self.grants.get(capability.parent_id)
-            if parent is None or parent.recipient != capability.issuer or not capability.is_subset_of(parent):
-                return "broken_capability_lineage"
-            if self.parents.get(capability.recipient) != capability.issuer:
-                return "broken_process_lineage"
-            capability = parent
+        self.grants[delegated.capability_id] = delegated
+        self._emit(
+            child_id,
+            "capability.delegated",
+            {
+                "capability_id": delegated.capability_id,
+                "parent_capability_id": capability_id,
+                "capability": delegated.to_json(),
+                "issuer": parent_id,
+                "recipient": child_id,
+                "issued_at": delegated.issued_at,
+            },
+            parent_id=parent_id,
+        )
+        return delegated
 
     def revoke(self, capability_id: str, *, actor: str, reason: str) -> None:
-        capability = self.grants.get(capability_id)
-        if capability is None:
+        cap = self.grants.get(capability_id)
+        if cap is None:
             raise AuthorizationError("unknown_capability")
-        if actor not in ("kernel", capability.issuer, capability.recipient):
+        if actor not in ("kernel", cap.issuer, cap.recipient):
             raise AuthorizationError("revocation_denied")
-        if not isinstance(reason, str) or not reason.strip():
-            raise ValueError("revocation reason required")
+        ensure_text(reason, "revocation reason required")
         if capability_id in self.revoked:
             return
         self.revoked.add(capability_id)
-        self.events.append(Event(capability.recipient, "capability.revoked", {
-            "capability_id": capability_id, "actor": actor, "reason": reason,
-        }))
+        self._emit(
+            cap.recipient,
+            "capability.revoked",
+            {"capability_id": capability_id, "actor": actor, "reason": reason},
+        )
