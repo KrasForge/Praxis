@@ -1,15 +1,8 @@
-"""In-memory admission limits for the single-controller host.
-
-Token buckets refill continuously and start full, so ``N`` per minute also permits a
-burst of ``N``. Buckets are keyed by the acting identity (``<client>`` or
-``<client>/<user>``) and, optionally, by the client as a whole.
-"""
-
-import math
-import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
+import math
+import time
 
 from praxis.host.config import LimitsConfig
 
@@ -28,7 +21,6 @@ class TokenBuckets:
         self.buckets: dict[str, Bucket] = {}
 
     def take(self, key: str) -> float:
-        """Consume one token; return 0 when admitted, else seconds until one is available."""
         now = self.clock()
         bucket = self.buckets.setdefault(key, Bucket(self.capacity, now))
         bucket.tokens = min(self.capacity, bucket.tokens + (now - bucket.updated) * self.rate)
@@ -49,12 +41,9 @@ class Rejection:
 class Limiter:
     def __init__(self, config: LimitsConfig, clock: Callable[[], float] = time.monotonic):
         self.config = config
-
-        def buckets(per_minute: int | None) -> TokenBuckets | None:
-            return None if per_minute is None else TokenBuckets(per_minute, clock)
-        self.requests = buckets(config.requests_per_minute)
-        self.client_requests = buckets(config.client_requests_per_minute)
-        self.submissions = buckets(config.submit_per_minute)
+        self.requests: TokenBuckets | None = None if config.requests_per_minute is None else TokenBuckets(config.requests_per_minute, clock)
+        self.client_requests: TokenBuckets | None = None if config.client_requests_per_minute is None else TokenBuckets(config.client_requests_per_minute, clock)
+        self.submissions: TokenBuckets | None = None if config.submit_per_minute is None else TokenBuckets(config.submit_per_minute, clock)
         self.streams: Counter[str] = Counter()
         self.rejections: Counter[str] = Counter()
 
@@ -63,16 +52,13 @@ class Limiter:
         if submit:
             checks.append((self.submissions, identity))
         for buckets, key in checks:
-            if buckets is not None:
-                wait = buckets.take(key)
-                if wait > 0:
-                    self.rejections["rate_limited"] += 1
-                    return Rejection(429, "rate_limited", max(1, math.ceil(wait)))
+            if buckets is not None and (wait := buckets.take(key)) > 0:
+                self.rejections["rate_limited"] += 1
+                return Rejection(429, "rate_limited", max(1, math.ceil(wait)))
         return None
 
     def open_stream(self, identity: str) -> Rejection | None:
-        limit = self.config.max_streams
-        if limit is not None and self.streams[identity] >= limit:
+        if self.config.max_streams is not None and self.streams[identity] >= self.config.max_streams:
             self.rejections["stream_limited"] += 1
             return Rejection(429, "stream_limited", 1)
         self.streams[identity] += 1
