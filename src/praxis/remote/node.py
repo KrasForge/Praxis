@@ -1,4 +1,5 @@
 import asyncio
+import functools
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, replace
 import json
@@ -124,7 +125,9 @@ class WorkerNode:
                     raise WorkerError("remote_executor_unavailable")
                 conn.execute("INSERT INTO remote_jobs VALUES(?,?,?,NULL)", (disp.execution_id, digest, raw))
             self.started[disp.execution_id] = asyncio.Event()
-            self.tasks[disp.execution_id] = asyncio.create_task(self._run(disp))
+            task = asyncio.create_task(self._run(disp))
+            self.tasks[disp.execution_id] = task
+            task.add_done_callback(functools.partial(self._forget, disp.execution_id))
             return {"accepted": True, "duplicate": False, "execution_id": disp.execution_id}
         if op == "poll":
             identity, after = data.get("execution_id"), data.get("after", 0)
@@ -170,10 +173,17 @@ class WorkerNode:
                 return {"supported": True, "applied": False, "reason": "remote_execution_orphaned"}
             await self.started[identity].wait()
             ctrl = await self.executors[disp.executor].cancel(disp.attempt_id)
-            if ctrl.applied:
-                await self.tasks[identity]
+            running = self.tasks.get(identity)
+            if ctrl.applied and running is not None:
+                await running
             return asdict(ctrl)
         raise WorkerError("unsupported_worker_operation")
+
+    def _forget(self, identity: str, task: "asyncio.Task[None]") -> None:
+        # The durable result row now answers polls; the in-memory task is no longer needed.
+        if self.tasks.get(identity) is task:
+            del self.tasks[identity]
+            self.started.pop(identity, None)
 
     def report_usage(self, attempt_id: str, usage_id: str, values: dict[str, int]) -> None:
         disp = self.running.get(attempt_id)
