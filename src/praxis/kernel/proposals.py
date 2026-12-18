@@ -90,13 +90,15 @@ class EffectProposal:
             built = git_commit(process_id, attempt_id, self.target, self.payload["message"], self.payload["expected_head"])
         elif self.kind is EffectKind.MESSAGE_SEND:
             built = message_send(process_id, attempt_id, self.target, self.payload["text"])
-        else:
+        elif self.kind is EffectKind.ARTIFACT_PUBLISH:
             rel_path = self.payload["artifact_path"]
             blob = None if files is None else files.get(rel_path)
             if blob is None:
                 raise ProposalError(self.path, "artifact_not_in_snapshot")
             built = artifact_publish(process_id, attempt_id, self.target, f"{snapshot_id}:{rel_path}", self.payload["media_type"])
             built = replace(built, payload={**built.payload, "metadata": {"sha256": sha256_hex(blob), "size": len(blob)}})
+        else:
+            raise ProposalError(self.path, "kind_not_proposable")
         if "metadata" in self.payload:
             merged_meta = {**built.payload.get("metadata", {}), "proposal": self.payload["metadata"]}
             built = replace(built, payload={**built.payload, "metadata": merged_meta})
@@ -167,4 +169,6 @@ def proposals_from_files(files: tuple[tuple[str, bytes], ...]) -> tuple[EffectPr
 
 
 def published(path: str) -> bool:
-    return path != RESERVED_PREFIX and not path.startswith(RESERVED_PREFIX)
+    # ".praxis" is reserved whatever it is: a directory, a regular file or a symlink.
+    reserved = RESERVED_PREFIX.rstrip("/")
+    return path not in (reserved, RESERVED_PREFIX) and not path.startswith(RESERVED_PREFIX)

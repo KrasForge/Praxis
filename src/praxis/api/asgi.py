@@ -7,6 +7,7 @@ from urllib.parse import parse_qs
 from praxis.api.auth import Actor, SecurityHooks
 from praxis.api.service import APIError, ControlPlane
 from praxis.kernel.events import Event
+from praxis.kernel.parsing import load_value
 from praxis.observability.redaction import RedactionPolicy
 from praxis.storage.protocol import StoredEvent
 
@@ -30,6 +31,56 @@ def _stream_params(scope: dict[str, Any], headers: dict[bytes, bytes]) -> tuple[
     return int(query.get("after", [headers.get(b"last-event-id", b"0").decode()])[0]), query
 
 
+_MAX_REASON = 1000
+# Closed request schemas: an unknown field is an error, never silently ignored.
+_ROUTE_FIELDS: dict[str, frozenset[str]] = {
+    "control": frozenset({"operation", "attempt_id", "signal", "policy", "retry", "reason"}),
+    "approvals": frozenset({"effect_id", "version", "approved", "attempt_id", "actor", "reason"}),
+    "interventions": frozenset({"kind", "content", "actor", "reason", "attempt_id"}),
+    "materialize": frozenset({"reason"}),
+    "effect_operation": frozenset({"attempt_id", "version", "reason"}),
+    "decision": frozenset({"envelope", "reason"}),
+}
+
+
+def _route_schema(method: str, segs: list[str]) -> str | None:
+    if method != "POST":
+        return None
+    if len(segs) == 4 and segs[:2] == ["v1", "processes"] and segs[3] in ("control", "approvals", "interventions"):
+        return segs[3]
+    if len(segs) == 5 and segs[:2] == ["v1", "processes"] and segs[3:] == ["plan", "materialize"]:
+        return "materialize"
+    if len(segs) == 6 and segs[:2] == ["v1", "processes"] and segs[3] == "effects":
+        return "effect_operation"
+    if len(segs) == 4 and segs[:2] == ["v1", "effects"] and segs[3] == "decision":
+        return "decision"
+    return None
+
+
+def validate_request(method: str, segs: list[str], data: dict[str, Any]) -> None:
+    """Reject unknown fields and malformed reasons before any handler can mutate state."""
+    schema = _route_schema(method, segs)
+    if schema is not None:
+        unknown = set(data) - _ROUTE_FIELDS[schema]
+        if unknown:
+            raise APIError(422, "unknown_request_field", {"fields": sorted(unknown)})
+    if "reason" in data:
+        reason = data["reason"]
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > _MAX_REASON or "\x00" in reason:
+            raise APIError(422, "invalid_reason")
+
+
+def parse_json_object(raw: bytes) -> dict[str, Any]:
+    """Strict JSON: no duplicate keys, no NaN/Infinity, bounded nesting."""
+    try:
+        parsed = load_value(raw.decode("utf-8"))
+    except (UnicodeError, ValueError):
+        raise APIError(422, "invalid_request") from None
+    if not isinstance(parsed, dict):
+        raise APIError(422, "object_request_required")
+    return parsed
+
+
 async def _read_json(receive: Receive) -> dict[str, Any] | None:
     buf = bytearray()
     while True:
@@ -41,10 +92,7 @@ async def _read_json(receive: Receive) -> dict[str, Any] | None:
             raise APIError(413, "request_too_large")
         if not msg.get("more_body", False):
             break
-    parsed = json.loads(buf) if buf else {}
-    if not isinstance(parsed, dict):
-        raise APIError(422, "object_request_required")
-    return parsed
+    return parse_json_object(bytes(buf)) if buf else {}
 
 
 class Application:
@@ -108,6 +156,7 @@ class Application:
             data = await _read_json(receive)
             if data is None:
                 return
+            validate_request(method, segs, data)
             if "actor" in data and data["actor"] != actor.identity:
                 raise APIError(403, "actor_identity_mismatch")
             if method == "POST" and len(segs) == 4 and segs[3] in ("approvals", "interventions"):
