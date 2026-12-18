@@ -1,11 +1,9 @@
-"""Versioned validator boundary without mutable workspace access."""
-
-import json
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from enum import Enum
-from pathlib import PurePosixPath
+import json
 from typing import Protocol, runtime_checkable
 
+from praxis._shared import dump_json, ensure_v1, is_rel_posix
 from praxis.kernel.contracts import Check
 
 
@@ -25,23 +23,21 @@ class ValidationInput:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if not all(isinstance(v, str) and v for v in (self.process_id, self.attempt_id, self.snapshot_id)):
+        if any(not isinstance(val, str) or not val for val in (self.process_id, self.attempt_id, self.snapshot_id)):
             raise ValueError("validation lineage required")
-        if type(self.schema_version) is not int or self.schema_version != 1:
-            raise ValueError("unsupported validation input version")
+        ensure_v1(self.schema_version, "unsupported validation input version")
         if not isinstance(self.files, tuple):
             raise ValueError("validation files must be immutable")
-        names = set()
+        seen: set[str] = set()
         for entry in self.files:
             if not isinstance(entry, tuple) or len(entry) != 2:
                 raise ValueError("invalid validation file")
-            path, content = entry
-            parsed = PurePosixPath(path)
-            if not isinstance(content, bytes) or parsed.is_absolute() or ".." in parsed.parts or str(parsed) != path or path == ".":
+            rel_path, content = entry
+            if not isinstance(content, bytes) or not is_rel_posix(rel_path):
                 raise ValueError("invalid validation file")
-            if path in names:
+            if rel_path in seen:
                 raise ValueError("duplicate validation file")
-            names.add(path)
+            seen.add(rel_path)
 
 
 @dataclass(frozen=True)
@@ -55,21 +51,28 @@ class CheckResult:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if not isinstance(self.status, CheckStatus) or not self.check_id or not self.reason:
+        if (
+            not isinstance(self.status, CheckStatus)
+            or not isinstance(self.check_id, str)
+            or not self.check_id
+            or not isinstance(self.reason, str)
+            or not self.reason
+        ):
             raise ValueError("invalid check result")
-        if type(self.schema_version) is not int or self.schema_version != 1:
-            raise ValueError("unsupported check result version")
+        ensure_v1(self.schema_version, "unsupported check result version")
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), sort_keys=True)
+        return dump_json(self)
 
     @classmethod
     def from_json(cls, raw: str) -> "CheckResult":
         try:
-            data = json.loads(raw)
-            data["status"] = CheckStatus(data["status"])
-            return cls(**data)
-        except (ValueError, TypeError, KeyError) as exc:
+            doc = json.loads(raw)
+            if not isinstance(doc, dict):
+                raise ValueError("check result must be an object")
+            doc["status"] = CheckStatus(doc["status"])
+            return cls(**doc)
+        except (ValueError, TypeError, KeyError, RecursionError) as exc:
             raise ValueError("invalid check result") from exc
 
 
