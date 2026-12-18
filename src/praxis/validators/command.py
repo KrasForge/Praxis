@@ -1,9 +1,7 @@
-"""Command validation in a disposable copy of immutable input bytes."""
-
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from uuid import uuid4
 
+from praxis._shared import fresh_uuid
 from praxis.executors.local import LocalProcessExecutor
 from praxis.executors.outcomes import OutcomeStatus
 from praxis.executors.protocol import ExecutionRequest
@@ -14,6 +12,19 @@ from praxis.kernel.spec import ProcessSpec
 from praxis.validators.protocol import CheckResult, CheckStatus, ValidationInput
 from praxis.workspaces.local import LocalWorkspaces
 
+_DEFAULT_TIMEOUT = 30
+_STATUS_BY_OUTCOME = {
+    OutcomeStatus.COMPLETED: CheckStatus.PASS,
+    OutcomeStatus.FAILED: CheckStatus.FAIL,
+}
+
+
+def _write_snapshot_files(root: Path, files: tuple[tuple[str, bytes], ...]) -> None:
+    for rel_path, content in files:
+        dest = root / rel_path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(content)
+
 
 class CommandValidator:
     protocol_version = 1
@@ -22,32 +33,42 @@ class CommandValidator:
         self.authority = authority
 
     async def validate(self, source: ValidationInput, check: Check) -> CheckResult:
-        decision = self.authority.authorize(source.process_id, Resource.EXECUTOR,
-                                            "execute", "validator.command")
-        if not decision.allowed:
+        verdict = self.authority.authorize(source.process_id, Resource.EXECUTOR, "execute", "validator.command")
+        if not verdict.allowed:
             return CheckResult(check.check_id, CheckStatus.UNAVAILABLE, "capability_denied")
+
         argv = check.parameters.get("argv")
-        if not isinstance(argv, list) or not argv or any(not isinstance(arg, str) for arg in argv):
+        if not isinstance(argv, list) or not argv or not all(isinstance(tok, str) for tok in argv):
             return CheckResult(check.check_id, CheckStatus.ERROR, "invalid_validator_argv")
-        with TemporaryDirectory(prefix="praxis-validator-") as directory:
-            provider = LocalWorkspaces(Path(directory))
-            handle = provider.create(source.process_id)
-            path = provider.path_for(handle, source.process_id)
-            for relative, content in source.files:
-                target = path / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(content)
-            spec = ProcessSpec("validate", "local", inputs={
-                "argv": argv, "timeout": check.parameters.get("timeout", 30),
-                "stdin": check.parameters.get("stdin", ""),
-            })
-            executor = LocalProcessExecutor(provider)
-            request = ExecutionRequest(source.process_id, str(uuid4()), spec, handle.workspace_id, path)
-            started = await executor.start(request)
+
+        with TemporaryDirectory(prefix="praxis-validator-") as tmpdir:
+            workspaces = LocalWorkspaces(Path(tmpdir))
+            handle = workspaces.create(source.process_id)
+            ws_dir = workspaces.path_for(handle, source.process_id)
+            _write_snapshot_files(ws_dir, source.files)
+
+            spec = ProcessSpec(
+                objective="validate",
+                executor="local",
+                inputs={
+                    "argv": argv,
+                    "timeout": check.parameters.get("timeout", _DEFAULT_TIMEOUT),
+                    "stdin": check.parameters.get("stdin", ""),
+                },
+            )
+            runner = LocalProcessExecutor(workspaces)
+            req = ExecutionRequest(source.process_id, fresh_uuid(), spec, handle.workspace_id, ws_dir)
+            started = await runner.start(req)
             if not started.applied:
                 return CheckResult(check.check_id, CheckStatus.ERROR, started.reason)
-            outcome = await executor.collect_result(request.attempt_id)
-            status = {OutcomeStatus.COMPLETED: CheckStatus.PASS,
-                      OutcomeStatus.FAILED: CheckStatus.FAIL}.get(outcome.status, CheckStatus.ERROR)
-            return CheckResult(check.check_id, status, outcome.reason, outcome.stdout,
-                               outcome.stderr, outcome.exit_code)
+            outcome = await runner.collect_result(req.attempt_id)
+
+        status = _STATUS_BY_OUTCOME.get(outcome.status, CheckStatus.ERROR)
+        return CheckResult(
+            check.check_id,
+            status,
+            outcome.reason,
+            outcome.stdout,
+            outcome.stderr,
+            outcome.exit_code,
+        )

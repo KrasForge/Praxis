@@ -1,5 +1,3 @@
-"""Deterministic required/advisory/quorum verification decisions."""
-
 from dataclasses import dataclass
 
 from praxis.kernel.contracts import Contract
@@ -18,26 +16,49 @@ class VerificationReport:
 
 
 def evaluate(
-    contract: Contract, source: ValidationInput, results: tuple[CheckResult, ...],
+    contract: Contract,
+    source: ValidationInput,
+    results: tuple[CheckResult, ...],
 ) -> VerificationReport:
-    checks = contract.invariants + contract.validators
-    ids = {check.check_id for check in checks}
-    mapped = {result.check_id: result for result in results}
-    if len(mapped) != len(results) or not mapped.keys() <= ids:
-        raise ValueError("duplicate or unknown validator result")
-    for check_id in sorted(ids - mapped.keys()):
-        mapped[check_id] = CheckResult(check_id, CheckStatus.UNAVAILABLE, "validator_unavailable")
-    required = {check.check_id for check in checks if check.required} | set(contract.acceptance_checks)
-    required.update(check.check_id for check in contract.invariants)
-    required_failures = tuple(sorted(k for k in required if mapped[k].status != CheckStatus.PASS))
-    advisory_failures = tuple(sorted(k for k in ids - required if mapped[k].status != CheckStatus.PASS))
-    available = {path for path, _ in source.files}
-    missing = tuple(sorted(set(contract.required_outputs) - available))
-    quorum_passed = contract.quorum is None or sum(
-        mapped[k].status == CheckStatus.PASS for k in contract.quorum_checks
-    ) >= contract.quorum
+    all_checks = (*contract.invariants, *contract.validators)
+    defined_ids = {chk.check_id for chk in all_checks}
+
+    by_id: dict[str, CheckResult] = {}
+    for res in results:
+        if res.check_id in by_id or res.check_id not in defined_ids:
+            raise ValueError("duplicate or unknown validator result")
+        by_id[res.check_id] = res
+
+    for missing_id in defined_ids - by_id.keys():
+        by_id[missing_id] = CheckResult(missing_id, CheckStatus.UNAVAILABLE, "validator_unavailable")
+
+    required_ids = (
+        {chk.check_id for chk in contract.invariants}
+        | {chk.check_id for chk in contract.validators if chk.required}
+        | set(contract.acceptance_checks)
+    )
+    advisory_ids = defined_ids - required_ids
+
+    required_failures = tuple(sorted(cid for cid in required_ids if by_id[cid].status is not CheckStatus.PASS))
+    advisory_failures = tuple(sorted(cid for cid in advisory_ids if by_id[cid].status is not CheckStatus.PASS))
+
+    present_files = {rel_path for rel_path, _ in source.files}
+    missing_outputs = tuple(sorted(path for path in contract.required_outputs if path not in present_files))
+
+    if contract.quorum is None:
+        quorum_passed = True
+    else:
+        quorum_hits = sum(1 for cid in contract.quorum_checks if by_id[cid].status is CheckStatus.PASS)
+        quorum_passed = quorum_hits >= contract.quorum
+
+    approved = not required_failures and not missing_outputs and quorum_passed
+    ordered_results = tuple(by_id[cid] for cid in sorted(by_id))
     return VerificationReport(
-        source.snapshot_id, not required_failures and not missing and quorum_passed,
-        tuple(mapped[k] for k in sorted(mapped)), required_failures, advisory_failures,
-        missing, quorum_passed,
+        snapshot_id=source.snapshot_id,
+        approved=approved,
+        results=ordered_results,
+        required_failures=required_failures,
+        advisory_failures=advisory_failures,
+        missing_outputs=missing_outputs,
+        quorum_passed=quorum_passed,
     )

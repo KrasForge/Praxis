@@ -1,199 +1,206 @@
-"""The ``noesis-bundle`` validator: research output must be cited before it can commit.
-
-It reads the immutable validation input only and uses the standard library: for every
-``noesis-evidence-bundle-v1`` file (``*.bundle.json``) it recomputes the canonical object digests,
-the manifest and the ``bundle_id`` (``noesis-json-c14n-v1``, exactly as Noesis does), requires a
-closed reference graph, and applies Noesis's evidence rules:
-
-* a factual answer statement must reference cited evidence, unless its verdict explicitly says
-  it is not supported (``unverifiable``, ``uncited``, ``refused``, ``insufficient_evidence``,
-  ``not_found``; ``partial`` only when the check allows it);
-* a statement with contradicting evidence must not be presented as ``supported``;
-* a claim needs cited evidence unless it is marked ``uncited``.
-
-It also checks the harness evidence records under ``.praxis/evidence/``: a ``supported`` record
-needs locators, and a named bundle must exist and pass. With ``verify_argv`` the check also runs
-that command (for example ``["noesis", "verify", "{bundle}"]``) on a disposable copy, per bundle.
-A process that exits 0 with an uncited or tampered bundle therefore fails verification and never
-reaches the canonical directory.
-"""
-
-import hashlib
+from collections.abc import Hashable, Mapping
 import json
-from collections.abc import Mapping
 from typing import Any
 
+from praxis._shared import canonical_bytes, sha256_hex
 from praxis.kernel.contracts import Check
 from praxis.validators.protocol import CheckResult, CheckStatus, ValidationInput
 
-CONTRACT = "noesis-evidence-bundle-v1"
-EVIDENCE_PREFIX = ".praxis/evidence/"
-NOT_SUPPORTED = frozenset({"unverifiable", "uncited", "refused", "insufficient_evidence", "not_found"})
-MAX_REPORTED = 20
+_BUNDLE_CONTRACT = "noesis-evidence-bundle-v1"
+_EVIDENCE_DIR = ".praxis/evidence/"
+_IDENTITY_KEYS = ("contract", "created_at_ms", "operation", "roots", "manifest", "external_references", "completeness")
+_UNCITED_VERDICTS = frozenset({"unverifiable", "uncited", "refused", "insufficient_evidence", "not_found"})
+_MAX_ERRORS = 20
 
 
-def _canonical(value: Any) -> bytes:
-    return json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")).encode()
+def _sha256_tag(value: Any) -> str:
+    return f"sha256:{sha256_hex(canonical_bytes(value))}"
 
 
-def _digest(value: Any) -> str:
-    return "sha256:" + hashlib.sha256(_canonical(value)).hexdigest()
-
-
-def _statements(payload: Any) -> list[dict[str, Any]]:
+def _extract_statements(payload: Any) -> list[dict[str, Any]]:
     if not isinstance(payload, dict):
         return []
-    rows = payload.get("statements")
-    if not isinstance(rows, list) and isinstance(payload.get("data"), dict):
-        rows = payload["data"].get("statements")
-    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+    raw = payload.get("statements")
+    if not isinstance(raw, list) and isinstance(payload.get("data"), dict):
+        raw = payload["data"].get("statements")
+    return [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
 
 
-def _cited(objects: Mapping[str, Mapping[str, Any]], refs: Any) -> bool:
-    for ref in refs if isinstance(refs, list) else []:
-        record = objects.get(ref)
-        payload = record.get("payload") if isinstance(record, Mapping) else None
+def _has_cited_evidence(index: Mapping[str, Mapping[str, Any]], refs: Any) -> bool:
+    if not isinstance(refs, list):
+        return False
+    for ref in refs:
+        if not isinstance(ref, str):
+            continue
+        target = index.get(ref)
+        if target is None or target.get("type") != "evidence":
+            continue
+        payload = target.get("payload")
         locator = payload.get("locator") if isinstance(payload, dict) else None
-        if record and record.get("type") == "evidence" and isinstance(locator, dict) and locator.get("cited") is True:
+        if isinstance(locator, dict) and locator.get("cited") is True:
             return True
     return False
 
 
+def _object_semantics(
+    record: Mapping[str, Any], index: Mapping[str, Mapping[str, Any]], allowed_verdicts: frozenset[str]
+) -> list[str]:
+    rec_id, kind, payload = record["id"], record.get("type"), record.get("payload")
+    issues: list[str] = []
+    if kind == "evidence":
+        locator = payload.get("locator") if isinstance(payload, dict) else None
+        if not isinstance(locator, dict) or not isinstance(locator.get("cited"), bool):
+            issues.append(f"evidence {rec_id!r} has no explicit cited state")
+        elif locator["cited"] and not locator.get("document_id"):
+            issues.append(f"evidence {rec_id!r} is cited without a document_id")
+    elif kind == "answer":
+        statements = _extract_statements(payload)
+        if not statements:
+            issues.append(f"answer {rec_id!r} has no structured statements")
+        for idx, stmt in enumerate(statements):
+            verdict = str(stmt.get("verdict") or stmt.get("status") or "").lower()
+            if verdict == "supported" and (stmt.get("contradicting_evidence") or stmt.get("contradicting_refs")):
+                issues.append(f"answer {rec_id!r} statement {idx} is contradicted but presented as supported")
+            if not _has_cited_evidence(index, stmt.get("evidence_refs", [])) and verdict not in allowed_verdicts:
+                issues.append(f"answer {rec_id!r} statement {idx} is uncited and not marked unverifiable")
+    elif kind == "claim":
+        cite_state = payload.get("citation_state") if isinstance(payload, dict) else None
+        if not _has_cited_evidence(index, record.get("references", [])) and cite_state != "uncited":
+            issues.append(f"claim {rec_id!r} has no cited evidence")
+    return issues
+
+
 def bundle_errors(bundle: Any, *, allow_partial: bool = False) -> list[str]:
-    """Every reason ``bundle`` is not a trustworthy, cited Noesis evidence bundle."""
-    if not isinstance(bundle, dict) or bundle.get("contract") != CONTRACT:
+    if not isinstance(bundle, dict) or bundle.get("contract") != _BUNDLE_CONTRACT:
         return ["not a noesis-evidence-bundle-v1 document"]
-    errors: list[str] = []
-    objects = [o for o in bundle.get("objects", []) if isinstance(o, dict)]
-    by_id: dict[str, dict[str, Any]] = {o["id"]: o for o in objects if isinstance(o.get("id"), str)}
-    if len(by_id) != len(bundle.get("objects", [])):
-        errors.append("objects must be unique objects with string ids")
+    raw_objects = bundle.get("objects", [])
+    if not isinstance(raw_objects, list):
+        return ["bundle structure is incomplete"]
+    objects = [item for item in raw_objects if isinstance(item, dict)]
+    by_id: dict[str, dict[str, Any]] = {item["id"]: item for item in objects if isinstance(item.get("id"), str)}
+    issues: list[str] = []
+    if len(by_id) != len(raw_objects):
+        issues.append("objects must be unique objects with string ids")
+
     try:
-        for record in objects:
-            expected = _digest({"id": record["id"], "type": record["type"], "payload": record["payload"],
-                                "references": record.get("references", [])})
-            if record.get("sha256") != expected:
-                errors.append(f"object {record.get('id')!r} digest mismatch")
+        for rec in objects:
+            body = {"id": rec["id"], "type": rec["type"], "payload": rec["payload"], "references": rec.get("references", [])}
+            if rec.get("sha256") != _sha256_tag(body):
+                issues.append(f"object {rec.get('id')!r} digest mismatch")
         manifest = bundle["manifest"]
-        entries = sorted(({"id": o["id"], "sha256": o.get("sha256"), "type": o["type"]} for o in objects),
-                         key=lambda e: str(e["id"]))
-        if manifest.get("entries") != entries or manifest.get("entry_count") != len(entries):
-            errors.append("manifest does not exactly match the objects")
-        identity = {k: bundle[k] for k in ("contract", "created_at_ms", "operation", "roots", "manifest",
-                                           "external_references", "completeness")}
-        if bundle.get("bundle_id") != _digest(identity):
-            errors.append("bundle_id mismatch")
+        expected = sorted(
+            ({"id": rec["id"], "sha256": rec.get("sha256"), "type": rec["type"]} for rec in objects),
+            key=lambda entry: str(entry["id"]),
+        )
+        if manifest.get("entries") != expected or manifest.get("entry_count") != len(expected):
+            issues.append("manifest does not exactly match the objects")
+        if bundle.get("bundle_id") != _sha256_tag({k: bundle[k] for k in _IDENTITY_KEYS}):
+            issues.append("bundle_id mismatch")
     except (KeyError, TypeError, AttributeError, ValueError):
-        return errors + ["bundle structure is incomplete"]
-    external = {e.get("id") for e in bundle.get("external_references", []) if isinstance(e, dict)}
-    for record in objects:
-        for ref in record.get("references", []):
-            if ref not in by_id and ref not in external:
-                errors.append(f"object {record['id']!r} references missing {ref!r}")
-    for root in bundle.get("roots", []):
-        if root not in by_id:
-            errors.append(f"root {root!r} is not in the bundle")
-    if bundle.get("completeness", {}).get("status") == "partial" and not allow_partial:
-        errors.append("bundle is partial and the contract does not allow partial evidence")
-    allowed = NOT_SUPPORTED | ({"partial"} if allow_partial else set())
-    for record in objects:
-        kind, payload = record.get("type"), record.get("payload")
-        if kind == "evidence":
-            locator = payload.get("locator") if isinstance(payload, dict) else None
-            if not isinstance(locator, dict) or not isinstance(locator.get("cited"), bool):
-                errors.append(f"evidence {record['id']!r} has no explicit cited state")
-            elif locator["cited"] and not locator.get("document_id"):
-                errors.append(f"evidence {record['id']!r} is cited without a document_id")
-        elif kind == "answer":
-            statements = _statements(payload)
-            if not statements:
-                errors.append(f"answer {record['id']!r} has no structured statements")
-            for index, statement in enumerate(statements):
-                verdict = str(statement.get("verdict") or statement.get("status") or "").lower()
-                if verdict == "supported" and (statement.get("contradicting_evidence")
-                                               or statement.get("contradicting_refs")):
-                    errors.append(f"answer {record['id']!r} statement {index} is contradicted but presented as supported")
-                if not _cited(by_id, statement.get("evidence_refs", [])) and verdict not in allowed:
-                    errors.append(f"answer {record['id']!r} statement {index} is uncited and not marked unverifiable")
-        elif kind == "claim":
-            state = payload.get("citation_state") if isinstance(payload, dict) else None
-            if not _cited(by_id, record.get("references", [])) and state != "uncited":
-                errors.append(f"claim {record['id']!r} has no cited evidence")
-    return errors
+        return [*issues, "bundle structure is incomplete"]
+
+    raw_ext = bundle.get("external_references", [])
+    ext_ids = {e.get("id") for e in raw_ext if isinstance(e, dict)} if isinstance(raw_ext, list) else set()
+    for rec in objects:
+        refs = rec.get("references", [])
+        if isinstance(refs, list):
+            for ref in refs:
+                if not isinstance(ref, Hashable) or (ref not in by_id and ref not in ext_ids):
+                    issues.append(f"object {rec['id']!r} references missing {ref!r}")
+    raw_roots = bundle.get("roots", [])
+    if isinstance(raw_roots, list):
+        for root in raw_roots:
+            if not isinstance(root, Hashable) or root not in by_id:
+                issues.append(f"root {root!r} is not in the bundle")
+
+    comp = bundle.get("completeness")
+    if isinstance(comp, dict) and comp.get("status") == "partial" and not allow_partial:
+        issues.append("bundle is partial and the contract does not allow partial evidence")
+
+    allowed = _UNCITED_VERDICTS | ({"partial"} if allow_partial else set())
+    for rec in objects:
+        issues.extend(_object_semantics(rec, by_id, allowed))
+    return issues
+
+
+def _evidence_record_errors(
+    raw: bytes, files: Mapping[str, bytes], verified: set[str], allow_partial: bool
+) -> list[str]:
+    try:
+        record = json.loads(raw)
+    except (ValueError, UnicodeError):
+        return ["evidence record is not valid JSON"]
+    if not isinstance(record, dict) or not isinstance(record.get("statement"), str):
+        return ["evidence record has no statement"]
+    status = record.get("status")
+    allowed = {"supported", "unverifiable"} | ({"partial"} if allow_partial else set())
+    if status not in allowed:
+        return [f"evidence record status {status!r} is not allowed by the contract"]
+    if status == "supported" and not record.get("locators"):
+        return ["supported claim has no citation locators"]
+    bpath = record.get("bundle_path")
+    if bpath is not None:
+        if not isinstance(bpath, str) or bpath not in files:
+            return [f"evidence bundle {bpath!r} is missing"]
+        if bpath not in verified:
+            try:
+                parsed = json.loads(files[bpath])
+            except (ValueError, UnicodeError, RecursionError):
+                return [f"evidence bundle {bpath!r} does not verify"]
+            if bundle_errors(parsed, allow_partial=allow_partial):
+                return [f"evidence bundle {bpath!r} does not verify"]
+    return []
 
 
 class NoesisBundleValidator:
-    """Check parameters: ``bundles`` (paths; default every ``*.bundle.json``), ``require_bundle``
-    (default true), ``allow_partial`` (default false), ``verify_argv`` (optional command with a
-    ``{bundle}`` placeholder, run through ``command`` on a disposable copy)."""
-
     protocol_version = 1
 
     def __init__(self, command: Any = None):
-        self.command = command  # a CommandValidator for verify_argv, or None
+        self.command = command
 
     async def validate(self, source: ValidationInput, check: Check) -> CheckResult:
         files = dict(source.files)
-        parameters = check.parameters
-        allow_partial = parameters.get("allow_partial", False) is True
-        names = parameters.get("bundles")
-        if names is None:
-            names = sorted(path for path in files if path.endswith(".bundle.json"))
-        if not isinstance(names, list) or any(not isinstance(n, str) for n in names):
+        params = check.parameters
+        allow_partial = params.get("allow_partial", False) is True
+        targets = params.get("bundles")
+        if targets is None:
+            targets = sorted(path for path in files if path.endswith(".bundle.json"))
+        if not isinstance(targets, list) or any(not isinstance(item, str) for item in targets):
             return CheckResult(check.check_id, CheckStatus.ERROR, "invalid_bundle_parameters")
-        if not names and parameters.get("require_bundle", True) is not False:
+        if not targets and params.get("require_bundle", True) is not False:
             return CheckResult(check.check_id, CheckStatus.FAIL, "noesis_bundle_missing")
-        errors: list[str] = []
-        valid: set[str] = set()
-        for name in names:
-            if name not in files:
-                errors.append(f"{name}: required bundle is missing")
+
+        issues: list[str] = []
+        verified: set[str] = set()
+        for bpath in targets:
+            if bpath not in files:
+                issues.append(f"{bpath}: required bundle is missing")
                 continue
             try:
-                found = bundle_errors(json.loads(files[name]), allow_partial=allow_partial)
+                found = bundle_errors(json.loads(files[bpath]), allow_partial=allow_partial)
             except (ValueError, UnicodeError, RecursionError):
                 found = ["not valid JSON"]
-            errors += [f"{name}: {e}" for e in found]
-            if not found:
-                valid.add(name)
-        for path, content in sorted(files.items()):
-            if path.startswith(EVIDENCE_PREFIX) and path.endswith(".json"):
-                errors += [f"{path}: {e}" for e in self._record_errors(content, files, valid, allow_partial)]
-        if errors:
-            return CheckResult(check.check_id, CheckStatus.FAIL, "noesis_evidence_rejected",
-                               stderr="\n".join(errors[:MAX_REPORTED]))
-        argv = parameters.get("verify_argv")
-        if argv is not None:
+            if found:
+                issues.extend(f"{bpath}: {msg}" for msg in found)
+            else:
+                verified.add(bpath)
+
+        for path, raw in sorted(files.items()):
+            if path.startswith(_EVIDENCE_DIR) and path.endswith(".json"):
+                issues.extend(f"{path}: {msg}" for msg in _evidence_record_errors(raw, files, verified, allow_partial))
+
+        if issues:
+            return CheckResult(check.check_id, CheckStatus.FAIL, "noesis_evidence_rejected", stderr="\n".join(issues[:_MAX_ERRORS]))
+
+        verify_argv = params.get("verify_argv")
+        if verify_argv is not None:
             if self.command is None:
                 return CheckResult(check.check_id, CheckStatus.UNAVAILABLE, "noesis_verify_unavailable")
-            for name in names:
-                command = Check(check.check_id, "command", parameters={
-                    "argv": [part.replace("{bundle}", name) for part in argv], "timeout": parameters.get("timeout", 60)})
-                result = await self.command.validate(source, command)
-                if result.status != CheckStatus.PASS:
-                    return CheckResult(check.check_id, result.status, "noesis_verify_" + result.reason,
-                                       result.stdout, result.stderr, result.exit_code)
-        return CheckResult(check.check_id, CheckStatus.PASS, "noesis_evidence_verified",
-                           stdout=f"{len(names)} bundle(s) verified")
+            timeout = params.get("timeout", 60)
+            for bpath in targets:
+                subcheck = Check(check.check_id, "command", parameters={"argv": [tok.replace("{bundle}", bpath) for tok in verify_argv], "timeout": timeout})
+                res = await self.command.validate(source, subcheck)
+                if res.status is not CheckStatus.PASS:
+                    return CheckResult(check.check_id, res.status, f"noesis_verify_{res.reason}", res.stdout, res.stderr, res.exit_code)
 
-    @staticmethod
-    def _record_errors(content: bytes, files: Mapping[str, bytes], valid: set[str], allow_partial: bool) -> list[str]:
-        try:
-            record = json.loads(content)
-        except (ValueError, UnicodeError):
-            return ["evidence record is not valid JSON"]
-        if not isinstance(record, dict) or not isinstance(record.get("statement"), str):
-            return ["evidence record has no statement"]
-        status = record.get("status")
-        allowed = {"supported", "unverifiable"} | ({"partial"} if allow_partial else set())
-        if status not in allowed:
-            return [f"evidence record status {status!r} is not allowed by the contract"]
-        locators, bundle = record.get("locators"), record.get("bundle_path")
-        if status == "supported" and not locators:
-            return ["supported claim has no citation locators"]
-        if bundle is not None:
-            if bundle not in files:
-                return [f"evidence bundle {bundle!r} is missing"]
-            if bundle not in valid and bundle_errors(json.loads(files[bundle]), allow_partial=allow_partial):
-                return [f"evidence bundle {bundle!r} does not verify"]
-        return []
+        return CheckResult(check.check_id, CheckStatus.PASS, "noesis_evidence_verified", stdout=f"{len(targets)} bundle(s) verified")
