@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
 from threading import RLock
+from typing import Any, cast
 
 from praxis.executors.protocol import Checkpoint
 from praxis.kernel.events import Event
@@ -23,6 +24,26 @@ _UPSERT_CHECKPOINT = (
 )
 
 
+class _NestedConnection:
+    """Connection view handed to nested transactions.
+
+    The outermost transaction owns ``BEGIN``/``COMMIT``; nested blocks run inside a
+    savepoint, so their explicit ``BEGIN`` statements become no-ops instead of failing
+    or committing the caller's work early.
+    """
+
+    def __init__(self, connection: sqlite3.Connection):
+        self._connection = connection
+
+    def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
+        if sql.lstrip().upper().startswith("BEGIN"):
+            return self._connection.cursor()
+        return self._connection.execute(sql, parameters)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._connection, name)
+
+
 def _decode_process(raw: str, expected_id: str | None = None) -> Process:
     try:
         proc = Process.from_json(raw)
@@ -36,6 +57,7 @@ def _decode_process(raw: str, expected_id: str | None = None) -> Process:
 class SQLiteStore:
     def __init__(self, path: Path):
         self.lock, self.closed = RLock(), False
+        self._tx_depth = 0
         conn: sqlite3.Connection | None = None
         try:
             conn = sqlite3.connect(path, check_same_thread=False)
@@ -53,11 +75,48 @@ class SQLiteStore:
         with self.lock:
             if self.closed:
                 raise StoreError("store_closed")
+            if self._tx_depth:
+                with self._savepoint() as nested:
+                    yield nested
+                return
+            self._tx_depth = 1
             try:
                 with self.connection:
                     yield self.connection
             except sqlite3.DatabaseError as exc:
                 raise StoreError("database_error") from exc
+            finally:
+                self._tx_depth = 0
+
+    @contextmanager
+    def _savepoint(self) -> Iterator[sqlite3.Connection]:
+        conn = self.connection
+        name = f"praxis_sp_{self._tx_depth}"
+        self._tx_depth += 1
+        try:
+            try:
+                if not conn.in_transaction:
+                    conn.execute("BEGIN")
+                conn.execute(f"SAVEPOINT {name}")
+            except sqlite3.DatabaseError as exc:
+                raise StoreError("database_error") from exc
+            try:
+                yield cast(sqlite3.Connection, _NestedConnection(conn))
+            except BaseException:
+                try:
+                    conn.execute(f"ROLLBACK TO SAVEPOINT {name}")
+                    conn.execute(f"RELEASE SAVEPOINT {name}")
+                except sqlite3.DatabaseError:
+                    pass
+                raise
+            try:
+                conn.execute(f"RELEASE SAVEPOINT {name}")
+            except sqlite3.DatabaseError as exc:
+                raise StoreError("database_error") from exc
+        except sqlite3.DatabaseError as exc:
+            raise StoreError("database_error") from exc
+        finally:
+            self._tx_depth -= 1
 
     def save(self, process: Process, events: tuple[Event, ...] = ()) -> None:
         encoded = _encode_process(process)
