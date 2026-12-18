@@ -1,5 +1,3 @@
-"""Opaque workspace identities and provider conformance boundary."""
-
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
@@ -19,10 +17,9 @@ class WorkspaceHandle:
     provider: str
 
     def __post_init__(self) -> None:
-        if any(not isinstance(v, str) or not v for v in (
-            self.workspace_id, self.process_id, self.provider
-        )):
-            raise WorkspaceError("workspace identity required")
+        for field_val in (self.workspace_id, self.process_id, self.provider):
+            if not isinstance(field_val, str) or not field_val:
+                raise WorkspaceError("workspace identity required")
 
 
 @dataclass(frozen=True)

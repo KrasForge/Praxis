@@ -1,38 +1,25 @@
-"""Bounded disk use: remove terminal workspaces, old canonical revisions and unreferenced snapshots.
-
-The sweep removes only state that no recovery path can still need. It never removes:
-
-- a workspace whose process is not terminal, is unknown to the store, holds a staged
-  transaction that is still pending, or has an effect whose outcome is uncertain;
-- the current canonical revision, or the baseline revision of a pending staged
-  transaction;
-- a snapshot manifest that a pending staged transaction or a checkpoint references,
-  or any blob that a kept manifest references.
-
-It does not compact the journal. Process records and events are the audit trail and
-the idempotency record for submissions, effects and publication; see ADR 0006.
-"""
-
-import fcntl
-import json
-import os
-import shutil
-import time
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+import json
+import os
 from pathlib import Path
+import shutil
+import time
 
+from praxis._shared import dump_json, ensure_int
 from praxis.kernel.events import Event
 from praxis.kernel.lifecycle import TERMINAL
 from praxis.kernel.process import Process
 from praxis.storage.journal import EventJournal
 from praxis.storage.protocol import ProcessStore, StoreError
-from praxis.workspaces.local import LocalWorkspaces
+from praxis.workspaces.local import LocalWorkspaces, _file_lock
 from praxis.workspaces.protocol import WorkspaceError, WorkspaceHandle
 from praxis.workspaces.transaction import CanonicalDirectory, staged_transactions
 
 DAY_SECONDS = 86_400
+_MAX_RETENTION_VALUE = 36_500
+_TERMINAL_NAMES = frozenset(st.value for st in TERMINAL)
 
 
 class RetentionError(ValueError):
@@ -41,23 +28,27 @@ class RetentionError(ValueError):
 
 @dataclass(frozen=True)
 class RetentionPolicy:
-    """What to remove. A field left as None disables that part of the sweep."""
-
     workspace_days: int | None = None
     canonical_revisions: int | None = None
 
     def __post_init__(self) -> None:
-        for name in ("workspace_days", "canonical_revisions"):
-            value = getattr(self, name)
-            if value is not None and (type(value) is not int or not 0 <= value <= 36_500):
-                raise RetentionError(f"{name} must be an integer from 0 to 36500")
+        for attr in ("workspace_days", "canonical_revisions"):
+            limit = getattr(self, attr)
+            if limit is not None:
+                ensure_int(
+                    limit,
+                    f"{attr} must be an integer from 0 to {_MAX_RETENTION_VALUE}",
+                    minimum=0,
+                    maximum=_MAX_RETENTION_VALUE,
+                    err=RetentionError,
+                )
 
 
 @dataclass(frozen=True)
 class RetentionItem:
-    kind: str  # workspace, revision, snapshot or blob
+    kind: str
     identity: str
-    reason: str  # why it was removed, or why it was kept
+    reason: str
     process_id: str | None = None
     bytes: int = 0
 
@@ -74,228 +65,269 @@ class RetentionReport:
         return sum(item.bytes for item in self.removed)
 
     def to_json(self) -> str:
-        return json.dumps({**asdict(self), "removed_bytes": self.removed_bytes}, sort_keys=True)
+        return dump_json({**asdict(self), "removed_bytes": self.removed_bytes})
 
 
-def sweep(store: ProcessStore, workspaces: LocalWorkspaces, policy: RetentionPolicy, *,
-          canonical: Iterable[Path] = (), dry_run: bool = True, now: float | None = None,
-          journal: list[Event] | None = None) -> RetentionReport:
-    """Remove what the policy allows and journal each removal owned by a process.
-
-    With dry_run (the default) nothing changes and the report lists what would go.
-    Pass the kernel's live journal as ``journal`` when a kernel is running in this
-    process, so its in-memory event list sees the removals.
-    """
-    clock = time.time() if now is None else now
-    sweeper = _Sweep(store, workspaces, policy, clock, dry_run)
-    if policy.workspace_days is not None:
-        sweeper.workspaces()
-        sweeper.snapshots()
-    if policy.canonical_revisions is not None:
-        for root in canonical:
-            sweeper.revisions(Path(root))
-    report = RetentionReport(dry_run, datetime.fromtimestamp(clock, timezone.utc).isoformat(),
-                             tuple(sweeper.removed), tuple(sweeper.kept))
-    if not dry_run:
-        sink = EventJournal(store) if journal is None else journal
-        for item in report.removed:
-            if item.process_id is not None and item.process_id in sweeper.processes:
-                sink.append(Event(item.process_id, "retention.removed", {
-                    "kind": item.kind, "identity": item.identity, "reason": item.reason, "bytes": item.bytes,
-                }))
-        audit = workspaces.root / "retention"
-        audit.mkdir(exist_ok=True, mode=0o700)
-        (audit / f"{int(clock * 1000)}.json").write_text(report.to_json())
-    return report
+def _to_epoch(iso_ts: str) -> float:
+    return datetime.fromisoformat(iso_ts).timestamp()
 
 
-def _epoch(timestamp: str) -> float:
-    return datetime.fromisoformat(timestamp).timestamp()
-
-
-def _size(path: Path) -> int:
-    if path.is_file() or path.is_symlink():
-        return path.lstat().st_size
-    total = 0
-    for directory, _, files in os.walk(path):
-        for name in files:
+def _disk_bytes(target: Path) -> int:
+    if target.is_symlink() or target.is_file():
+        return target.lstat().st_size
+    size = 0
+    for base, _, filenames in os.walk(target):
+        base_path = Path(base)
+        for fname in filenames:
             try:
-                total += (Path(directory) / name).lstat().st_size
+                size += (base_path / fname).lstat().st_size
             except OSError:
-                pass
-    return total
+                continue
+    return size
 
 
-class _Sweep:
-    def __init__(self, store: ProcessStore, workspaces: LocalWorkspaces, policy: RetentionPolicy,
-                 clock: float, dry_run: bool):
+_size = _disk_bytes
+
+
+def _load_known_processes(store: ProcessStore) -> dict[str, Process]:
+    loaded: dict[str, Process] = {}
+    for pid in store.list_processes():
+        try:
+            loaded[pid] = store.load(pid)
+        except StoreError:
+            continue
+    return loaded
+
+
+def _summarize_events(
+    events: tuple[Event, ...],
+) -> tuple[dict[str, float], dict[str, float], set[str]]:
+    created: dict[str, float] = {}
+    terminal_at: dict[str, float] = {}
+    latest_effect: dict[str, tuple[str, str]] = {}
+    for ev in events:
+        if ev.type == "process.created":
+            created[ev.process_id] = _to_epoch(ev.timestamp)
+        elif ev.type == "process.state" and ev.payload.get("state") in _TERMINAL_NAMES:
+            terminal_at[ev.process_id] = _to_epoch(ev.timestamp)
+        elif ev.type.startswith("effect."):
+            eff_id = ev.payload.get("effect_id")
+            if isinstance(eff_id, str):
+                latest_effect[eff_id] = (ev.process_id, ev.type)
+    uncertain = {pid for pid, ev_type in latest_effect.values() if ev_type == "effect.applying"}
+    return created, terminal_at, uncertain
+
+
+class _RetentionSweep:
+    def __init__(
+        self,
+        store: ProcessStore,
+        workspaces: LocalWorkspaces,
+        policy: RetentionPolicy,
+        clock: float,
+        dry_run: bool,
+    ) -> None:
         self.store = store
-        self.provider = workspaces
+        self.workspaces = workspaces
         self.policy = policy
         self.clock = clock
         self.dry_run = dry_run
         self.removed: list[RetentionItem] = []
         self.kept: list[RetentionItem] = []
-        self.processes: dict[str, Process] = {}
-        for identity in store.list_processes():
-            try:
-                self.processes[identity] = store.load(identity)
-            except StoreError:
-                continue  # an unreadable record owns nothing the sweep may remove
-        events = tuple(entry.event for entry in store.read_events())
-        self.pending, _ = staged_transactions(events)
-        self.created: dict[str, float] = {}
-        self.terminal_at: dict[str, float] = {}
-        last_effect: dict[str, tuple[str, str]] = {}
-        for event in events:
-            if event.type == "process.created":
-                self.created[event.process_id] = _epoch(event.timestamp)
-            elif event.type == "process.state" and event.payload.get("state") in {s.value for s in TERMINAL}:
-                self.terminal_at[event.process_id] = _epoch(event.timestamp)
-            elif event.type.startswith("effect.") and isinstance(event.payload.get("effect_id"), str):
-                last_effect[event.payload["effect_id"]] = (event.process_id, event.type)
-        self.uncertain = {process_id for process_id, kind in last_effect.values() if kind == "effect.applying"}
+        self.processes = _load_known_processes(store)
+        all_events = tuple(rec.event for rec in store.read_events())
+        self.pending, _ = staged_transactions(all_events)
+        self.created, self.terminal_at, self.uncertain = _summarize_events(all_events)
 
-    def cutoff(self) -> float:
+    def _cutoff(self) -> float:
         assert self.policy.workspace_days is not None
         return self.clock - self.policy.workspace_days * DAY_SECONDS
 
-    def workspaces(self) -> None:
-        staged = {str(record.get("workspace_id")): process_id for process_id, record in self.pending.items()}
-        for record_path in sorted(self.provider.records.glob("*.json")):
-            workspace_id = record_path.stem
-            try:
-                owner = json.loads(record_path.read_text())["process_id"]
-                if not isinstance(owner, str):
-                    raise ValueError("owner")
-            except (OSError, ValueError, KeyError, TypeError):
-                self.kept.append(RetentionItem("workspace", workspace_id, "unreadable_record"))
-                continue
-            process = self.processes.get(owner)
-            reason = None
-            if process is None:
-                reason = "unowned"
-            elif process.state not in TERMINAL:
-                reason = "process_active"
-            elif workspace_id in staged:
-                reason = "staged_transaction"
-            elif owner in self.uncertain:
-                reason = "uncertain_effect"
-            elif self.terminal_at.get(owner, self.clock) > self.cutoff():
-                reason = "within_retention"
-            path = self.provider.data / workspace_id
-            if reason is not None:
-                self.kept.append(RetentionItem("workspace", workspace_id, reason, owner))
-                continue
-            item = RetentionItem("workspace", workspace_id, "terminal_expired", owner,
-                                 _size(path) if path.exists() else 0)
-            if not self.dry_run and not self.still_expired(owner):
-                # The owner moved on since the sweep started, for example a retry began.
-                self.kept.append(RetentionItem("workspace", workspace_id, "process_active", owner))
-                continue
-            if not self.dry_run:
-                try:
-                    self.provider.destroy(WorkspaceHandle(workspace_id, owner, "local"))
-                except WorkspaceError:
-                    # The directory is already gone; drop the orphaned record only.
-                    if path.exists() or path.is_symlink():
-                        self.kept.append(RetentionItem("workspace", workspace_id, "invalid_workspace", owner))
-                        continue
-                    record_path.unlink()
-            self.removed.append(item)
+    def _keep_reason(self, ws_id: str, owner: str, staged_ws: set[str], cutoff: float) -> str | None:
+        proc = self.processes.get(owner)
+        if proc is None:
+            return "unowned"
+        if proc.state not in TERMINAL:
+            return "process_active"
+        if ws_id in staged_ws:
+            return "staged_transaction"
+        if owner in self.uncertain:
+            return "uncertain_effect"
+        if self.terminal_at.get(owner, self.clock) > cutoff:
+            return "within_retention"
+        return None
 
-    def still_expired(self, owner: str) -> bool:
-        """Re-read the owner just before removal instead of trusting the opening snapshot."""
+    def _confirm_expired(self, owner: str, cutoff: float) -> bool:
         try:
-            process = self.store.load(owner)
+            proc = self.store.load(owner)
         except StoreError:
             return False
-        if process.state not in TERMINAL:
+        if proc.state not in TERMINAL:
             return False
-        last = None
-        for entry in self.store.read_events(owner):
-            if entry.event.type == "process.state":
-                last = entry.event
-        return (last is not None and last.payload.get("state") in {s.value for s in TERMINAL}
-                and _epoch(last.timestamp) <= self.cutoff())
+        last_state: Event | None = None
+        for rec in self.store.read_events(owner):
+            if rec.event.type == "process.state":
+                last_state = rec.event
+        return (
+            last_state is not None
+            and last_state.payload.get("state") in _TERMINAL_NAMES
+            and _to_epoch(last_state.timestamp) <= cutoff
+        )
 
-    def snapshots(self) -> None:
-        cutoff = self.cutoff()
-        # An in-memory rollback baseline of a live process is only as old as the process.
-        if any(process.state not in TERMINAL and self.created.get(identity, self.clock) <= cutoff
-               for identity, process in self.processes.items()):
+    def prune_workspaces(self) -> None:
+        cutoff = self._cutoff()
+        staged_ws = {str(meta.get("workspace_id")) for meta in self.pending.values()}
+        for rec_file in sorted(self.workspaces.records.glob("*.json")):
+            ws_id = rec_file.stem
+            try:
+                owner = json.loads(rec_file.read_text())["process_id"]
+                if not isinstance(owner, str):
+                    raise ValueError("owner")
+            except (KeyError, OSError, TypeError, ValueError):
+                self.kept.append(RetentionItem("workspace", ws_id, "unreadable_record"))
+                continue
+            reason = self._keep_reason(ws_id, owner, staged_ws, cutoff)
+            if reason is not None:
+                self.kept.append(RetentionItem("workspace", ws_id, reason, owner))
+                continue
+            ws_dir = self.workspaces.data / ws_id
+            byte_count = _disk_bytes(ws_dir) if ws_dir.exists() else 0
+            if not self.dry_run:
+                if not self._confirm_expired(owner, cutoff):
+                    self.kept.append(RetentionItem("workspace", ws_id, "process_active", owner))
+                    continue
+                try:
+                    self.workspaces.destroy(WorkspaceHandle(ws_id, owner, "local"))
+                except WorkspaceError:
+                    if ws_dir.exists() or ws_dir.is_symlink():
+                        self.kept.append(RetentionItem("workspace", ws_id, "invalid_workspace", owner))
+                        continue
+                    rec_file.unlink()
+            self.removed.append(RetentionItem("workspace", ws_id, "terminal_expired", owner, byte_count))
+
+    def prune_snapshots(self) -> None:
+        cutoff = self._cutoff()
+        has_old_live = any(
+            proc.state not in TERMINAL and self.created.get(pid, self.clock) <= cutoff
+            for pid, proc in self.processes.items()
+        )
+        if has_old_live:
             self.kept.append(RetentionItem("snapshot", "*", "long_running_process"))
             return
-        referenced: set[str] = set()
-        for record in self.pending.values():
-            referenced |= {str(record.get("snapshot_id")), str(record.get("baseline_snapshot_id"))}
-        for identity in self.processes:
-            checkpoint = self.store.load_checkpoint(identity)
-            if checkpoint is not None:
-                referenced.add(checkpoint.workspace_snapshot_id)
-        manifests = self.provider.root / "snapshots"
-        blobs = self.provider.root / "blobs"
-        if not manifests.is_dir():
+        pinned_snaps: set[str] = set()
+        for meta in self.pending.values():
+            pinned_snaps.add(str(meta.get("snapshot_id")))
+            pinned_snaps.add(str(meta.get("baseline_snapshot_id")))
+        for pid in self.processes:
+            cp = self.store.load_checkpoint(pid)
+            if cp is not None:
+                pinned_snaps.add(cp.workspace_snapshot_id)
+        manifests_dir = self.workspaces.root / "snapshots"
+        blobs_dir = self.workspaces.root / "blobs"
+        if not manifests_dir.is_dir():
             return
-        with self.provider.snapshot_lock(exclusive=True):
-            keep: list[Path] = []
-            for manifest in sorted(manifests.iterdir()):
-                if manifest.name in referenced or manifest.stat().st_mtime > cutoff:
-                    keep.append(manifest)
+        with self.workspaces.snapshot_lock(exclusive=True):
+            surviving: list[Path] = []
+            for manifest in sorted(manifests_dir.iterdir()):
+                st = manifest.stat()
+                if manifest.name in pinned_snaps or st.st_mtime > cutoff:
+                    surviving.append(manifest)
                     continue
-                self.removed.append(RetentionItem("snapshot", manifest.name, "unreferenced_expired",
-                                                  bytes=manifest.stat().st_size))
+                self.removed.append(RetentionItem("snapshot", manifest.name, "unreferenced_expired", bytes=st.st_size))
                 if not self.dry_run:
                     manifest.unlink()
-            needed: set[str] = set()
-            for manifest in keep:
+            live_blobs: set[str] = set()
+            for manifest in surviving:
                 try:
-                    needed |= {str(digest) for _, digest in json.loads(manifest.read_bytes())}
-                except (OSError, ValueError, TypeError):
+                    entries = json.loads(manifest.read_bytes())
+                    for _, digest in entries:
+                        live_blobs.add(str(digest))
+                except (OSError, TypeError, ValueError):
                     self.kept.append(RetentionItem("blob", "*", "unreadable_manifest"))
                     return
-            if not blobs.is_dir():
+            if not blobs_dir.is_dir():
                 return
-            for blob in sorted(blobs.iterdir()):
-                if blob.name in needed or blob.stat().st_mtime > cutoff:
+            for blob in sorted(blobs_dir.iterdir()):
+                st = blob.stat()
+                if blob.name in live_blobs or st.st_mtime > cutoff:
                     continue
-                self.removed.append(RetentionItem("blob", blob.name, "unreferenced_expired",
-                                                  bytes=blob.stat().st_size))
+                self.removed.append(RetentionItem("blob", blob.name, "unreferenced_expired", bytes=st.st_size))
                 if not self.dry_run:
                     blob.unlink()
 
-    def revisions(self, root: Path) -> None:
+    def prune_revisions(self, root: Path) -> None:
         assert self.policy.canonical_revisions is not None
         try:
-            canonical = CanonicalDirectory.open(root)
-        except (WorkspaceError, OSError):
+            canon = CanonicalDirectory.open(root)
+        except (OSError, WorkspaceError):
             self.kept.append(RetentionItem("revision", str(root), "canonical_missing"))
             return
-        pinned = {str(record.get("baseline_revision")) for record in self.pending.values()
-                  if record.get("canonical_root") == str(canonical.root)}
-        with (canonical.root / "lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            current = canonical.revision
-            dated: list[tuple[float, Path, str | None]] = []
-            for version in canonical.versions.iterdir():
-                if not version.is_dir() or version.is_symlink() or version.name == current:
+        canon_key = str(canon.root)
+        pinned_revs = {
+            str(meta.get("baseline_revision"))
+            for meta in self.pending.values()
+            if meta.get("canonical_root") == canon_key
+        }
+        with _file_lock(canon.root / "lock", exclusive=True):
+            active = canon.revision
+            superseded: list[tuple[float, Path, str | None]] = []
+            for ver_dir in canon.versions.iterdir():
+                if not ver_dir.is_dir() or ver_dir.is_symlink() or ver_dir.name == active:
                     continue
-                receipt = version / "commit.json"
-                committed, owner = version.stat().st_mtime, None
+                ts = ver_dir.stat().st_mtime
+                owner: str | None = None
+                receipt = ver_dir / "commit.json"
                 if receipt.is_file():
                     try:
-                        event = Event.from_json(receipt.read_text())
-                        committed, owner = _epoch(event.timestamp), event.process_id
-                    except ValueError:
+                        ev = Event.from_json(receipt.read_text())
+                        ts, owner = _to_epoch(ev.timestamp), ev.process_id
+                    except (OSError, ValueError):
                         pass
-                dated.append((committed, version, owner))
-            dated.sort(key=lambda entry: entry[0], reverse=True)
-            for index, (_, version, owner) in enumerate(dated):
-                if index < self.policy.canonical_revisions:
+                superseded.append((ts, ver_dir, owner))
+            superseded.sort(key=lambda row: row[0], reverse=True)
+            for _, ver_dir, owner in superseded[self.policy.canonical_revisions :]:
+                if ver_dir.name in pinned_revs:
+                    self.kept.append(RetentionItem("revision", ver_dir.name, "staged_baseline", owner))
                     continue
-                if version.name in pinned:
-                    self.kept.append(RetentionItem("revision", version.name, "staged_baseline", owner))
-                    continue
-                self.removed.append(RetentionItem("revision", version.name, "superseded", owner, _size(version)))
+                self.removed.append(
+                    RetentionItem("revision", ver_dir.name, "superseded", owner, _disk_bytes(ver_dir))
+                )
                 if not self.dry_run:
-                    shutil.rmtree(version)
+                    shutil.rmtree(ver_dir)
+
+
+def sweep(
+    store: ProcessStore,
+    workspaces: LocalWorkspaces,
+    policy: RetentionPolicy,
+    *,
+    canonical: Iterable[Path] = (),
+    dry_run: bool = True,
+    now: float | None = None,
+    journal: list[Event] | None = None,
+) -> RetentionReport:
+    clock = time.time() if now is None else now
+    runner = _RetentionSweep(store, workspaces, policy, clock, dry_run)
+    if policy.workspace_days is not None:
+        runner.prune_workspaces()
+        runner.prune_snapshots()
+    if policy.canonical_revisions is not None:
+        for root in canonical:
+            runner.prune_revisions(Path(root))
+    swept_at = datetime.fromtimestamp(clock, timezone.utc).isoformat()
+    report = RetentionReport(dry_run, swept_at, tuple(runner.removed), tuple(runner.kept))
+    if not dry_run:
+        sink = EventJournal(store) if journal is None else journal
+        for item in report.removed:
+            if item.process_id is not None and item.process_id in runner.processes:
+                sink.append(
+                    Event(
+                        item.process_id,
+                        "retention.removed",
+                        {"kind": item.kind, "identity": item.identity, "reason": item.reason, "bytes": item.bytes},
+                    )
+                )
+        audit_dir = workspaces.root / "retention"
+        audit_dir.mkdir(exist_ok=True, mode=0o700)
+        (audit_dir / f"{int(clock * 1000)}.json").write_text(report.to_json())
+    return report
