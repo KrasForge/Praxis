@@ -11,6 +11,7 @@ from typing import Any
 
 from praxis.host.auth import new_token
 from praxis.host.config import HostConfigError, load_host_config
+from praxis.observability.redaction import RedactingLogFilter, RedactionPolicy
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -89,14 +90,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("serve requires an ASGI server: uv run --with uvicorn python -m praxis.host serve ...", file=sys.stderr)
         return 2
     from praxis.host.app import ControllerLocked, build_host
-    handler = logging.StreamHandler()
-    handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s: %(message)s"))
-    plog = logging.getLogger("praxis")
-    plog.addHandler(handler)
-    plog.setLevel(logging.INFO)
-    plog.propagate = False
+    redaction = RedactionPolicy()
+    _install_logging(redaction)
     try:
-        host = build_host(config, config_path=args.config)
+        host = build_host(config, config_path=args.config, redaction=redaction)
     except ControllerLocked as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -126,6 +123,7 @@ def run_worker(path: Path) -> int:
     except RemoteConfigError as exc:
         print(exc, file=sys.stderr)
         return 2
+    _install_logging(node.redaction)
 
     async def serve() -> None:
         await node.register()
@@ -138,6 +136,18 @@ def run_worker(path: Path) -> int:
 
     asyncio.run(serve())
     return 0
+
+
+def _install_logging(redaction: RedactionPolicy) -> logging.Handler:
+    """Every praxis log line passes through the host's redaction policy before it is written."""
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s: %(message)s"))
+    handler.addFilter(RedactingLogFilter(redaction))
+    plog = logging.getLogger("praxis")
+    plog.addHandler(handler)
+    plog.setLevel(logging.INFO)
+    plog.propagate = False
+    return handler
 
 
 def _uvicorn_config(uvicorn: Any, app: Any, srv: Any, *, lifespan: str, proxy_headers: bool = False) -> Any:

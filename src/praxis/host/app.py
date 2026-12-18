@@ -168,11 +168,15 @@ class HostControlPlane(ControlPlane):
         return None if self.policy is None else self.policy.expires_at(effect)
 
     def may_see(self, actor: str | None, effect: Effect) -> bool:
-        owner = None if self.owner is None else self.owner(effect.process_id)
-        if actor is None or owner is None:
-            return True
+        # Fail closed: an anonymous caller, or an effect with no recorded owner, is visible
+        # only to administrators and configured approvers.
+        if not isinstance(actor, str) or not actor:
+            return False
         client = self.config.client(actor.split("/", 1)[0])
-        if (client is not None and "admin" in client.roles) or actor == owner or ("/" not in actor and owner.startswith(actor + "/")):
+        if client is not None and "admin" in client.roles:
+            return True
+        owner = None if self.owner is None else self.owner(effect.process_id)
+        if owner is not None and (actor == owner or ("/" not in actor and owner.startswith(actor + "/"))):
             return True
         return self.policy is not None and self.policy.may_decide(actor, effect)
 
@@ -243,8 +247,8 @@ class HostApplication:
             await self.app(scope, receive, send)
 
     def actor(self, scope: dict[str, Any]) -> Actor | None:
-        headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
         try:
+            headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
             actor = self.security.authenticate(headers)
         except Exception:
             return None
@@ -258,15 +262,18 @@ class HostApplication:
             return
         parts = scope.get("path", "").strip("/").split("/")
         submit = scope["method"] == "POST" and parts == ["v1", "processes"]
-        stream = scope["method"] == "GET" and len(parts) == 4 and parts[:2] == ["v1", "processes"] and parts[3] == "events"
+        stream = scope["method"] == "GET" and (
+            (len(parts) == 4 and parts[:2] == ["v1", "processes"] and parts[3] == "events")
+            or parts == ["v1", "effects", "events"]
+        )
         rejection = limiter.admit(actor.identity, client.id, submit=submit)
         if rejection is None and stream:
-            rejection = limiter.open_stream(actor.identity)
+            rejection = limiter.open_stream(actor.identity, client.id)
             if rejection is None:
                 try:
                     await self.route(scope, receive, send)
                 finally:
-                    limiter.close_stream(actor.identity)
+                    limiter.close_stream(actor.identity, client.id)
                 return
         if rejection is not None:
             logger.warning("%s: %s", rejection.code, actor.identity)
@@ -387,8 +394,10 @@ def restart_key(config: HostConfig) -> tuple[Any, ...]:
     return (
         config.data_dir, config.executors, config.server.host, config.server.port, config.server.tls,
         config.server.tls_client_ca is not None, config.server.tls_terminated_upstream, config.limits,
-        config.retention, config.effects,
-        None if noesis is None else (noesis.base_url, noesis.ingest_path, noesis.publication),
+        config.retention, config.effects, config.remote,
+        None if noesis is None else (
+            noesis.base_url, noesis.ingest_path, noesis.publication, noesis.memory_path, noesis.receipt_key_env,
+        ),
     )
 
 
@@ -432,7 +441,8 @@ class Host:
         if restart_key(config) != restart_key(self.config):
             raise HostConfigError(
                 "reload",
-                "data_dir, executors, bind, TLS mode, limits, retention, effect adapters and Noesis origin/publication changes require a restart",
+                "data_dir, executors, bind, TLS mode, limits, retention, effect adapters, remote workers and "
+                "Noesis origin/publication/memory/receipt-key changes require a restart",
             )
         changes: list[str] = []
         transport = token = None
@@ -586,13 +596,16 @@ def build_host(
     config_path: Path | None = None,
     effect_adapters: Mapping[EffectKind, EffectAdapter] | None = None,
     remote_transports: Mapping[str, JSONTransport] | None = None,
+    redaction: RedactionPolicy | None = None,
 ) -> Host:
     env = os.environ if environ is None else environ
     root = Path(config.data_dir).resolve()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock = acquire_controller(root)
     try:
-        return _build_host(config, root, lock, env, executors, noesis_transport, config_path, effect_adapters, remote_transports)
+        return _build_host(
+            config, root, lock, env, executors, noesis_transport, config_path, effect_adapters, remote_transports, redaction,
+        )
     except BaseException:
         release_controller(lock)
         raise
@@ -608,6 +621,7 @@ def _build_host(
     config_path: Path | None,
     effect_adapters: Mapping[EffectKind, EffectAdapter] | None,
     remote_transports: Mapping[str, JSONTransport] | None = None,
+    redaction: RedactionPolicy | None = None,
 ) -> Host:
     workspaces = LocalWorkspaces(root / "workspaces")
     registry: dict[str, Executor] = {}
@@ -622,7 +636,9 @@ def _build_host(
     remote_names = frozenset() if config.remote is None else config.remote.executors
     authority = Authority(execution_defaults=frozenset(registry) | remote_names)
     store = SQLiteStore(root / "runtime.db")
-    redaction = RedactionPolicy()
+    redaction = RedactionPolicy() if redaction is None else redaction
+    if config.remote is not None and (dispatch := env.get(config.remote.dispatch_token_env)):
+        redaction.register(dispatch)
     providers: dict[str, ContextProvider] = {}
     transport: SwappableTransport | None = None
     if config.noesis is not None:

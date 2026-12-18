@@ -208,11 +208,11 @@ def test_decide_effect_rejected_state_and_settled_bind_mismatch(tmp_path):
     asyncio.run(go())
 
 
-def test_may_see_allows_none_actor_unknown_owner_and_admin(tmp_path):
+def test_may_see_fails_closed_for_none_actor_and_unknown_owner_but_admits_admin(tmp_path):
     async def go():
         host, _, effect = await staged(tmp_path, Sender())
         try:
-            assert host.control.may_see(None, effect) is True
+            assert host.control.may_see(None, effect) is False
             # Add an admin client and verify admin visibility.
             cfg = signed_config(tmp_path)
             host.control.config = parse_host_config({
@@ -226,7 +226,8 @@ def test_may_see_allows_none_actor_unknown_owner_and_admin(tmp_path):
             })
             assert host.control.may_see("ops", effect) is True
             orphan = replace(effect, process_id="unknown-proc")
-            assert host.control.may_see("other/user", orphan) is True
+            assert host.control.may_see("other/user", orphan) is False
+            assert host.control.may_see("ops", orphan) is True
         finally:
             host.close()
     asyncio.run(go())
@@ -1051,7 +1052,20 @@ def test_cli_worker_missing_uvicorn_bad_config_and_runs_cleanly(tmp_path, monkey
 
         monkeypatch.setattr(HTTPTransport, "request", routed_request)
         monkeypatch.setenv("PRAXIS_WORKER_TOKEN", REGISTRATION)
-        assert main(["worker", "--config", str(worker_toml)]) == 0
+        praxis_logger = logging.getLogger("praxis")
+        saved = (list(praxis_logger.handlers), praxis_logger.level, praxis_logger.propagate)
+        try:
+            assert main(["worker", "--config", str(worker_toml)]) == 0
+            # The worker's log handler redacts its registration token.
+            from praxis.observability.redaction import RedactingLogFilter
+            added = [h for h in praxis_logger.handlers if h not in saved[0]]
+            assert added and any(isinstance(f, RedactingLogFilter) for h in added for f in h.filters)
+        finally:
+            for h in list(praxis_logger.handlers):
+                if h not in saved[0]:
+                    praxis_logger.removeHandler(h)
+            praxis_logger.setLevel(saved[1])
+            praxis_logger.propagate = saved[2]
         assert observed["worker_id"] == "worker-1"
         assert observed["kwargs"]["lifespan"] == "off"
         assert observed["kwargs"]["host"] == "127.0.0.1"

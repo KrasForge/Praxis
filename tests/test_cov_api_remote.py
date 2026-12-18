@@ -497,7 +497,11 @@ def test_worker_asgi_protocol_bounds_and_validation():
         assert json.loads(wrong_route[1]["body"]) == {"error": {"code": "worker_route_not_found"}}
 
         # Disconnect mid-body returns silently.
-        assert await _asgi_request(app, "POST", "/v1/worker", chunks=[{"type": "http.disconnect"}]) == []
+        auth = ((b"authorization", b"Bearer tok"),)
+        assert await _asgi_request(app, "POST", "/v1/worker", chunks=[{"type": "http.disconnect"}], headers=auth) == []
+        # Without a bearer credential the request is refused before the body is read.
+        refused = await _asgi_request(app, "POST", "/v1/worker", chunks=[])
+        assert refused[0]["status"] == 403
 
         # Body exceeding 16 MiB rejected with 409 worker_request_too_large.
         oversized = await _asgi_request(
@@ -505,6 +509,7 @@ def test_worker_asgi_protocol_bounds_and_validation():
             "POST",
             "/v1/worker",
             chunks=[{"type": "http.request", "body": b"a" * (16 * 1024 * 1024 + 1)}],
+            headers=auth,
         )
         assert oversized[0]["status"] == 409
         assert json.loads(oversized[1]["body"]) == {"error": {"code": "worker_request_too_large"}}
@@ -529,6 +534,7 @@ def test_worker_asgi_protocol_bounds_and_validation():
             "POST",
             "/v1/worker",
             chunks=[{"type": "http.request", "body": b"[1, 2]"}],
+            headers=auth,
         )
         assert non_obj[0]["status"] == 422
         assert json.loads(non_obj[1]["body"]) == {"error": {"code": "invalid_worker_request"}}
