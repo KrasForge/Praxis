@@ -1,68 +1,80 @@
-"""Command-line entry point for the execution runtime."""
-
 import argparse
-import sys
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
+import sys
 
 from praxis import __version__
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    args = list(sys.argv[1:] if argv is None else argv)
-    if args[:1] == ["retention"]:
-        return retention(args[1:])
-    parser = argparse.ArgumentParser(prog="praxis", description="Praxis execution runtime",
-                                     epilog="commands: retention (bounded disk use; see praxis retention --help)")
-    parser.add_argument("--version", action="version", version=f"praxis {__version__}")
-    parser.parse_args(args)
-    return 0
-
-
-def retention(argv: Sequence[str]) -> int:
+def _build_retention_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="praxis retention",
-        description="Remove expired workspaces, snapshots and canonical revisions. "
-                    "Reports only, unless --apply is given.")
+        description=(
+            "Remove expired workspaces, snapshots and canonical revisions. "
+            "Reports only, unless --apply is given."
+        ),
+    )
     parser.add_argument("--db", type=Path, required=True, help="SQLite runtime database")
     parser.add_argument("--workspaces", type=Path, required=True, help="LocalWorkspaces root")
-    parser.add_argument("--canonical", type=Path, action="append", default=[],
-                        help="canonical directory to prune (repeatable)")
+    parser.add_argument("--canonical", type=Path, action="append", default=[], help="canonical directory to prune (repeatable)")
     parser.add_argument("--workspace-days", type=int, help="keep terminal workspaces and unreferenced snapshots this long")
-    parser.add_argument("--canonical-revisions", type=int,
-                        help="superseded canonical revisions to keep besides the current one")
+    parser.add_argument("--canonical-revisions", type=int, help="superseded canonical revisions to keep besides the current one")
     parser.add_argument("--apply", action="store_true", help="remove and journal (stop the controller first); without it nothing changes")
     parser.add_argument("--json", action="store_true", help="print the full report as JSON")
-    options = parser.parse_args(argv)
+    return parser
+
+
+def _run_retention(argv: Sequence[str]) -> int:
+    parser = _build_retention_parser()
+    opts = parser.parse_args(argv)
 
     from praxis.storage.sqlite import SQLiteStore
     from praxis.workspaces.local import LocalWorkspaces
     from praxis.workspaces.retention import RetentionError, RetentionPolicy, sweep
 
     try:
-        policy = RetentionPolicy(options.workspace_days, options.canonical_revisions)
+        policy = RetentionPolicy(opts.workspace_days, opts.canonical_revisions)
     except RetentionError as exc:
         parser.error(str(exc))
-    if not options.db.is_file() or not options.workspaces.is_dir():
+    if not opts.db.is_file() or not opts.workspaces.is_dir():
         parser.error("--db and --workspaces must name an existing database and workspace root")
-    store = SQLiteStore(options.db)
+
+    store = SQLiteStore(opts.db)
     try:
-        report = sweep(store, LocalWorkspaces(options.workspaces), policy, canonical=options.canonical,
-                       dry_run=not options.apply)
+        report = sweep(
+            store,
+            LocalWorkspaces(opts.workspaces),
+            policy,
+            canonical=opts.canonical,
+            dry_run=not opts.apply,
+        )
     finally:
         store.close()
-    if options.json:
+
+    if opts.json:
         print(report.to_json())
         return 0
-    verb = "removed" if options.apply else "would remove"
-    counts: dict[str, int] = {}
-    for item in report.removed:
-        counts[item.kind] = counts.get(item.kind, 0) + 1
-    summary = ", ".join(f"{count} {kind}(s)" for kind, count in sorted(counts.items())) or "nothing"
-    print(f"{verb} {summary}, {report.removed_bytes} bytes")
-    kept: dict[str, int] = {}
-    for item in report.kept:
-        kept[item.reason] = kept.get(item.reason, 0) + 1
-    for reason, count in sorted(kept.items()):
+
+    removed_counts = Counter(item.kind for item in report.removed)
+    summary = ", ".join(f"{count} {kind}(s)" for kind, count in sorted(removed_counts.items())) or "nothing"
+    action = "removed" if opts.apply else "would remove"
+    print(f"{action} {summary}, {report.removed_bytes} bytes")
+    kept_counts = Counter(item.reason for item in report.kept)
+    for reason, count in sorted(kept_counts.items()):
         print(f"kept {count}: {reason}")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] == ["retention"]:
+        return _run_retention(args[1:])
+    parser = argparse.ArgumentParser(
+        prog="praxis",
+        description="Praxis execution runtime",
+        epilog="commands: retention (bounded disk use; see praxis retention --help)",
+    )
+    parser.add_argument("--version", action="version", version=f"praxis {__version__}")
+    parser.parse_args(args)
     return 0
