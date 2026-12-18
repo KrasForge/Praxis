@@ -100,7 +100,11 @@ class PublicationService:
                 prev_digest, prev_raw = row
                 if prev_digest != digest:
                     return "conflict"
-                if prev_raw is not None and json.loads(prev_raw)["status"] == "accepted":
+                if prev_raw is None:
+                    # Claimed by an export whose outcome was never recorded: resending could
+                    # duplicate the batch, so it waits for reconciliation like documents do.
+                    return "in_progress"
+                if json.loads(prev_raw)["status"] == "accepted":
                     return "skip"
             conn.execute(
                 "INSERT INTO publications (key, digest, receipt) VALUES (?, ?, NULL) "
@@ -155,6 +159,8 @@ class PublicationService:
             status = self._claim_memory(key, _payload_digest(batch))
             if status == "conflict":
                 return PublicationResult("rejected", "memory_publication_idempotency_conflict")
+            if status == "in_progress":
+                return PublicationResult("unavailable", "publication_in_progress")
             if status == "skip":
                 continue
             receipt = await self.memory.export(batch)

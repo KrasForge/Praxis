@@ -13,7 +13,7 @@ from typing import Any
 from praxis._shared import client_ssl_context, read_secret_token
 from praxis.api.asgi import Application, Receive, Send
 from praxis.api.auth import Actor
-from praxis.api.service import APIError, ControlPlane, receipt_dict
+from praxis.api.service import _UNAVAILABLE_REASONS, APIError, ControlPlane, receipt_dict
 from praxis.effects import require_reconcilable
 from praxis.executors.fake import FakeExecutor
 from praxis.executors.local import LocalProcessExecutor
@@ -97,7 +97,13 @@ class HostControlPlane(ControlPlane):
             raise APIError(exc.status, exc.code) from None
         key = signed.fields["idempotencyKey"]
         store = self.kernel.records
-        async with self.operation_locks.setdefault("decision:" + effect_id, asyncio.Lock()):
+        try:
+            owner_id = effects.load(effect_id).process_id
+        except ValueError:
+            owner_id = None
+        # Same lock as effect_operation(): decisions and applies of one process never interleave.
+        lock_key = "decision:" + effect_id if owner_id is None else owner_id
+        async with self.operation_locks.setdefault(lock_key, asyncio.Lock()):
             with store._transaction() as conn:  # type: ignore[union-attr]
                 conn.execute(
                     "CREATE TABLE IF NOT EXISTS host_effect_decisions "
@@ -119,7 +125,7 @@ class HostControlPlane(ControlPlane):
             proc = self.kernel.processes.get(effect.process_id)
             if proc is None or proc.attempt_id != effect.attempt_id:
                 raise APIError(409, "stale_process_attempt")
-            settled = effect.status in {EffectStatus.APPROVED, EffectStatus.APPLYING, EffectStatus.APPLIED}
+            settled = effect.status is not EffectStatus.PROPOSED
             if not settled:
                 try:
                     decision = decisions.bind(signed, effect)
@@ -134,18 +140,22 @@ class HostControlPlane(ControlPlane):
                 except (ValueError, TypeError, KeyError):
                     raise APIError(409, "approval_rejected") from None
             else:
+                # A crash after the decision committed but before its response was stored:
+                # replay only if this exact decision is the one on record.
                 try:
                     decision = decisions.bind(signed, effect, revision=False)
                 except decisions.DecisionError as exc:
                     raise APIError(exc.status, exc.code) from None
-                recorded = {r.actor for r in effects.approvals(effect_id) if r.decision == "approved"}
-                if not decision.approved or decision.actor not in recorded:
+                label = "approved" if decision.approved else "denied"
+                recorded = {r.actor for r in effects.approvals(effect_id) if r.decision == label}
+                rejected = effect.status is EffectStatus.REJECTED
+                if decision.actor not in recorded or decision.approved == rejected:
                     raise APIError(409, "effect_already_decided")
             receipt = None
-            if effect.status == EffectStatus.APPROVED or (settled and effect.status != EffectStatus.REJECTED):
+            if effect.status in (EffectStatus.APPROVED, EffectStatus.APPLYING):
                 receipt = await effects.apply(effect_id, effect.version)
             current = effects.load(effect_id)
-            body = {
+            body: dict[str, Any] = {
                 "process_id": current.process_id,
                 "effect": json.loads(current.to_json()),
                 "receipt": None if receipt is None else receipt_dict(receipt),
@@ -156,12 +166,17 @@ class HostControlPlane(ControlPlane):
                     "outcome": signed.fields["outcome"],
                 },
             }
-            if current.status in {EffectStatus.APPLIED, EffectStatus.REJECTED, EffectStatus.FAILED}:
-                with store._transaction() as conn:  # type: ignore[union-attr]
-                    conn.execute(
-                        "INSERT INTO host_effect_decisions VALUES (?,?,?,?,?)",
-                        (key, effect_id, signed.statement_digest, 200, json.dumps(body)),
-                    )
+            final = current.status in {EffectStatus.APPLIED, EffectStatus.REJECTED, EffectStatus.FAILED}
+            if not final:
+                reason = "application_uncertain" if receipt is None else receipt.reason
+                status = 503 if reason in _UNAVAILABLE_REASONS else 409
+                body["error"] = {"code": reason, "details": {}}
+                return status, body
+            with store._transaction() as conn:  # type: ignore[union-attr]
+                conn.execute(
+                    "INSERT INTO host_effect_decisions VALUES (?,?,?,?,?)",
+                    (key, effect_id, signed.statement_digest, 200, json.dumps(body)),
+                )
             return 200, body
 
     def approval_expiry(self, effect: Effect) -> str | None:

@@ -16,6 +16,32 @@ from praxis.workspaces.protocol import Snapshot, WorkspaceDiff, WorkspaceError, 
 
 _HEX = frozenset("0123456789abcdef")
 _FEATURES = frozenset({"snapshot", "diff"})
+_MAX_CHMOD_RECOVERIES = 10_000
+
+
+def remove_tree(root: Path) -> None:
+    """``shutil.rmtree`` that survives workload-created read-only directories (e.g. ``0o500``).
+
+    Recovery is bounded and confined to ``root``: only real directories inside it are made
+    writable again, symlinks are never followed, and other errors propagate.
+    """
+    budget = [_MAX_CHMOD_RECOVERIES]
+
+    def recover(func: Any, path_str: str, exc: BaseException) -> None:
+        item = Path(path_str)
+        if not isinstance(exc, PermissionError) or budget[0] <= 0:
+            raise exc
+        budget[0] -= 1
+        for directory in (item.parent, item):
+            if (
+                (directory == root or directory.is_relative_to(root))
+                and not directory.is_symlink()
+                and directory.is_dir()
+            ):
+                directory.chmod(0o700)
+        func(path_str)
+
+    rmtree_with_handler(root, recover)
 
 
 def rmtree_with_handler(root: Path, handler: Any) -> None:
@@ -192,7 +218,7 @@ class LocalWorkspaces:
         )
 
     def destroy(self, handle: WorkspaceHandle) -> None:
-        shutil.rmtree(self.path_for(handle, handle.process_id))
+        remove_tree(self.path_for(handle, handle.process_id))
         (self.records / f"{handle.workspace_id}.json").unlink()
 
     def cleanup(self, handle: WorkspaceHandle) -> bool:

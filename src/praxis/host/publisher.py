@@ -33,9 +33,23 @@ class Publisher:
         return self.authority.authorize(process_id, Resource.EFFECT, "apply", TARGET).allowed
 
     async def publish(self, process_id: str) -> PublicationResult:
-        result = self.kernel.result(process_id)
+        # Publish the result frozen in the journal when the process settled. The live
+        # kernel.result() changes as effects move later, which would break idempotent replays.
+        attempt_id = self.kernel.processes[process_id].attempt_id
         history = tuple(entry.event for entry in self.store.read_events(process_id))
-        end = max((i for i, e in enumerate(history) if e.type == "process.result"), default=len(history) - 1)
+        end: int | None = None
+        result: ProcessResult | None = None
+        for index, event in enumerate(history):
+            if event.type != "process.result":
+                continue
+            try:
+                candidate = ProcessResult.from_json(event.payload["result"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if candidate.attempt_id == attempt_id:
+                end, result = index, candidate
+        if result is None or end is None:
+            return PublicationResult("rejected", "publication_stale_result")
         return await self.service.publish(result, history[:end + 1])
 
     async def request(self, process_id: str, actor: str) -> PublicationResult:

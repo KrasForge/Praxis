@@ -17,6 +17,7 @@ from praxis.workspaces.local import LocalWorkspaces, _file_lock
 from praxis.workspaces.protocol import WorkspaceError, WorkspaceHandle
 from praxis.workspaces.transaction import CanonicalDirectory, staged_transactions
 
+_ACTIVE_EFFECT_EVENTS = frozenset({"effect.proposed", "effect.approved", "effect.applying"})
 DAY_SECONDS = 86_400
 _MAX_RETENTION_VALUE = 36_500
 _TERMINAL_NAMES = frozenset(st.value for st in TERMINAL)
@@ -99,23 +100,62 @@ def _load_known_processes(store: ProcessStore) -> dict[str, Process]:
     return loaded
 
 
+def _artifact_snapshot(raw_effect: object) -> str | None:
+    if not isinstance(raw_effect, str):
+        return None
+    try:
+        body = json.loads(raw_effect)
+    except ValueError:
+        return None
+    if not isinstance(body, dict) or body.get("kind") != "artifact_publish":
+        return None
+    payload = body.get("payload")
+    ref = payload.get("artifact_ref") if isinstance(payload, dict) else None
+    return ref.split(":", 1)[0] if isinstance(ref, str) and ":" in ref else None
+
+
 def _summarize_events(
     events: tuple[Event, ...],
-) -> tuple[dict[str, float], dict[str, float], set[str]]:
+) -> tuple[dict[str, float], dict[str, float], set[str], set[str], dict[str, str], set[str]]:
     created: dict[str, float] = {}
     terminal_at: dict[str, float] = {}
-    latest_effect: dict[str, tuple[str, str]] = {}
+    latest_effect: dict[str, tuple[str, str, str | None]] = {}
+    approved_snapshot: dict[str, str] = {}
+    materialized: set[str] = set()
     for ev in events:
         if ev.type == "process.created":
             created[ev.process_id] = _to_epoch(ev.timestamp)
         elif ev.type == "process.state" and ev.payload.get("state") in _TERMINAL_NAMES:
             terminal_at[ev.process_id] = _to_epoch(ev.timestamp)
+        elif ev.type == "contract.evaluated":
+            snap = ev.payload.get("snapshot_id")
+            if ev.payload.get("approved") is True and isinstance(snap, str):
+                approved_snapshot[ev.process_id] = snap
+            else:
+                approved_snapshot.pop(ev.process_id, None)
+        elif ev.type == "plan.materialized":
+            materialized.add(ev.process_id)
         elif ev.type.startswith("effect."):
             eff_id = ev.payload.get("effect_id")
             if isinstance(eff_id, str):
-                latest_effect[eff_id] = (ev.process_id, ev.type)
-    uncertain = {pid for pid, ev_type in latest_effect.values() if ev_type == "effect.applying"}
-    return created, terminal_at, uncertain
+                latest_effect[eff_id] = (ev.process_id, ev.type, _artifact_snapshot(ev.payload.get("effect")))
+    uncertain = {pid for pid, ev_type, _ in latest_effect.values() if ev_type == "effect.applying"}
+    # An artifact_publish effect that may still apply reads its bytes from the snapshot.
+    active_artifacts = {snap for _, ev_type, snap in latest_effect.values() if snap is not None and ev_type in _ACTIVE_EFFECT_EVENTS}
+    return created, terminal_at, uncertain, active_artifacts, approved_snapshot, materialized
+
+
+def _awaits_materialization(proc: Process) -> bool:
+    """A completed planner whose verified plan has not been materialized yet still needs its snapshot."""
+    from praxis.kernel.lifecycle import State
+    from praxis.kernel.planning import _contract_requires_plan_check
+
+    if proc.state is not State.COMPLETED:
+        return False
+    try:
+        return _contract_requires_plan_check(proc.spec.contract)
+    except (ValueError, TypeError, KeyError):
+        return False
 
 
 class _RetentionSweep:
@@ -137,7 +177,9 @@ class _RetentionSweep:
         self.processes = _load_known_processes(store)
         all_events = tuple(rec.event for rec in store.read_events())
         self.pending, _ = staged_transactions(all_events)
-        self.created, self.terminal_at, self.uncertain = _summarize_events(all_events)
+        (
+            self.created, self.terminal_at, self.uncertain, self.active_artifacts, self.approved_snapshot, self.materialized,
+        ) = _summarize_events(all_events)
 
     def _cutoff(self) -> float:
         assert self.policy.workspace_days is not None
@@ -222,6 +264,11 @@ class _RetentionSweep:
             cp = self.store.load_checkpoint(pid)
             if cp is not None:
                 pinned_snaps.add(cp.workspace_snapshot_id)
+        pinned_snaps |= self.active_artifacts
+        for pid, proc in self.processes.items():
+            snap = self.approved_snapshot.get(pid)
+            if snap is not None and pid not in self.materialized and _awaits_materialization(proc):
+                pinned_snaps.add(snap)
         manifests_dir = self.workspaces.root / "snapshots"
         blobs_dir = self.workspaces.root / "blobs"
         if not manifests_dir.is_dir():
