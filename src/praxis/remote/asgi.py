@@ -1,10 +1,10 @@
-"""Authenticated ASGI endpoint for worker dispatch and event/result polling."""
-
 import json
 from typing import Any, Protocol
 
 from praxis.api.asgi import Receive, Send
 from praxis.remote.workers import WorkerError
+
+_MAX_BODY = 16 * 1024 * 1024
 
 
 class WorkerRPC(Protocol):
@@ -23,20 +23,20 @@ class WorkerApplication:
                 raise WorkerError("worker_route_not_found")
             body = bytearray()
             while True:
-                message = await receive()
-                if message["type"] == "http.disconnect":
+                msg = await receive()
+                if msg["type"] == "http.disconnect":
                     return
-                body.extend(message.get("body", b""))
-                if len(body) > 16 * 1024 * 1024:
+                body.extend(msg.get("body", b""))
+                if len(body) > _MAX_BODY:
                     raise WorkerError("worker_request_too_large")
-                if not message.get("more_body", False):
+                if not msg.get("more_body", False):
                     break
-            headers = {key.lower(): value for key, value in scope.get("headers", [])}
-            credential = headers.get(b"authorization", b"").decode()
+            headers = {k.lower(): v for k, v in scope.get("headers", [])}
+            cred = headers.get(b"authorization", b"").decode()
             data = json.loads(body)
             if not isinstance(data, dict):
                 raise ValueError("object required")
-            response = await self.node.rpc(data, credential)
+            response = await self.node.rpc(data, cred)
             status = 200
         except WorkerError as exc:
             status = 403 if "unauthorized" in exc.code else 409
@@ -44,6 +44,5 @@ class WorkerApplication:
         except (ValueError, TypeError, KeyError, UnicodeError, RecursionError):
             status, response = 422, {"error": {"code": "invalid_worker_request"}}
         raw = json.dumps(response).encode()
-        await send({"type": "http.response.start", "status": status,
-                    "headers": [(b"content-type", b"application/json")]})
+        await send({"type": "http.response.start", "status": status, "headers": [(b"content-type", b"application/json")]})
         await send({"type": "http.response.body", "body": raw})
