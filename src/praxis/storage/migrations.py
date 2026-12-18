@@ -65,6 +65,9 @@ def migrate(connection: sqlite3.Connection, migrations: tuple[Migration, ...] = 
                 connection.execute(sql)
             connection.execute(f"PRAGMA user_version = {step.version}")
         connection.commit()
+    except StoreError:
+        connection.rollback()
+        raise
     except Exception:
         connection.rollback()
         raise StoreError("store_migration_failed") from None

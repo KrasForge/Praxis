@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import sys
 import tempfile
 from typing import Any
 from uuid import UUID
@@ -15,6 +16,14 @@ from praxis.workspaces.protocol import Snapshot, WorkspaceDiff, WorkspaceError, 
 
 _HEX = frozenset("0123456789abcdef")
 _FEATURES = frozenset({"snapshot", "diff"})
+
+
+def rmtree_with_handler(root: Path, handler: Any) -> None:
+    """``shutil.rmtree`` with an ``onexc``-style handler on every supported Python (3.11 has only ``onerror``)."""
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(root, onexc=handler)  # type: ignore[call-arg,unused-ignore]
+    else:
+        shutil.rmtree(root, onerror=lambda func, path, info: handler(func, path, info[1]))
 
 
 def _is_sha256(digest: str) -> bool:

@@ -14,6 +14,7 @@ from praxis.workspaces.local import (
     _file_lock,
     _is_sha256,
     _scan_tree,
+    rmtree_with_handler,
 )
 from praxis.workspaces.protocol import Snapshot, WorkspaceError, WorkspaceHandle
 
@@ -84,7 +85,7 @@ def _clear_directory(target: Path) -> None:
 
     for child in target.iterdir():
         if child.is_dir() and not child.is_symlink():
-            shutil.rmtree(child, onexc=_on_error)  # type: ignore[call-arg]
+            rmtree_with_handler(child, _on_error)
         else:
             child.unlink()
 
