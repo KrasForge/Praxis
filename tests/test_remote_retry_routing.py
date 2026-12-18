@@ -25,15 +25,17 @@ def test_control_retry_of_a_remote_process_goes_back_through_placement(tmp_path)
         host = build_host(host_config(tmp_path), environ={"PRAXIS_DISPATCH_TOKEN": DISPATCH})
         status, body = await call(host.app, "POST", "/v1/processes", MODULO, SPEC, user="alice")
         pid = body["process_id"]
-        first = await asyncio.wait_for(host.remote.tasks[pid], 10)
-        assert first.reason == "no_compatible_worker"
         first_task = host.remote.tasks[pid]
+        first = await asyncio.wait_for(first_task, 10)
+        assert first.reason == "no_compatible_worker"
+        assert pid not in host.remote.tasks  # finished tasks are pruned
         attempt = host.kernel.processes[pid].attempt_id
         status, resp = await call(host.app, "POST", f"/v1/processes/{pid}/control", MODULO,
                                   {"operation": "retry", "attempt_id": attempt}, user="alice")
         assert status == 200, resp
-        assert host.remote.tasks[pid] is not first_task
-        second = await asyncio.wait_for(host.remote.tasks[pid], 10)
+        second_task = host.remote.tasks[pid]
+        assert second_task is not first_task
+        second = await asyncio.wait_for(second_task, 10)
         # The kernel never tried to run the remote executor name locally.
         assert second.reason == "no_compatible_worker" and second.reason != "executor_not_found"
         assert host.kernel.processes[pid].attempt_id != attempt

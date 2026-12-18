@@ -151,3 +151,9 @@ class DistributedScheduler:
             return await asyncio.shield(self.kernel.tasks[process_id])
         finally:
             self.placement.finish(placement, uncertain=proc.attempt_id not in executor.results)
+            task = self.kernel.tasks.get(process_id)
+            if task is None or task.done():
+                # Per-attempt executors hold the attempt's workspace bundle: drop them once settled.
+                self.kernel.executors.pop(name, None)
+                if self.assignments.get(process_id) is placement:
+                    del self.assignments[process_id]

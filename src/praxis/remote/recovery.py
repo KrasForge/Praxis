@@ -48,6 +48,11 @@ class OrphanRecovery:
             proc = self.kernel.processes[pl.process_id]
             if proc.attempt_id != pl.attempt_id:
                 continue
+            task = self.kernel.tasks.get(proc.process_id)
+            if state == "reserved" and proc.state in TERMINAL and (task is None or task.done()):
+                # Finished but never finalized: release the capacity instead of orphaning it.
+                self.scheduler.placement.finish(pl)
+                continue
             if state != "orphaned" and pl.worker_id in alive and hb.registry.load(pl.worker_id).generation == pl.generation:
                 continue
             rec = self.load(pl.process_id, pl.attempt_id)
@@ -57,7 +62,6 @@ class OrphanRecovery:
             executor = self.kernel.executors.get(self.kernel.executor_name(proc))
             if isinstance(executor, RemoteExecutor):
                 executor.generation_current = lambda: False
-            task = self.kernel.tasks.get(proc.process_id)
             if proc.state not in TERMINAL and (task is None or task.done()):
                 self._fail_orphan(proc.process_id)
             self.scheduler.placement.finish(pl, uncertain=True)

@@ -139,7 +139,12 @@ class RemoteRuntime:
     def start(self, process_id: str, executor: str) -> "asyncio.Task[Any]":
         task = asyncio.get_running_loop().create_task(self.run(process_id, executor))
         self.tasks[process_id] = task
+        task.add_done_callback(lambda done: self._forget(process_id, done))
         return task
+
+    def _forget(self, process_id: str, task: "asyncio.Task[Any]") -> None:
+        if self.tasks.get(process_id) is task:
+            del self.tasks[process_id]
 
     async def run(self, process_id: str, executor: str) -> Outcome:
         kernel = self.scheduler.kernel
@@ -364,6 +369,8 @@ class HostWorker:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
+        if self.node is not None:
+            self.node.store.close()
 
     def app(self) -> WorkerApplication:
         if self.node is None:

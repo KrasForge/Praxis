@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 import fcntl
+import hashlib
 import json
 import logging
 import os
@@ -363,7 +364,8 @@ class HostApplication:
         while True:
             await asyncio.sleep(interval)
             try:
-                run()
+                # Retention walks the filesystem and the store: keep it off the event loop.
+                await asyncio.to_thread(run)
             except Exception:
                 logger.exception("retention sweep failed")
 
@@ -379,6 +381,11 @@ class HostApplication:
             self.worker.stop()
             await asyncio.gather(self.worker_task, return_exceptions=True)
             self.worker_task = None
+        abandoned = list(self.background)
+        for task in abandoned:
+            task.cancel()
+        await asyncio.gather(*abandoned, return_exceptions=True)
+        self.background.clear()
 
     async def publication(self, scope: dict[str, Any], process_id: str, receive: Receive, send: Send) -> None:
         try:
@@ -549,13 +556,41 @@ def server_ssl_context(config: HostConfig) -> ssl.SSLContext:
     return ctx
 
 
+def _trust_anchor(conn: Any) -> bytes | None:
+    """DER of the CA that anchored the peer's verified chain, when the runtime exposes it."""
+    chain_of = getattr(conn, "get_verified_chain", None)
+    if chain_of is None:
+        return None
+    try:
+        chain = chain_of()
+    except (ssl.SSLError, ValueError):
+        return None
+    if not chain:
+        return None
+    anchor = chain[-1]
+    if isinstance(anchor, bytes):
+        return anchor
+    public = getattr(anchor, "public_bytes", None)
+    return public() if callable(public) else None
+
+
 def close_untrusted(transports: Iterable[asyncio.BaseTransport], context: ssl.SSLContext) -> int:
-    trusted = {tuple(tuple(p) for p in ca["subject"]) for ca in context.get_ca_certs()}
+    # Compare certificate fingerprints: a removed CA re-issued under the same subject DN
+    # must not keep its clients connected.
+    trusted_fp = {hashlib.sha256(der).hexdigest() for der in context.get_ca_certs(binary_form=True)}
+    trusted_dn = {tuple(tuple(p) for p in ca["subject"]) for ca in context.get_ca_certs()}
     closed = 0
     for tr in list(transports):
         conn = tr.get_extra_info("ssl_object")
-        peer = None if conn is None else conn.getpeercert()
-        if peer and "issuer" in peer and tuple(tuple(p) for p in peer["issuer"]) not in trusted:
+        if conn is None:
+            continue
+        anchor = _trust_anchor(conn)
+        if anchor is not None:
+            untrusted = hashlib.sha256(anchor).hexdigest() not in trusted_fp
+        else:
+            peer = conn.getpeercert()
+            untrusted = bool(peer) and "issuer" in peer and tuple(tuple(p) for p in peer["issuer"]) not in trusted_dn
+        if untrusted:
             tr.close()
             closed += 1
     return closed
@@ -710,6 +745,8 @@ def _build_host(
     remote = None if config.remote is None else build_remote(config.remote, kernel, store, env, remote_transports)
     control.remote = remote
     planning.start = control.start_process
+    if remote is not None:
+        control.health.workers = remote.heartbeats
     lim = config.limits
     limited = any(v is not None for v in (lim.requests_per_minute, lim.client_requests_per_minute, lim.submit_per_minute, lim.max_streams, lim.request_timeout_seconds))
     app = HostApplication(Application(control, security.hooks(), redaction), security, publisher, worker, Limiter(lim) if limited else None)

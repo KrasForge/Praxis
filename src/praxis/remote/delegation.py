@@ -14,6 +14,8 @@ from praxis.remote.placement import DistributedScheduler, WorkerPlacementPolicy
 
 MAX_FRACTION = 0.5
 MAX_SUMMARY_WORDS = 400
+MAX_DEPTH = 4
+MAX_CHILDREN = 16
 
 
 class DelegationError(ValueError):
@@ -23,10 +25,26 @@ class DelegationError(ValueError):
 
 
 class ChildDelegation:
-    def __init__(self, scheduler: DistributedScheduler, policy_for: Callable[[str], WorkerPlacementPolicy]):
+    def __init__(
+        self,
+        scheduler: DistributedScheduler,
+        policy_for: Callable[[str], WorkerPlacementPolicy],
+        *,
+        max_depth: int = MAX_DEPTH,
+        max_children: int = MAX_CHILDREN,
+    ):
         self.scheduler = scheduler
         self.kernel = scheduler.kernel
         self.policy_for = policy_for
+        self.max_depth, self.max_children = max_depth, max_children
+
+    def _depth(self, process_id: str) -> int:
+        depth, seen, cursor = 0, set(), self.kernel.processes[process_id].parent_id
+        while cursor is not None and cursor not in seen:
+            seen.add(cursor)
+            depth += 1
+            cursor = self.kernel.processes[cursor].parent_id if cursor in self.kernel.processes else None
+        return depth
 
     async def handle(self, process_id: str, attempt_id: str, kind: str, body: dict[str, Any]) -> dict[str, Any]:
         if kind != "spawn":
@@ -40,6 +58,11 @@ class ChildDelegation:
             raise DelegationError("invalid_child_spec")
         if type(fraction) not in (int, float) or not 0 < fraction <= MAX_FRACTION:
             raise DelegationError("invalid_budget_fraction")
+        # Bound recursive and wide spawning: each child is a remote placement and a new tree level.
+        if self._depth(process_id) + 1 > self.max_depth:
+            raise DelegationError("delegation_depth_exceeded")
+        if sum(1 for p in self.kernel.processes.values() if p.parent_id == process_id) >= self.max_children:
+            raise DelegationError("delegation_fanout_exceeded")
         plan = self._match(process_id, requested)
         budget = {
             res: math.floor(rem * fraction)

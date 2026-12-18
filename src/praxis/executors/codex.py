@@ -49,7 +49,11 @@ class CodexExecutor(LocalProcessExecutor):
         if model is not None:
             argv.extend(("--model", model))
         argv.append("-")
-        return replace(request, spec=replace(request.spec, inputs={"argv": argv, "stdin": encode_prompt(request, ensure_ascii=False)}))
+        mapped: dict[str, object] = {"argv": argv, "stdin": encode_prompt(request, ensure_ascii=False)}
+        timeout = request.spec.inputs.get("timeout")
+        if timeout is not None:
+            mapped["timeout"] = timeout  # validated by the local executor like any other timeout
+        return replace(request, spec=replace(request.spec, inputs=mapped))
 
     async def start(self, request: ExecutionRequest) -> ControlResult:
         if not self.authority.authorize(request.process_id, Resource.EXECUTOR, "execute", "codex").allowed:
@@ -131,9 +135,14 @@ class CodexExecutor(LocalProcessExecutor):
         stdin_task = asyncio.create_task(_write_stdin(proc.stdin, stdin_bytes))
         messages: list[str] = []
         terminal: str | None = None
-        malformed = saw_event = False
+        malformed = saw_event = timed_out = False
         try:
-            messages, terminal, malformed, saw_event = await self._consume_stdout(attempt_id, self.requests[attempt_id].process_id, proc)
+            messages, terminal, malformed, saw_event = await asyncio.wait_for(
+                self._consume_stdout(attempt_id, self.requests[attempt_id].process_id, proc), timeout,
+            )
+        except TimeoutError:
+            timed_out = True
+            _kill_group(proc)
         except (OSError, ValueError):
             malformed = True
             _kill_group(proc)
@@ -147,6 +156,8 @@ class CodexExecutor(LocalProcessExecutor):
             status, reason = OutcomeStatus.CANCELLED, "cancelled"
         elif attempt_id in self.output_limited:
             status, reason = OutcomeStatus.PARTIAL, "output_limit_exceeded"
+        elif timed_out:
+            status, reason = OutcomeStatus.TIMED_OUT, "deadline_exceeded"
         elif malformed:
             status, reason = OutcomeStatus.PARTIAL, "codex_invalid_stream"
         elif terminal in ("turn.failed", "error"):
