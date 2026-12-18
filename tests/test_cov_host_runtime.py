@@ -180,8 +180,8 @@ def test_decide_effect_missing_effect_and_stale_attempt(tmp_path):
 
 def test_decide_effect_rejected_state_and_settled_bind_mismatch(tmp_path):
     async def go():
-        # Case 1: rejecting an effect leaves settled=False; a second decision at the new version
-        # hits resolve_approval ValueError -> 409 approval_rejected.
+        # Case 1: a REJECTED effect is settled; a contrary decision at the new version is refused
+        # as already decided rather than reaching resolve_approval.
         host1, _, effect1 = await staged(tmp_path / "one", Sender())
         try:
             status, body = await decide(host1, effect1, envelope(effect1, outcome="REJECT", key="idem-rej-1"))
@@ -191,7 +191,7 @@ def test_decide_effect_rejected_state_and_settled_bind_mismatch(tmp_path):
             status, body = await decide(
                 host1, rejected_effect, envelope(rejected_effect, outcome="APPROVE", key="idem-rej-2"),
             )
-            assert (status, body["error"]["code"]) == (409, "approval_rejected")
+            assert (status, body["error"]["code"]) == (409, "effect_already_decided")
         finally:
             host1.close()
 

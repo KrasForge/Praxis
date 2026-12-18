@@ -309,6 +309,7 @@ class Kernel:
     ) -> tuple[Outcome, bool]:
         pid = process.process_id
         approved = False
+        rollback_attempted = False
         try:
             if outcome.status is OutcomeStatus.COMPLETED and handle is not None:
                 report = await self._verify(process, handle)
@@ -325,12 +326,19 @@ class Kernel:
                         self.authority.require(pid, Resource.FILESYSTEM, "write", str(tx.canonical.root))
                         self.events.append(tx.commit(report))
             if not approved and tx is not None:
+                rollback_attempted = True
                 self.events.append(tx.rollback())
         except Exception:
             approved = False
             outcome = Outcome(OutcomeStatus.FAILED, "verification_or_commit_error")
             if tx is not None and not tx.committed:
-                self.events.append(tx.rollback())
+                try:
+                    if rollback_attempted:
+                        raise WorkspaceError("rollback_failed")
+                    self.events.append(tx.rollback())
+                except Exception:
+                    # Never roll back twice; the workspace stays as it is and the process still settles.
+                    self._emit(process, "workspace.rollback_failed", {"attempt_id": process.attempt_id})
         return outcome, approved
 
     async def _run(self, process: Process) -> Outcome:
@@ -372,25 +380,37 @@ class Kernel:
             outcome = Outcome(OutcomeStatus.FAILED, "executor_error")
 
         self.started[pid].set()
-        wall_usage = {"wall_milliseconds": int((time.monotonic() - t_start) * 1000)}
+        verified = False
         try:
-            self.budgets.check(pid, wall_usage)
-        except BudgetExceeded:
-            outcome = Outcome(OutcomeStatus.BUDGET_EXHAUSTED, "wall_budget_exhausted")
-        self.usage.record(pid, process.attempt_id, f"{process.attempt_id}:wall", wall_usage)
-
-        outcome, verified = await self._verify_and_transact(process, executor, outcome, handle, tx)
+            wall_usage = {"wall_milliseconds": int((time.monotonic() - t_start) * 1000)}
+            try:
+                self.budgets.check(pid, wall_usage)
+            except BudgetExceeded:
+                outcome = Outcome(OutcomeStatus.BUDGET_EXHAUSTED, "wall_budget_exhausted")
+            self.usage.record(pid, process.attempt_id, f"{process.attempt_id}:wall", wall_usage)
+            outcome, verified = await self._verify_and_transact(process, executor, outcome, handle, tx)
+        except Exception:
+            outcome, verified = Outcome(OutcomeStatus.FAILED, "verification_or_commit_error"), False
 
         self.results[pid] = outcome
-        self._emit(process, "process.outcome", json.loads(outcome.to_json()))
-        async with self.locks[pid]:
-            self._move(process, outcome.process_state(verified=verified))
-        self._emit(process, "process.result", {"result": self.result(pid).to_json()})
-        self._release_proposals(process)
-        self._release_memory(process)
-        if handle is not None and self.authority.authorize(pid, Resource.WORKSPACE, "destroy", pid).allowed:
-            self.workspaces.cleanup(handle)
-        self.budgets.release(pid)
+        try:
+            self._emit(process, "process.outcome", json.loads(outcome.to_json()))
+        finally:
+            # Whatever failed above, the process never stays RUNNING.
+            async with self.locks[pid]:
+                if process.state not in TERMINAL:
+                    self._move(process, outcome.process_state(verified=verified))
+        try:
+            self._emit(process, "process.result", {"result": self.result(pid).to_json()})
+            self._release_proposals(process)
+            self._release_memory(process)
+        finally:
+            try:
+                if handle is not None and self.authority.authorize(pid, Resource.WORKSPACE, "destroy", pid).allowed:
+                    self.workspaces.cleanup(handle)
+            except (OSError, WorkspaceError):
+                self._emit(process, "workspace.cleanup_failed", {"attempt_id": process.attempt_id})
+            self.budgets.release(pid)
         return outcome
 
     async def join(self, parent_id: str, child_ids: list[str]) -> tuple[ChildOutcome, ...]:

@@ -126,12 +126,13 @@ def test_a_crash_mid_effect_recovers_without_a_duplicate_side_effect(tmp_path):
         signed = envelope(effect)
         status, body = await decide(host, effect, signed)
         assert body["effect"]["status"] == "applying" and body["receipt"]["reason"] == "application_uncertain"
+        assert (status, body["error"]["code"]) == (409, "application_uncertain")  # never 200 while uncertain
         host.close()
         sender.fail = False
         restarted = build_host(config(tmp_path), effect_adapters={EffectKind.MESSAGE_SEND: sender})
         # The uncertain outcome was not stored: replaying re-drives the effect, which is never resent.
         status, body = await decide(restarted, effect, signed)
-        assert status == 200 and body["effect"]["status"] == "applying" and len(sender.sent) == 1
+        assert status == 409 and body["effect"]["status"] == "applying" and len(sender.sent) == 1
         forged = envelope(effect, actor="mallory", key="idem-other")
         status, body = await decide(restarted, effect, forged)
         assert (status, body["error"]["code"]) == (409, "effect_already_decided")
