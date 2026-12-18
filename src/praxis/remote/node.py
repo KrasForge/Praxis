@@ -69,6 +69,7 @@ class WorkerNode:
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS remote_events (cursor INTEGER PRIMARY KEY AUTOINCREMENT, execution_id TEXT, body TEXT)"
             )
+            conn.execute("CREATE INDEX IF NOT EXISTS remote_events_execution_cursor ON remote_events(execution_id, cursor)")
 
     def _append_event(self, exec_id: str, event: Event) -> None:
         with self.store._transaction() as conn:

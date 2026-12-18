@@ -11,12 +11,11 @@ from praxis.kernel.effects import Effect
 from praxis.kernel.events import Event
 from praxis.kernel.lifecycle import TERMINAL
 from praxis.kernel.retry import RetryPolicy
-from praxis.kernel.runtime import CancellationPolicy, Kernel, ProcessSignal
+from praxis.kernel.runtime import CancellationPolicy, Kernel, ProcessSignal, _subtree_process_ids
 from praxis.kernel.spec import ProcessSpec, SpecError
 from praxis.observability.health import RuntimeHealth
 from praxis.storage.protocol import ProcessStore, StoredEvent
 
-_TERMINAL_STATES = frozenset(state.value for state in TERMINAL)
 _UNAVAILABLE_REASONS = frozenset({"effect_adapter_unavailable", "reconciliation_unavailable"})
 _STREAM_POLL_SECONDS = 0.05
 _MAX_IDEMPOTENCY_KEY_LEN = 200
@@ -174,15 +173,20 @@ class ControlPlane:
             queue.extend(node["children"])
         return {"root": process_id, "processes": nodes}
 
+    def _scope(self, process_id: str, tree: bool) -> set[str]:
+        if process_id not in self.kernel.processes:
+            raise APIError(404, "process_not_found")
+        return _subtree_process_ids(self.kernel.processes, process_id) if tree else {process_id}
+
     def events(self, process_id: str, *, tree: bool = False, after: int = 0) -> tuple[StoredEvent, ...]:
-        self.inspect(process_id)
+        scope = self._scope(process_id, tree)
         cursor = _validate_cursor(after)
         store = _require_store(self.kernel, "event_store_unavailable")
-        all_entries = store.read_events()
-        if cursor > max((entry.cursor for entry in all_entries), default=0):
+        if cursor > store.max_cursor():
             raise APIError(409, "event_cursor_ahead")
-        scope = {p["process_id"] for p in self.inspect_tree(process_id)["processes"]} if tree else {process_id}
-        return tuple(entry for entry in all_entries if entry.cursor > cursor and entry.event.process_id in scope)
+        if not tree:
+            return store.read_events(process_id, after=cursor)
+        return tuple(entry for entry in store.read_events(after=cursor) if entry.event.process_id in scope)
 
     async def stream(
         self,
@@ -192,12 +196,15 @@ class ControlPlane:
         after: int = 0,
     ) -> AsyncGenerator[StoredEvent, None]:
         cursor = after
+        processes = self.kernel.processes
         while True:
+            # Sample terminal state before draining so events written by the final
+            # transition are always delivered before the stream ends.
+            done = all(processes[pid].state in TERMINAL for pid in self._scope(process_id, tree))
             for entry in self.events(process_id, tree=tree, after=cursor):
                 cursor = entry.cursor
                 yield entry
-            nodes = self.inspect_tree(process_id)["processes"] if tree else [self.inspect(process_id)]
-            if all(node["state"] in _TERMINAL_STATES for node in nodes):
+            if done:
                 return
             await asyncio.sleep(_STREAM_POLL_SECONDS)
 

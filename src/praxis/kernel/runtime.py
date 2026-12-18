@@ -189,6 +189,10 @@ class Kernel:
     def _persist(self, process: Process, event: Event) -> None:
         if isinstance(self.records, ProcessStore):
             self.records.save(process, (event,))
+            if isinstance(self.events, EventJournal):
+                # The process record and event were written in one durable transaction.
+                self.events.record(event)
+                return
         else:
             self.records.save(process)
         self.events.append(event)

@@ -38,6 +38,7 @@ _SCHEMA_STATEMENTS = (
     "CREATE TABLE IF NOT EXISTS pending_approvals ("
     "effect_id TEXT PRIMARY KEY REFERENCES effects(id), "
     "version INTEGER)",
+    "CREATE INDEX IF NOT EXISTS effects_status ON effects(json_extract(body, '$.status'))",
 )
 
 
@@ -344,7 +345,10 @@ class EffectService:
 
     def in_flight(self) -> tuple[Effect, ...]:
         with self.store._transaction() as conn:
-            rows = conn.execute("SELECT body FROM effects ORDER BY id").fetchall()
+            rows = conn.execute(
+                "SELECT body FROM effects WHERE json_extract(body, '$.status') = ? ORDER BY id",
+                (EffectStatus.APPLYING.value,),
+            ).fetchall()
         decoded = (Effect.from_json(raw) for (raw,) in rows)
         return tuple(eff for eff in decoded if eff.status is EffectStatus.APPLYING)
 
@@ -352,7 +356,8 @@ class EffectService:
         with self.store._transaction() as conn:
             rows = conn.execute(
                 "SELECT e.body FROM effects e JOIN pending_approvals p ON e.id = p.effect_id "
-                "WHERE e.version = p.version ORDER BY e.id"
+                "WHERE e.version = p.version AND json_extract(e.body, '$.status') = ? ORDER BY e.id",
+                (EffectStatus.PROPOSED.value,),
             ).fetchall()
             return tuple(Effect.from_json(raw) for (raw,) in rows)
 
