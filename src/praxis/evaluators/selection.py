@@ -1,8 +1,9 @@
-"""Deterministic selection with explicit eligibility, ties and abstentions."""
-
 from dataclasses import dataclass
 
+from praxis._shared import ensure_int
 from praxis.evaluators.protocol import Evaluation
+
+_MODES = frozenset({"score", "pairwise", "quorum", "human"})
 
 
 @dataclass(frozen=True)
@@ -21,64 +22,62 @@ class SelectionPolicy:
     quorum: int = 1
 
     def __post_init__(self) -> None:
-        if self.mode not in {"score", "pairwise", "quorum", "human"}:
+        if self.mode not in _MODES:
             raise ValueError("unknown selection mode")
         if not isinstance(self.eligible_candidates, frozenset) or not isinstance(self.eligible_evaluators, frozenset):
             raise ValueError("immutable eligibility required")
-        if type(self.quorum) is not int or self.quorum < 1:
-            raise ValueError("positive quorum required")
+        ensure_int(self.quorum, "positive quorum required", minimum=1)
 
-    def select(self, evaluations: tuple[Evaluation, ...], *, human_choice: str | None = None,
-               actor: str | None = None) -> Selection:
-        candidates = self.eligible_candidates
-        if not candidates:
+    def select(
+        self, evaluations: tuple[Evaluation, ...], *, human_choice: str | None = None, actor: str | None = None
+    ) -> Selection:
+        pool = self.eligible_candidates
+        if not pool:
             return Selection("no_valid_candidate", (), evaluations, "empty_eligibility")
         if self.mode == "human":
             if human_choice is None:
                 return Selection("pending", (), evaluations, "human_choice_required")
-            if human_choice not in candidates or not actor:
+            if human_choice not in pool or not isinstance(actor, str) or not actor:
                 raise ValueError("authenticated eligible human choice required")
-            return Selection("selected", (human_choice,), evaluations, "human:" + actor)
+            return Selection("selected", (human_choice,), evaluations, f"human:{actor}")
         if human_choice is not None:
             raise ValueError("human choice requires human policy")
-        identities = [e.evaluator_id for e in evaluations]
-        if len(set(identities)) != len(identities):
+        if len({ev.evaluator_id for ev in evaluations}) != len(evaluations):
             raise ValueError("duplicate evaluator vote")
-        valid = [e for e in evaluations if e.status == "ok" and e.evaluator_id in self.eligible_evaluators]
-        totals: dict[str, float] = {}
+        ballots = [ev for ev in evaluations if ev.status == "ok" and ev.evaluator_id in self.eligible_evaluators]
+        tallies: dict[str, float] = {}
         if self.mode == "score":
-            # Compare only complete ballots so missing scores cannot improve a candidate.
-            valid = [e for e in valid if candidates <= dict(e.scores).keys()]
-            totals = {c: sum(dict(e.scores)[c] for e in valid) / len(valid) for c in candidates} if valid else {}
+            complete = [m for ev in ballots if pool <= (m := dict(ev.scores)).keys()]
+            if complete:
+                tallies = {c: sum(m[c] for m in complete) / len(complete) for c in pool}
         elif self.mode == "quorum":
-            for evaluation in valid:
-                scores = {c: score for c, score in evaluation.scores if c in candidates}
-                if scores.keys() != candidates:
-                    continue
-                best = max(scores.values())
-                ballot_winners = [c for c, score in scores.items() if score == best]
-                if len(ballot_winners) == 1:
-                    totals[ballot_winners[0]] = totals.get(ballot_winners[0], 0) + 1
-            totals = {c: votes for c, votes in totals.items() if votes >= self.quorum}
+            counts: dict[str, int] = {}
+            for ev in ballots:
+                scores = {c: s for c, s in ev.scores if c in pool}
+                if scores.keys() == pool:
+                    top = max(scores.values())
+                    leaders = [c for c, s in scores.items() if s == top]
+                    if len(leaders) == 1:
+                        counts[leaders[0]] = counts.get(leaders[0], 0) + 1
+            tallies = {c: float(v) for c, v in counts.items() if v >= self.quorum}
         else:
-            for evaluation in valid:
-                seen = set()
-                ballot = dict.fromkeys(candidates, 0.0)
-                for left, right, order in evaluation.comparisons:
-                    if left not in candidates or right not in candidates:
-                        continue
-                    pair = frozenset({left, right})
-                    if pair in seen:
-                        raise ValueError("duplicate pairwise vote")
-                    seen.add(pair)
-                    ballot[left] += order
-                    ballot[right] -= order
-                if len(seen) == len(candidates) * (len(candidates) - 1) // 2:
-                    for candidate, score in ballot.items():
-                        totals[candidate] = totals.get(candidate, 0) + score
-        if not totals:
+            req = len(pool) * (len(pool) - 1) // 2
+            for ev in ballots:
+                seen: set[frozenset[str]] = set()
+                net = {c: 0.0 for c in pool}
+                for a, b, v in ev.comparisons:
+                    if a in pool and b in pool:
+                        pair = frozenset((a, b))
+                        if pair in seen:
+                            raise ValueError("duplicate pairwise vote")
+                        seen.add(pair)
+                        net[a] += v
+                        net[b] -= v
+                if len(seen) == req:
+                    for c, d in net.items():
+                        tallies[c] = tallies.get(c, 0.0) + d
+        if not tallies:
             return Selection("unresolved", (), evaluations, "insufficient_evaluator_votes")
-        best = max(totals.values())
-        winners = tuple(sorted(c for c, score in totals.items() if score == best))
-        return Selection("selected" if len(winners) == 1 else "tie", winners, evaluations,
-                         "policy:" + self.mode)
+        highest = max(tallies.values())
+        winners = tuple(sorted(c for c, s in tallies.items() if s == highest))
+        return Selection("selected" if len(winners) == 1 else "tie", winners, evaluations, f"policy:{self.mode}")
