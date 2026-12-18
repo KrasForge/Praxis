@@ -1,15 +1,11 @@
-"""Deterministic executor for kernel integration and conformance tests."""
-
 from praxis.executors.features import ExecutorFeatures
 from praxis.executors.outcomes import Outcome, OutcomeStatus
-from praxis.executors.protocol import (
-    Checkpoint, CheckpointResult, ControlResult, ExecutionRequest,
-)
+from praxis.executors.protocol import Checkpoint, CheckpointResult, ControlResult, ExecutionRequest
 
 
 class FakeExecutor:
     def __init__(self, outcome: Outcome | None = None):
-        self.outcome = outcome or Outcome(OutcomeStatus.COMPLETED, "fake.completed")
+        self.outcome = outcome if outcome is not None else Outcome(OutcomeStatus.COMPLETED, "fake.completed")
         self.requests: dict[str, ExecutionRequest] = {}
         self.results: dict[str, Outcome] = {}
 
@@ -18,9 +14,11 @@ class FakeExecutor:
         return ExecutorFeatures("fake", frozenset({"cancel"}))
 
     async def start(self, request: ExecutionRequest) -> ControlResult:
-        if request.attempt_id in self.requests:
-            same = self.requests[request.attempt_id] == request
-            return ControlResult(True, same, "duplicate" if same else "identity_conflict")
+        existing = self.requests.get(request.attempt_id)
+        if existing is not None:
+            if existing == request:
+                return ControlResult(True, True, "duplicate")
+            return ControlResult(True, False, "identity_conflict")
         self.requests[request.attempt_id] = request
         self.results[request.attempt_id] = self.outcome
         return ControlResult(True, True, "started")
@@ -35,9 +33,11 @@ class FakeExecutor:
         return ControlResult(False, False, "restore_unavailable")
 
     async def cancel(self, attempt_id: str) -> ControlResult:
-        if attempt_id not in self.requests:
-            return ControlResult(True, False, "attempt_not_found")
-        return ControlResult(True, False, "already_terminal")
+        reason = "already_terminal" if attempt_id in self.requests else "attempt_not_found"
+        return ControlResult(True, False, reason)
 
     async def collect_result(self, attempt_id: str) -> Outcome:
-        return self.results.get(attempt_id, Outcome(OutcomeStatus.UNAVAILABLE, "attempt_not_found"))
+        found = self.results.get(attempt_id)
+        if found is None:
+            return Outcome(OutcomeStatus.UNAVAILABLE, "attempt_not_found")
+        return found
