@@ -7,6 +7,17 @@ from praxis.kernel.effect_service import EffectReceipt
 from praxis.kernel.effects import Effect, EffectKind
 
 TRAILER = "Praxis-Effect"
+# Repository configuration must never run helpers or background work on the controller.
+_SAFE_CONFIG = (
+    f"core.hooksPath={os.devnull}",
+    "commit.gpgSign=false",
+    "core.fsmonitor=false",
+    "core.untrackedCache=false",
+    "gc.auto=0",
+    "maintenance.auto=false",
+    "diff.external=",
+    "core.pager=cat",
+)
 
 
 class GitError(RuntimeError):
@@ -59,10 +70,7 @@ class GitCommitAdapter:
             self.git,
             "-C",
             str(repo_dir),
-            "-c",
-            f"core.hooksPath={os.devnull}",
-            "-c",
-            "commit.gpgSign=false",
+            *(arg for entry in _SAFE_CONFIG for arg in ("-c", entry)),
             *subargs,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
@@ -91,28 +99,33 @@ class GitCommitAdapter:
             return EffectReceipt(False, "unknown_repository")
         if await self._current_head(repo_dir) != effect.payload["expected_head"]:
             return EffectReceipt(False, "head_moved")
+        message = effect.payload.get("message")
+        if not isinstance(message, str) or not message.strip() or "\x00" in message or TRAILER.lower() + ":" in message.lower():
+            return EffectReceipt(False, "invalid_commit_message")
         await self._exec(repo_dir, "add", "--all")
-        diff_rc, _ = await self._exec(repo_dir, "diff", "--cached", "--quiet", require_ok=False)
+        diff_rc, _ = await self._exec(repo_dir, "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", require_ok=False)
         if diff_rc == 0:
             return EffectReceipt(False, "nothing_to_commit")
-        commit_msg = f"{effect.payload['message'].rstrip()}\n\n{TRAILER}: {effect.idempotency_key}\n"
-        await self._exec(repo_dir, "commit", "--quiet", "--no-verify", "--file", "-", input_text=commit_msg)
+        commit_msg = f"{message.rstrip()}\n\n{TRAILER}: {effect.idempotency_key}\n"
+        await self._exec(repo_dir, "commit", "--quiet", "--no-verify", "--cleanup=verbatim", "--file", "-", input_text=commit_msg)
         return EffectReceipt(True, "committed", await self._current_head(repo_dir))
 
     async def lookup(self, idempotency_key: str) -> EffectReceipt | None:
+        if not isinstance(idempotency_key, str) or not idempotency_key or any(c in idempotency_key for c in "\n\r\x00"):
+            return EffectReceipt(False, "not_committed")
         marker = f"--grep={TRAILER}: {idempotency_key}"
+        fmt = f"--format=%H%x1f%ce%x1f%(trailers:key={TRAILER},valueonly,separator=%x1f)%x1e"
         for repo_dir in self.repositories.values():
-            rc, out = await self._exec(
-                repo_dir,
-                "log",
-                "--format=%H",
-                "--fixed-strings",
-                marker,
-                "-n",
-                "1",
-                require_ok=False,
-            )
-            commit_sha = out.strip()
-            if rc == 0 and commit_sha:
-                return EffectReceipt(True, "committed", commit_sha)
+            rc, out = await self._exec(repo_dir, "log", fmt, "--fixed-strings", marker, require_ok=False)
+            if rc != 0:
+                continue
+            for record in out.split("\x1e"):
+                fields = record.strip("\n").split("\x1f")
+                if len(fields) < 3 or not fields[0]:
+                    continue
+                commit_sha, committer, trailers = fields[0], fields[1], [v.strip() for v in fields[2:]]
+                # Exact trailer value, written by this adapter's committer identity: a commit body
+                # that merely mentions the key, or a longer key with the same prefix, never matches.
+                if committer == self.author_email and trailers == [idempotency_key]:
+                    return EffectReceipt(True, "committed", commit_sha)
         return EffectReceipt(False, "not_committed")

@@ -101,9 +101,8 @@ class HostEffects:
             if staged.status != EffectStatus.PROPOSED or staged.version != 0:
                 continue
             if rule is None or rule.policy == "deny":
-                self._require(staged, Resource.EFFECT, "approve", staged.target)
-                service.resolve_approval(
-                    staged.effect_id, staged.version, False, actor=staged.process_id,
+                service.reject_by_policy(
+                    staged.effect_id, staged.version, actor=staged.process_id,
                     reason="policy:deny" if rule is not None else "policy:no_rule",
                 )
             elif rule.policy == "auto":

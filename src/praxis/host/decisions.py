@@ -121,6 +121,8 @@ def parse_signer(index: int, data: Any) -> DecisionSigner:
         raise ValueError(f"{field}: expected nonempty strings")
     try:
         key = ed25519.raw_public_key(base64.b64decode(data["public_key"], validate=True))
+        if not ed25519.is_valid_public_key(key):
+            raise ValueError("small-order or non-canonical Ed25519 key")
     except ValueError:
         raise ValueError(f"{field}.public_key: expected a base64 Ed25519 SubjectPublicKeyInfo") from None
     return DecisionSigner(data["id"], data["client"], key)

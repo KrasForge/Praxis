@@ -776,7 +776,8 @@ def test_worker_secrets_handles_missing_authority_and_invalid_provider_values(tm
     assert secrets.granted(no_auth_req) == ()
     assert secrets.environment(no_auth_req, {"API_KEY": "prod-key"}) == {}
 
-    auth_json = json.dumps([{"resource": "secret", "actions": ["read"], "scope": "prod-key"}])
+    from praxis.kernel.capabilities import Capability, Resource as Res
+    auth_json = json.dumps([json.loads(Capability(Res.SECRET, frozenset({"read"}), "prod-key", "kernel", "p").to_json())])
     auth_req = ExecutionRequest("p", "a", spec, "ws-1", tmp_path, authority_json=auth_json)
     for bad_value in ("", "has\x00null", "x" * 65537, 12345):
         with pytest.raises(ValueError, match="invalid_secret_value"):
