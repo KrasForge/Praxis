@@ -11,6 +11,7 @@ from praxis.executors._agents import (
     extract_sdk_options,
     verify_workspace,
 )
+from praxis.executors.environment import unsafe_keys
 from praxis.executors.fake import FakeExecutor
 from praxis.executors.features import ExecutorFeatures
 from praxis.executors.outcomes import Outcome, OutcomeStatus
@@ -52,6 +53,8 @@ class DeepSeekExecutor(FakeExecutor):
         dup = check_duplicate(self.requests, request)
         if dup is not None:
             return dup
+        if unsafe_keys(request.spec.environment):
+            return ControlResult(True, False, "unsafe_environment")
         # Checked before authority because sdk-minimal permits unrestricted native tools.
         if self.isolated_worker is not True:
             return ControlResult(True, False, "isolation_required")

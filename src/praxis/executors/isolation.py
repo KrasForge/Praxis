@@ -63,6 +63,19 @@ class LinuxIsolation:
         cmd.extend(argv[1:])
         return cmd
 
+    def environment_args(self, environment: dict[str, str]) -> bytes:
+        """NUL-separated bwrap arguments that rebuild the workload environment inside the sandbox.
+
+        Passed through ``--args <fd>`` so values stay out of ``/proc/<pid>/cmdline`` and out of
+        the environment the host dynamic loader sees while starting ``bwrap`` itself.
+        """
+        parts = ["--clearenv"]
+        for key, value in sorted(environment.items()):
+            if not key or "=" in key or "\x00" in key or "\x00" in value:
+                raise ValueError("invalid_environment")
+            parts.extend(("--setenv", key, value))
+        return b"".join(part.encode("utf-8") + b"\x00" for part in parts)
+
     def executable_path(self, executable: str) -> tuple[Path | None, Path]:
         program = _resolve_interpreter(executable)
         located = program if "/" in program else (shutil.which(program) or program)
