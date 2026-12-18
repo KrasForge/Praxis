@@ -1,13 +1,25 @@
-"""Cursor-based telemetry projection over committed lifecycle events."""
-
-import json
+from collections import Counter
 from collections.abc import Callable
 from datetime import datetime
+import json
 from typing import Any
 
 from praxis.kernel.events import Event
 from praxis.observability.metrics import LABEL_VALUES, METRICS_VERSION, Metrics
 from praxis.storage.protocol import StoredEvent
+
+
+def _failure_bucket(outcome: dict[str, Any]) -> str:
+    reason = outcome.get("reason", "")
+    if outcome.get("status") == "completed" or "verification" in reason:
+        return "contract"
+    if "budget" in reason:
+        return "budget"
+    if "capability" in reason:
+        return "policy"
+    if any(tok in reason for tok in ("transport", "unavailable", "orphan")):
+        return "transport"
+    return "executor" if outcome else "unknown"
 
 
 class RuntimeMetrics:
@@ -25,79 +37,99 @@ class RuntimeMetrics:
 
     @staticmethod
     def executor(name: str) -> str:
-        name = "remote" if name.startswith("remote:") else name
-        return name if name in LABEL_VALUES["executor"] else "unknown"
+        normalized = "remote" if name.startswith("remote:") else name
+        return normalized if normalized in LABEL_VALUES["executor"] else "unknown"
 
     def refresh(self) -> Metrics:
-        for entry in self.events(self.cursor):
-            if entry.cursor <= self.cursor:
+        for record in self.events(self.cursor):
+            if record.cursor <= self.cursor:
                 continue
-            self._apply(entry.event)
-            self.cursor = entry.cursor
+            self._project(record.event)
+            self.cursor = record.cursor
         return self.collector
 
-    def _state(self, pid: str, state: str) -> None:
-        self.states[pid] = state
-        for value in LABEL_VALUES["state"]:
-            self.collector.emit("praxis_processes_current", sum(s == value for s in self.states.values()), state=value)
+    def _executor_label(self, pid: str) -> str:
+        cached = self.executors.get(pid)
+        return cached if cached is not None else self.executor(self.executor_for(pid))
 
-    def _apply(self, event: Event) -> None:
-        pid, payload = event.process_id, event.payload
-        executor = self.executors.get(pid, self.executor(self.executor_for(pid)))
-        metric = self.collector
-        if event.type == "process.created" and pid not in self.states:
-            metric.emit("praxis_processes_created_total", 1, executor=executor)
-            self._state(pid, "pending")
-        elif event.type == "process.state":
+    def _update_state(self, pid: str, new_state: str) -> None:
+        self.states[pid] = new_state
+        counts = Counter(self.states.values())
+        for label in LABEL_VALUES["state"]:
+            self.collector.emit("praxis_processes_current", counts.get(label, 0), state=label)
+
+    def _project(self, event: Event) -> None:
+        pid = event.process_id
+        payload = event.payload
+        kind = event.type
+        metrics = self.collector
+
+        if kind == "process.created":
+            if pid not in self.states:
+                metrics.emit("praxis_processes_created_total", 1, executor=self._executor_label(pid))
+                self._update_state(pid, "pending")
+            return
+        if kind == "process.state":
             state = payload["state"]
             if state == "failed" and self.states.get(pid) != "failed":
-                outcome = self.outcomes.get(pid, {})
-                reason = outcome.get("reason", "")
-                category = ("contract" if outcome.get("status") == "completed" or "verification" in reason else
-                            "budget" if "budget" in reason else "policy" if "capability" in reason else
-                            "transport" if "transport" in reason or "unavailable" in reason or "orphan" in reason else
-                            "executor" if outcome else "unknown")
-                metric.emit("praxis_failures_total", 1, failure_class=category)
-            self._state(pid, state)
-        elif event.type == "process.retry":
-            metric.emit("praxis_retries_total", 1, executor=executor)
+                metrics.emit("praxis_failures_total", 1, failure_class=_failure_bucket(self.outcomes.get(pid, {})))
+            self._update_state(pid, state)
+            return
+        if kind == "process.retry":
+            metrics.emit("praxis_retries_total", 1, executor=self._executor_label(pid))
             self.outcomes.pop(pid, None)
-            self._state(pid, "pending")
-        elif event.type == "scheduler.queued":
+            self._update_state(pid, "pending")
+            return
+        if kind == "scheduler.queued":
             self.queued.add(pid)
-            metric.emit("praxis_queue_depth", len(self.queued))
-        elif event.type == "scheduler.placed":
-            executor = self.executor(payload["executor"])
-            self.executors[pid] = executor
+            metrics.emit("praxis_queue_depth", len(self.queued))
+            return
+        if kind == "scheduler.placed":
+            ex = self.executor(payload["executor"])
+            self.executors[pid] = ex
             if pid in self.queued:
                 self.queued.remove(pid)
-                metric.emit("praxis_queue_wait_seconds", payload.get("wait_seconds", 0), executor=executor)
-            metric.emit("praxis_queue_depth", len(self.queued))
-        elif event.type == "scheduler.blocked":
+                metrics.emit("praxis_queue_wait_seconds", payload.get("wait_seconds", 0), executor=ex)
+            metrics.emit("praxis_queue_depth", len(self.queued))
+            return
+        if kind == "scheduler.blocked":
             self.queued.discard(pid)
-            metric.emit("praxis_queue_depth", len(self.queued))
-        elif event.type == "executor.invoked":
-            executor = self.executor(payload["executor"])
-            self.executors[pid] = executor
+            metrics.emit("praxis_queue_depth", len(self.queued))
+            return
+        if kind == "executor.invoked":
+            ex = self.executor(payload["executor"])
+            self.executors[pid] = ex
             self.started[pid] = event.timestamp
-            metric.emit("praxis_attempts_total", 1, executor=executor)
-        elif event.type == "process.outcome":
+            metrics.emit("praxis_attempts_total", 1, executor=ex)
+            return
+        if kind == "process.outcome":
+            ex = self._executor_label(pid)
             self.outcomes[pid] = payload
-            metric.emit("praxis_executor_outcomes_total", 1, executor=executor, outcome=payload["status"])
-            started = self.started.pop(pid, None)
-            if started is not None:
-                seconds = max(0.0, (datetime.fromisoformat(event.timestamp) - datetime.fromisoformat(started)).total_seconds())
-                metric.emit("praxis_execution_seconds", seconds, executor=executor)
-        elif event.type == "usage.recorded":
-            for resource, value in payload["values"].items():
-                metric.emit("praxis_usage_" + resource + "_total", value)
-        elif event.type.startswith("effect.") and "effect" in payload:
-            effect = json.loads(payload["effect"])
-            metric.emit("praxis_effects_total", 1, effect_kind=effect["kind"], effect_status=effect["status"])
+            metrics.emit("praxis_executor_outcomes_total", 1, executor=ex, outcome=payload["status"])
+            begin_ts = self.started.pop(pid, None)
+            if begin_ts is not None:
+                elapsed = (datetime.fromisoformat(event.timestamp) - datetime.fromisoformat(begin_ts)).total_seconds()
+                metrics.emit("praxis_execution_seconds", max(0.0, elapsed), executor=ex)
+            return
+        if kind == "usage.recorded":
+            for resource, amount in payload["values"].items():
+                metrics.emit(f"praxis_usage_{resource}_total", amount)
+            return
+        if kind.startswith("effect.") and "effect" in payload:
+            eff = json.loads(payload["effect"])
+            metrics.emit("praxis_effects_total", 1, effect_kind=eff["kind"], effect_status=eff["status"])
 
     def snapshot(self) -> dict[str, Any]:
-        metrics = self.refresh()
-        return {"contract_version": METRICS_VERSION, "cursor": self.cursor,
-                "series": [{"name": name, "labels": dict(labels), "count": aggregate.count,
-                            "value": aggregate.total, "min": aggregate.minimum, "max": aggregate.maximum}
-                           for (name, labels), aggregate in sorted(metrics.series.items())]}
+        collector = self.refresh()
+        entries = [
+            {
+                "name": name,
+                "labels": dict(label_pairs),
+                "count": agg.count,
+                "value": agg.total,
+                "min": agg.minimum,
+                "max": agg.maximum,
+            }
+            for (name, label_pairs), agg in sorted(collector.series.items())
+        ]
+        return {"contract_version": METRICS_VERSION, "cursor": self.cursor, "series": entries}

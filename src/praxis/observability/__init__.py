@@ -1,1 +1,0 @@
-"""Versioned operational telemetry contracts."""
