@@ -18,7 +18,7 @@ from praxis.executors.local import LocalProcessExecutor
 from praxis.executors.outcomes import Outcome, OutcomeStatus
 from praxis.executors.protocol import Executor
 from praxis.kernel.events import Event
-from praxis.kernel.lifecycle import State
+from praxis.kernel.lifecycle import TERMINAL, State
 from praxis.kernel.runtime import Kernel
 from praxis.remote.asgi import WorkerApplication
 from praxis.remote.heartbeat import Heartbeats, RegistryRPC, WorkerCapabilities
@@ -135,15 +135,22 @@ class RemoteRuntime:
     app: WorkerApplication
     tasks: dict[str, asyncio.Task[Any]] = field(default_factory=dict)
 
-    def start(self, process_id: str, executor: str) -> None:
-        self.tasks[process_id] = asyncio.get_running_loop().create_task(self.run(process_id, executor))
+    def start(self, process_id: str, executor: str) -> "asyncio.Task[Any]":
+        task = asyncio.get_running_loop().create_task(self.run(process_id, executor))
+        self.tasks[process_id] = task
+        return task
 
     async def run(self, process_id: str, executor: str) -> Outcome:
+        kernel = self.scheduler.kernel
+        proc = kernel.processes[process_id]
+        if proc.state in TERMINAL:
+            return kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
         try:
             return await self.scheduler.run(process_id, WorkerPlacementPolicy(executor))
         except WorkerError as exc:
-            kernel = self.scheduler.kernel
-            proc = kernel.processes[process_id]
+            if proc.state in TERMINAL:
+                # Cancelled while waiting for placement; the cancellation already settled it.
+                return kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
             outcome = Outcome(OutcomeStatus.UNAVAILABLE, exc.code, retryable=True)
             kernel.results[process_id] = outcome
             kernel._move(proc, State.FAILED)

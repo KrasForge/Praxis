@@ -68,12 +68,11 @@ class HostControlPlane(ControlPlane):
         super().__init__(kernel, effects)
         self.config, self.publisher, self.policy, self.planning, self.owner = config, publisher, policy, planning, owner
 
-    def start_process(self, process_id: str) -> None:
+    def start_process(self, process_id: str) -> "asyncio.Future[Any]":
         executor = self.kernel.processes[process_id].spec.executor
         if self.remote is not None and executor in self.remote.config.executors:
-            self.remote.start(process_id, executor)
-        else:
-            super().start_process(process_id)
+            return self.remote.start(process_id, executor)
+        return super().start_process(process_id)
 
     async def materialize_plan(self, process_id: str, actor: str) -> dict[str, Any]:
         self.inspect(process_id)
@@ -638,7 +637,7 @@ def _build_host(
     kernel = Kernel(
         store, workspaces, registry, authority=authority, context_providers=providers,
         validators={
-            "plan": PlanValidator(lambda: frozenset(registry), lambda pid: kernel.budgets.limits.get(pid), lambda: allowlist(live["config"])),
+            "plan": PlanValidator(lambda: frozenset(registry) | remote_names, lambda pid: kernel.budgets.limits.get(pid), lambda: allowlist(live["config"])),
             "noesis-bundle": NoesisBundleValidator(CommandValidator(authority)),
         },
     )
@@ -679,6 +678,7 @@ def _build_host(
     control = HostControlPlane(kernel, effects, config, publisher, policy, planning, security.owner)
     remote = None if config.remote is None else build_remote(config.remote, kernel, store, env, remote_transports)
     control.remote = remote
+    planning.start = control.start_process
     lim = config.limits
     limited = any(v is not None for v in (lim.requests_per_minute, lim.client_requests_per_minute, lim.submit_per_minute, lim.max_streams, lim.request_timeout_seconds))
     app = HostApplication(Application(control, security.hooks(), redaction), security, publisher, worker, Limiter(lim) if limited else None)
