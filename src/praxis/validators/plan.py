@@ -1,73 +1,79 @@
-"""The ``plan`` validator: a plan that is unsafe or pointless to run fails verification.
-
-It reads ``plan.json`` from the immutable validation input, never the live workspace,
-and checks the schema, the graph, the registered executors, that the node budgets fit
-inside the budget of the planning process, that every node has a non-empty contract,
-and that every requested grant is inside the host allowlist (ADR 0003).
-"""
-
-import json
 from collections.abc import Callable, Collection
+import json
 
 from praxis.kernel.budgets import RESOURCES, ResourceBudget
-from praxis.kernel.capabilities import Resource, scope_contains
+from praxis.kernel.capabilities import Resource
 from praxis.kernel.contracts import Check, Contract
-from praxis.kernel.plan import PLAN_FILE, GrantRequest, Plan, PlanError, parse_plan
+from praxis.kernel.plan import PLAN_FILE, Plan, PlanError, parse_plan
 from praxis.validators.protocol import CheckResult, CheckStatus, ValidationInput
 
 AllowedGrant = tuple[Resource, frozenset[str], str]
 
 
-def grant_allowed(request: GrantRequest, allowlist: Collection[AllowedGrant]) -> bool:
-    return any(resource == request.resource and request.actions <= actions
-               and scope_contains(resource, scope, request.scope)
-               for resource, actions, scope in allowlist)
-
-
-def check_plan(plan: Plan, executors: Collection[str], budget: ResourceBudget | None,
-               allowlist: Collection[AllowedGrant]) -> str | None:
-    """The first reason the plan must not run, or None."""
+def _check_nodes(plan: Plan, registered: frozenset[str]) -> str | None:
     for key, spec in plan.nodes:
-        if spec.executor not in executors:
+        if spec.executor not in registered:
             return f"unregistered_executor:{key}"
         contract = Contract.from_json(json.dumps(spec.contract))
         if not (contract.required_outputs or contract.invariants or contract.validators):
             return f"empty_contract:{key}"
-    if budget is not None:
-        for resource in sorted(RESOURCES):
-            limit = getattr(budget, resource)
-            if limit is None:
-                continue
-            requests = [spec.budget.get(resource) for _, spec in plan.nodes]
-            if any(value is None for value in requests) or sum(value or 0 for value in requests) > limit:
-                return f"budget_exceeds_plan:{resource}"
-    for request in plan.requested_grants:
-        if not grant_allowed(request, allowlist):
-            return f"grant_not_allowed:{request.node}"
+    return None
+
+
+def _check_budgets(plan: Plan, ceiling: ResourceBudget | None) -> str | None:
+    if ceiling is None:
+        return None
+    for dim in sorted(RESOURCES):
+        limit = getattr(ceiling, dim)
+        if limit is None:
+            continue
+        allocated = 0
+        for _, spec in plan.nodes:
+            share = spec.budget.get(dim)
+            if share is None:
+                return f"budget_exceeds_plan:{dim}"
+            allocated += share
+        if allocated > limit:
+            return f"budget_exceeds_plan:{dim}"
+    return None
+
+
+def _check_grants(plan: Plan, allowlist: tuple[AllowedGrant, ...]) -> str | None:
+    for req in plan.requested_grants:
+        if not req.permitted_by(allowlist):
+            return f"grant_not_allowed:{req.node}"
     return None
 
 
 class PlanValidator:
     protocol_version = 1
 
-    def __init__(self, executors: Callable[[], Collection[str]],
-                 budget: Callable[[str], ResourceBudget | None],
-                 allowlist: Callable[[], Collection[AllowedGrant]]):
+    def __init__(
+        self,
+        executors: Callable[[], Collection[str]],
+        budget: Callable[[str], ResourceBudget | None],
+        allowlist: Callable[[], Collection[AllowedGrant]],
+    ):
         self.executors = executors
         self.budget = budget
         self.allowlist = allowlist
 
     async def validate(self, source: ValidationInput, check: Check) -> CheckResult:
-        content = dict(source.files).get(PLAN_FILE)
-        if content is None:
+        raw_bytes = next((body for rel_path, body in source.files if rel_path == PLAN_FILE), None)
+        if raw_bytes is None:
             return CheckResult(check.check_id, CheckStatus.FAIL, "plan_missing")
         try:
-            plan = parse_plan(content.decode())
-        except (PlanError, UnicodeError) as exc:
-            detail = f"{exc.field}: {exc.reason}" if isinstance(exc, PlanError) else "invalid_encoding"
-            return CheckResult(check.check_id, CheckStatus.FAIL, "invalid_plan", stderr=detail)
-        reason = check_plan(plan, self.executors(), self.budget(source.process_id), self.allowlist())
-        if reason is not None:
-            return CheckResult(check.check_id, CheckStatus.FAIL, reason)
-        return CheckResult(check.check_id, CheckStatus.PASS, "plan_valid",
-                           stdout=f"{len(plan.nodes)} node(s), {len(plan.dependencies)} dependenc(ies)")
+            plan = parse_plan(raw_bytes.decode())
+        except UnicodeError:
+            return CheckResult(check.check_id, CheckStatus.FAIL, "invalid_plan", stderr="invalid_encoding")
+        except PlanError as err:
+            return CheckResult(check.check_id, CheckStatus.FAIL, "invalid_plan", stderr=f"{err.field}: {err.reason}")
+
+        registered = frozenset(self.executors())
+        ceiling = self.budget(source.process_id)
+        permitted = tuple(self.allowlist())
+        failure = _check_nodes(plan, registered) or _check_budgets(plan, ceiling) or _check_grants(plan, permitted)
+        if failure is not None:
+            return CheckResult(check.check_id, CheckStatus.FAIL, failure)
+        summary = f"{len(plan.nodes)} node(s), {len(plan.dependencies)} dependenc(ies)"
+        return CheckResult(check.check_id, CheckStatus.PASS, "plan_valid", stdout=summary)

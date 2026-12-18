@@ -1,5 +1,3 @@
-"""Explicit supervisor/fork orchestration over kernel process primitives."""
-
 from dataclasses import dataclass
 
 from praxis.executors.outcomes import Outcome, OutcomeStatus
@@ -31,39 +29,59 @@ class Supervisor:
         self.kernel = kernel
         self.process_id = process_id
 
-    def fork(self, specs: tuple[ProcessSpec, ...], *,
-             delegations: tuple[tuple[DelegationRequest, ...], ...] | None = None) -> tuple[str, ...]:
+    def _abort_fork(self, created: list[str]) -> None:
+        for cid in created:
+            child = self.kernel.processes[cid]
+            self.kernel.results[cid] = Outcome(OutcomeStatus.CANCELLED, "fork_setup_failed")
+            self.kernel._move(child, State.CANCELLED)
+            self.kernel.budgets.release(cid)
+        sup_parent = self.kernel.processes[self.process_id].parent_id
+        self.kernel.events.append(
+            Event(self.process_id, "supervisor.fork_failed", {"children": created}, parent_id=sup_parent)
+        )
+
+    def fork(
+        self,
+        specs: tuple[ProcessSpec, ...],
+        *,
+        delegations: tuple[tuple[DelegationRequest, ...], ...] | None = None,
+    ) -> tuple[str, ...]:
         if not specs:
             raise ValueError("fork requires candidates")
-        grants = delegations if delegations is not None else tuple(() for _ in specs)
+        grants = tuple(() for _ in specs) if delegations is None else delegations
         if len(grants) != len(specs):
             raise ValueError("one explicit delegation set per child required")
+
         validated = tuple(ProcessSpec.from_json(spec.to_json()) for spec in specs)
-        children = []
+        created: list[str] = []
         try:
-            for spec, requests in zip(validated, grants):
+            for spec, reqs in zip(validated, grants):
                 child = self.kernel.create(spec, self.process_id)
-                children.append(child.process_id)
-                for request in requests:
+                created.append(child.process_id)
+                for req in reqs:
                     self.kernel.authority.delegate(
-                        self.process_id, child.process_id, request.capability_id,
-                        actions=request.actions, scope=request.scope, max_bytes=request.max_bytes,
+                        self.process_id,
+                        child.process_id,
+                        req.capability_id,
+                        actions=req.actions,
+                        scope=req.scope,
+                        max_bytes=req.max_bytes,
                     )
         except Exception:
-            for identity in children:
-                child = self.kernel.processes[identity]
-                self.kernel.results[identity] = Outcome(OutcomeStatus.CANCELLED, "fork_setup_failed")
-                self.kernel._move(child, State.CANCELLED)
-                self.kernel.budgets.release(identity)
-            self.kernel.events.append(Event(self.process_id, "supervisor.fork_failed", {"children": children},
-                                            parent_id=self.kernel.processes[self.process_id].parent_id))
+            self._abort_fork(created)
             raise
-        for identity in children:
-            self.kernel.start(identity)
-        self.kernel.events.append(Event(self.process_id, "supervisor.forked", {"children": children},
-                                        parent_id=self.kernel.processes[self.process_id].parent_id))
-        return tuple(children)
+
+        for cid in created:
+            self.kernel.start(cid)
+        sup_parent = self.kernel.processes[self.process_id].parent_id
+        self.kernel.events.append(
+            Event(self.process_id, "supervisor.forked", {"children": created}, parent_id=sup_parent)
+        )
+        return tuple(created)
 
     def monitor(self) -> tuple[ChildStatus, ...]:
-        return tuple(ChildStatus(process.process_id, process.state, self.kernel.results.get(process.process_id))
-                     for process in self.kernel.processes.values() if process.parent_id == self.process_id)
+        return tuple(
+            ChildStatus(proc.process_id, proc.state, self.kernel.results.get(proc.process_id))
+            for proc in self.kernel.processes.values()
+            if proc.parent_id == self.process_id
+        )
