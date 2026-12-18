@@ -1,9 +1,8 @@
-"""Versioned speculative comparison identities and lifecycle."""
-
-import json
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
-from uuid import uuid4
+
+from praxis._shared import dump_json, ensure_text, ensure_v1, fresh_uuid
+from praxis.kernel.parsing import load_object
 
 
 class CandidateState(str, Enum):
@@ -14,14 +13,24 @@ class CandidateState(str, Enum):
     FAILED = "failed"
 
 
+_ALLOWED_MOVES: dict[CandidateState, frozenset[CandidateState]] = {
+    CandidateState.PENDING: frozenset({CandidateState.RUNNING, CandidateState.FAILED}),
+    CandidateState.RUNNING: frozenset({CandidateState.EVALUATING, CandidateState.FAILED}),
+    CandidateState.EVALUATING: frozenset({CandidateState.SELECTED, CandidateState.FAILED}),
+    CandidateState.SELECTED: frozenset(),
+    CandidateState.FAILED: frozenset(),
+}
+
+
 @dataclass(frozen=True)
 class Candidate:
     candidate_id: str
     process_id: str
 
     def __post_init__(self) -> None:
-        if any(not isinstance(v, str) or not v for v in (self.candidate_id, self.process_id)):
-            raise ValueError("candidate identity required")
+        for field_val in (self.candidate_id, self.process_id):
+            if not isinstance(field_val, str) or not field_val:
+                raise ValueError("candidate identity required")
 
 
 @dataclass(frozen=True)
@@ -29,52 +38,50 @@ class CandidateGroup:
     parent_id: str
     objective: str
     candidates: tuple[Candidate, ...]
-    group_id: str = field(default_factory=lambda: str(uuid4()))
+    group_id: str = field(default_factory=fresh_uuid)
     state: CandidateState = CandidateState.PENDING
     selected_id: str | None = None
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if any(not isinstance(v, str) or not v.strip() for v in (self.parent_id, self.objective, self.group_id)):
-            raise ValueError("group identity and objective required")
-        if not isinstance(self.candidates, tuple) or not self.candidates or any(
-            not isinstance(c, Candidate) for c in self.candidates
+        for text_val in (self.parent_id, self.objective, self.group_id):
+            ensure_text(text_val, "group identity and objective required")
+        if (
+            not isinstance(self.candidates, tuple)
+            or not self.candidates
+            or not all(isinstance(item, Candidate) for item in self.candidates)
         ):
             raise ValueError("candidates required")
-        if len({c.candidate_id for c in self.candidates}) != len(self.candidates) or len({
-            c.process_id for c in self.candidates
-        }) != len(self.candidates):
+        cand_ids = {item.candidate_id for item in self.candidates}
+        proc_ids = {item.process_id for item in self.candidates}
+        if len(cand_ids) != len(self.candidates) or len(proc_ids) != len(self.candidates):
             raise ValueError("duplicate candidate")
         if not isinstance(self.state, CandidateState):
             raise ValueError("invalid group state")
-        if self.state == CandidateState.SELECTED:
-            if self.selected_id not in {c.candidate_id for c in self.candidates}:
+        if self.state is CandidateState.SELECTED:
+            if not isinstance(self.selected_id, str) or self.selected_id not in cand_ids:
                 raise ValueError("selection must name candidate")
         elif self.selected_id is not None:
             raise ValueError("selection requires selected state")
-        if type(self.schema_version) is not int or self.schema_version != 1:
-            raise ValueError("unsupported candidate version")
+        ensure_v1(self.schema_version, "unsupported candidate version")
 
     def move(self, state: CandidateState, selected_id: str | None = None) -> "CandidateGroup":
-        allowed = {
-            CandidateState.PENDING: {CandidateState.RUNNING, CandidateState.FAILED},
-            CandidateState.RUNNING: {CandidateState.EVALUATING, CandidateState.FAILED},
-            CandidateState.EVALUATING: {CandidateState.SELECTED, CandidateState.FAILED},
-            CandidateState.SELECTED: set(), CandidateState.FAILED: set(),
-        }
-        if state not in allowed[self.state]:
+        if state not in _ALLOWED_MOVES[self.state]:
             raise ValueError("invalid candidate transition")
         return replace(self, state=state, selected_id=selected_id)
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), sort_keys=True)
+        return dump_json(self)
 
     @classmethod
     def from_json(cls, raw: str) -> "CandidateGroup":
         try:
-            data = json.loads(raw)
-            data["candidates"] = tuple(Candidate(**c) for c in data["candidates"])
-            data["state"] = CandidateState(data["state"])
-            return cls(**data)
+            doc = load_object(raw)
+            raw_candidates = doc["candidates"]
+            if not isinstance(raw_candidates, list) or not all(isinstance(el, dict) for el in raw_candidates):
+                raise ValueError("candidates must be a list of objects")
+            doc["candidates"] = tuple(Candidate(**el) for el in raw_candidates)
+            doc["state"] = CandidateState(doc["state"])
+            return cls(**doc)
         except (ValueError, TypeError, KeyError) as exc:
             raise ValueError("invalid candidate group") from exc

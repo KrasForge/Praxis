@@ -1,11 +1,11 @@
-"""Deterministic scheduler queue ordered by priority, deadline, then FIFO."""
-
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from praxis.kernel.lifecycle import State
 from praxis.kernel.process import Process
+
+_NO_DEADLINE_SENTINEL = datetime.max.replace(tzinfo=timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -32,14 +32,20 @@ class SchedulerQueue:
         self.sequence = 0
 
     def enqueue(self, process: Process) -> QueueEntry:
-        if process.state != State.PENDING or process.process_id in self.entries:
+        if process.state is not State.PENDING or process.process_id in self.entries:
             raise ValueError("process is not newly runnable")
         now = self.clock()
         if now.utcoffset() is None:
             raise ValueError("queue clock requires timezone")
         deadline = None if process.spec.deadline is None else datetime.fromisoformat(process.spec.deadline)
-        entry = QueueEntry(process.process_id, process.attempt_id, process.spec.priority,
-                           deadline, now, self.sequence)
+        entry = QueueEntry(
+            process.process_id,
+            process.attempt_id,
+            process.spec.priority,
+            deadline,
+            now,
+            self.sequence,
+        )
         self.sequence += 1
         self.entries[process.process_id] = entry
         return entry
@@ -48,14 +54,19 @@ class SchedulerQueue:
         if not self.entries:
             return None
         now = self.clock()
-        expired = [entry for entry in self.entries.values() if entry.deadline is not None and entry.deadline <= now]
-        if expired:
-            selected = min(expired, key=lambda entry: (entry.deadline, entry.sequence))
+        overdue = [e for e in self.entries.values() if e.deadline is not None and e.deadline <= now]
+        if overdue:
+            chosen = min(overdue, key=lambda e: (e.deadline, e.sequence))
+            is_expired = True
         else:
-            maximum = datetime.max.replace(tzinfo=timezone.utc)
-            selected = min(self.entries.values(), key=lambda entry: (-entry.priority, entry.deadline or maximum, entry.sequence))
-        del self.entries[selected.process_id]
-        return QueueDecision(selected, bool(expired), max(0, (now - selected.queued_at).total_seconds()))
+            chosen = min(
+                self.entries.values(),
+                key=lambda e: (-e.priority, e.deadline or _NO_DEADLINE_SENTINEL, e.sequence),
+            )
+            is_expired = False
+        del self.entries[chosen.process_id]
+        wait = max(0.0, (now - chosen.queued_at).total_seconds())
+        return QueueDecision(chosen, is_expired, wait)
 
     def remove(self, process_id: str) -> QueueEntry:
         return self.entries.pop(process_id)
@@ -64,5 +75,5 @@ class SchedulerQueue:
         if after_seconds < 0:
             raise ValueError("invalid starvation threshold")
         now = self.clock()
-        return tuple(entry.process_id for entry in sorted(self.entries.values(), key=lambda e: e.sequence)
-                     if (now - entry.queued_at).total_seconds() >= after_seconds)
+        waiting = sorted(self.entries.values(), key=lambda e: e.sequence)
+        return tuple(e.process_id for e in waiting if (now - e.queued_at).total_seconds() >= after_seconds)

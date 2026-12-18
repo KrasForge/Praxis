@@ -1,7 +1,9 @@
-"""Read-only process ancestry and ordered causal history over durable records."""
+from collections import deque
 
 from praxis.kernel.lineage import Lineage
 from praxis.storage.protocol import ProcessStore, StoredEvent
+
+_LINEAGE_REQUIRED_EVENTS = frozenset({"executor.invoked", "contract.checked"})
 
 
 class ProvenanceError(ValueError):
@@ -16,62 +18,76 @@ class ProvenanceQueries:
         known = set(self.store.list_processes())
         if process_id not in known:
             raise ProvenanceError("process_not_found")
-        visited = {process_id}
-        result = []
+        seen = {process_id}
+        chain: list[str] = []
         parent = self.store.load(process_id).parent_id
         while parent is not None:
-            if parent not in known or parent in visited:
+            if parent not in known or parent in seen:
                 raise ProvenanceError("broken_parent_lineage")
-            visited.add(parent)
-            result.append(parent)
+            seen.add(parent)
+            chain.append(parent)
             parent = self.store.load(parent).parent_id
-        return tuple(reversed(result))
+        return tuple(reversed(chain))
 
     def descendants(self, process_id: str) -> tuple[str, ...]:
         self.ancestors(process_id)
-        records = {identity: self.store.load(identity) for identity in self.store.list_processes()}
-        result = []
-        pending = [process_id]
-        visited = {process_id}
-        while pending:
-            parent = pending.pop(0)
-            children = sorted(identity for identity, record in records.items() if record.parent_id == parent)
-            for child in children:
-                if child in visited:
+        children_of: dict[str, list[str]] = {}
+        for pid in self.store.list_processes():
+            parent = self.store.load(pid).parent_id
+            if parent is not None:
+                children_of.setdefault(parent, []).append(pid)
+        for kids in children_of.values():
+            kids.sort()
+
+        ordered: list[str] = []
+        seen = {process_id}
+        queue = deque([process_id])
+        while queue:
+            current = queue.popleft()
+            for child in children_of.get(current, ()):
+                if child in seen:
                     raise ProvenanceError("process_lineage_cycle")
-                visited.add(child)
-                result.append(child)
-                pending.append(child)
-        return tuple(result)
+                seen.add(child)
+                ordered.append(child)
+                queue.append(child)
+        return tuple(ordered)
 
     def causal_sequence(self, process_id: str, *, tree: bool = True) -> tuple[StoredEvent, ...]:
-        family = {process_id}
+        members = {process_id}
         if tree:
-            family.update(self.descendants(process_id))
+            members.update(self.descendants(process_id))
         else:
             self.ancestors(process_id)
-        events = self.store.read_events()
-        by_id = {entry.event.event_id: entry for entry in events}
-        selected = tuple(entry for entry in events if entry.event.process_id in family)
-        for identity in family:
-            if not any(entry.event.type == "process.created" and entry.event.process_id == identity for entry in selected):
-                raise ProvenanceError("missing_process_creation")
+
+        all_entries = self.store.read_events()
+        all_events = tuple(item.event for item in all_entries)
+        cursor_for = {item.event.event_id: item.cursor for item in all_entries}
+        selected = tuple(item for item in all_entries if item.event.process_id in members)
+
+        created_ids = {item.event.process_id for item in selected if item.event.type == "process.created"}
+        if not members <= created_ids:
+            raise ProvenanceError("missing_process_creation")
+
+        loaded = {pid: self.store.load(pid) for pid in members}
         for entry in selected:
-            event = entry.event
-            process = self.store.load(event.process_id)
-            if event.parent_id != process.parent_id:
+            ev = entry.event
+            proc = loaded[ev.process_id]
+            if ev.parent_id != proc.parent_id:
                 raise ProvenanceError("event_parent_mismatch")
-            raw = event.payload.get("lineage")
-            required = event.type in ("executor.invoked", "contract.checked") or event.type.startswith("effect.")
-            if raw is None:
-                if required:
+
+            raw_lineage = ev.payload.get("lineage")
+            requires_lineage = ev.type in _LINEAGE_REQUIRED_EVENTS or ev.type.startswith("effect.")
+            if raw_lineage is None:
+                if requires_lineage:
                     raise ProvenanceError("missing_required_lineage")
                 continue
+
             try:
-                lineage = Lineage.from_json(raw)
-                lineage.validate(process, tuple(item.event for item in events))
-                if any(by_id[cause].cursor >= entry.cursor for cause in lineage.caused_by):
+                lineage = Lineage.from_json(raw_lineage)
+                lineage.validate(proc, all_events)
+                if any(cursor_for[cause_id] >= entry.cursor for cause_id in lineage.caused_by):
                     raise ValueError("causal_order_violation")
             except (TypeError, ValueError, KeyError) as exc:
                 raise ProvenanceError("broken_causal_lineage") from exc
+
         return selected

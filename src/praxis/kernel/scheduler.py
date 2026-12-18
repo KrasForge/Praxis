@@ -1,8 +1,8 @@
-"""Capability matching, bounded dispatch, and explicit executor fallback."""
-
 import asyncio
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
+from praxis._shared import ensure_int
 from praxis.executors.outcomes import Outcome, OutcomeStatus
 from praxis.kernel.events import Event
 from praxis.kernel.lifecycle import State
@@ -22,11 +22,17 @@ class PlacementPolicy:
 
 
 class Scheduler:
-    def __init__(self, kernel: Kernel, *, concurrency: int = 4,
-                 executor_limits: dict[str, int] | None = None):
+    def __init__(
+        self,
+        kernel: Kernel,
+        *,
+        concurrency: int = 4,
+        executor_limits: dict[str, int] | None = None,
+    ):
         limits = executor_limits or {}
-        if type(concurrency) is not int or concurrency < 1 or any(type(v) is not int or v < 1 for v in limits.values()):
-            raise ValueError("positive concurrency limits required")
+        ensure_int(concurrency, "positive concurrency limits required", minimum=1)
+        for cap in limits.values():
+            ensure_int(cap, "positive concurrency limits required", minimum=1)
         self.kernel = kernel
         self.queue = SchedulerQueue()
         self.policies: dict[str, PlacementPolicy] = {}
@@ -35,63 +41,87 @@ class Scheduler:
         self.active: dict[str, int] = {name: 0 for name in kernel.executors}
 
     def enqueue(self, process_id: str, policy: PlacementPolicy | None = None) -> None:
-        process = self.kernel.processes[process_id]
-        self.queue.enqueue(process)
-        self.policies[process_id] = policy or PlacementPolicy((process.spec.executor,))
-        self.kernel.events.append(Event(process_id, "scheduler.queued", parent_id=process.parent_id))
+        proc = self.kernel.processes[process_id]
+        self.queue.enqueue(proc)
+        self.policies[process_id] = policy or PlacementPolicy((proc.spec.executor,))
+        self.kernel.events.append(Event(process_id, "scheduler.queued", parent_id=proc.parent_id))
 
     async def drain(self) -> tuple[Outcome, ...]:
-        decisions = []
+        batch: list[QueueDecision] = []
         while (decision := self.queue.pop()) is not None:
-            decisions.append(decision)
-        return tuple(await asyncio.gather(*(self._dispatch(decision) for decision in decisions)))
+            batch.append(decision)
+        return tuple(await asyncio.gather(*(self._execute_decision(item) for item in batch)))
 
-    def _fail(self, process_id: str, reason: str) -> Outcome:
-        process = self.kernel.processes[process_id]
-        result = Outcome(OutcomeStatus.UNAVAILABLE, reason)
-        self.kernel.results[process_id] = result
-        if process.state == State.PENDING:
-            self.kernel._move(process, State.FAILED)
+    def _reject(self, process_id: str, reason: str) -> Outcome:
+        proc = self.kernel.processes[process_id]
+        outcome = Outcome(OutcomeStatus.UNAVAILABLE, reason)
+        self.kernel.results[process_id] = outcome
+        if proc.state is State.PENDING:
+            self.kernel._move(proc, State.FAILED)
             self.kernel.budgets.release(process_id)
-        self.kernel.events.append(Event(process_id, "scheduler.blocked", {"reason": reason}, parent_id=process.parent_id))
-        return result
+        self.kernel.events.append(Event(process_id, "scheduler.blocked", {"reason": reason}, parent_id=proc.parent_id))
+        return outcome
 
-    async def _dispatch(self, decision: QueueDecision) -> Outcome:
-        process_id = decision.entry.process_id
-        process = self.kernel.processes[process_id]
-        if process.attempt_id != decision.entry.attempt_id or process.state != State.PENDING:
+    def _compatible_executors(self, policy: PlacementPolicy) -> list[str]:
+        return [
+            name
+            for name in policy.candidates
+            if name in self.kernel.executors
+            and self.kernel.executors[name].descriptor.matches(policy.required_features)
+        ]
+
+    async def _attempt_on(
+        self,
+        process_id: str,
+        executor_name: str,
+        decision: QueueDecision,
+        max_attempts: int,
+        last_reason: str,
+    ) -> tuple[Outcome, bool]:
+        proc = self.kernel.processes[process_id]
+        async with self.slots[executor_name]:
+            if proc.spec.deadline is not None and datetime.fromisoformat(proc.spec.deadline) <= datetime.now(timezone.utc):
+                return self._reject(process_id, "deadline_expired"), True
+            self.active[executor_name] += 1
+            self.kernel.assignments[process_id] = executor_name
+            self.kernel.events.append(
+                Event(
+                    process_id,
+                    "scheduler.placed",
+                    {
+                        "executor": executor_name,
+                        "wait_seconds": decision.wait_seconds,
+                        "attempt_id": proc.attempt_id,
+                    },
+                    parent_id=proc.parent_id,
+                )
+            )
+            try:
+                if proc.state is State.PENDING:
+                    self.kernel.start(process_id)
+                else:
+                    retry_cfg = RetryPolicy(max_attempts=max_attempts, retryable_reasons=frozenset({last_reason}))
+                    await self.kernel.retry(process_id, retry_cfg)
+                return await asyncio.shield(self.kernel.tasks[process_id]), False
+            finally:
+                self.active[executor_name] -= 1
+
+    async def _execute_decision(self, decision: QueueDecision) -> Outcome:
+        pid = decision.entry.process_id
+        proc = self.kernel.processes[pid]
+        if proc.attempt_id != decision.entry.attempt_id or proc.state is not State.PENDING:
             return Outcome(OutcomeStatus.UNAVAILABLE, "stale_queue_entry")
         if decision.expired:
-            return self._fail(process_id, "deadline_expired")
-        policy = self.policies[process_id]
-        compatible = [name for name in policy.candidates if name in self.kernel.executors
-                      and self.kernel.executors[name].descriptor.matches(policy.required_features)]
-        if not compatible:
-            return self._fail(process_id, "no_compatible_executor")
+            return self._reject(pid, "deadline_expired")
+
+        eligible = self._compatible_executors(self.policies[pid])
+        if not eligible:
+            return self._reject(pid, "no_compatible_executor")
+
         async with self.global_slots:
-            result = Outcome(OutcomeStatus.UNAVAILABLE, "executor_unavailable")
-            for name in compatible:
-                async with self.slots[name]:
-                    if process.spec.deadline is not None:
-                        from datetime import datetime, timezone
-                        if datetime.fromisoformat(process.spec.deadline) <= datetime.now(timezone.utc):
-                            return self._fail(process_id, "deadline_expired")
-                    self.active[name] += 1
-                    self.kernel.assignments[process_id] = name
-                    self.kernel.events.append(Event(process_id, "scheduler.placed", {
-                        "executor": name, "wait_seconds": decision.wait_seconds,
-                        "attempt_id": process.attempt_id,
-                    }, parent_id=process.parent_id))
-                    try:
-                        if process.state == State.PENDING:
-                            self.kernel.start(process_id)
-                        else:
-                            await self.kernel.retry(process_id, RetryPolicy(
-                                max_attempts=len(compatible), retryable_reasons=frozenset({result.reason}),
-                            ))
-                        result = await asyncio.shield(self.kernel.tasks[process_id])
-                    finally:
-                        self.active[name] -= 1
-                if result.status != OutcomeStatus.UNAVAILABLE and not result.retryable:
+            outcome = Outcome(OutcomeStatus.UNAVAILABLE, "executor_unavailable")
+            for exec_name in eligible:
+                outcome, expired = await self._attempt_on(pid, exec_name, decision, len(eligible), outcome.reason)
+                if expired or (outcome.status is not OutcomeStatus.UNAVAILABLE and not outcome.retryable):
                     break
-            return result
+            return outcome
