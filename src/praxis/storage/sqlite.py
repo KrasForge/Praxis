@@ -157,6 +157,11 @@ class SQLiteStore:
             except ValueError as exc:
                 raise StoreError("corrupt_event_record") from exc
 
+    def max_cursor(self) -> int:
+        with self._transaction() as conn:
+            row = conn.execute("SELECT COALESCE(MAX(cursor), 0) FROM events").fetchone()
+            return int(row[0])
+
     def save_checkpoint(self, checkpoint: StoredCheckpoint) -> None:
         cp = checkpoint.checkpoint
         with self._transaction() as conn:

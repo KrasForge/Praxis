@@ -73,6 +73,11 @@ class MemoryStore:
                 if cursor > after and (process_id is None or proc_id == process_id)
             )
 
+    def max_cursor(self) -> int:
+        with self.lock:
+            self._require_open()
+            return len(self._events)
+
     def save_checkpoint(self, checkpoint: StoredCheckpoint) -> None:
         with self.lock:
             owner = self.load(checkpoint.checkpoint.process_id)
