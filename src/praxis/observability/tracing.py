@@ -1,14 +1,24 @@
-"""Deterministic trace/span correlation without a vendor telemetry dependency."""
-
-import hashlib
-import json
-import re
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
+import json
+from typing import Any
+
+from praxis._shared import dump_json, sha256_hex
+
+_LOWER_HEX = frozenset("0123456789abcdef")
 
 
-def _id(value: str, length: int) -> str:
-    return hashlib.sha256(value.encode()).hexdigest()[:length]
+def _derive_id(seed: str, width: int) -> str:
+    return sha256_hex(seed.encode())[:width]
+
+
+def _is_nonzero_hex(candidate: Any, width: int) -> bool:
+    return (
+        isinstance(candidate, str)
+        and len(candidate) == width
+        and all(ch in _LOWER_HEX for ch in candidate)
+        and candidate != "0" * width
+    )
 
 
 @dataclass(frozen=True)
@@ -18,37 +28,40 @@ class TraceContext:
     parent_span_id: str | None = None
 
     def __post_init__(self) -> None:
-        for index, (value, size) in enumerate(((self.trace_id, 32), (self.span_id, 16), (self.parent_span_id, 16))):
-            if value is None and index == 2:
-                continue
-            if not isinstance(value, str) or re.fullmatch("[0-9a-f]{" + str(size) + "}", value) is None or set(value) == {"0"}:
-                raise ValueError("invalid_trace_context")
+        valid_parent = self.parent_span_id is None or _is_nonzero_hex(self.parent_span_id, 16)
+        if not (_is_nonzero_hex(self.trace_id, 32) and _is_nonzero_hex(self.span_id, 16) and valid_parent):
+            raise ValueError("invalid_trace_context")
 
     def child(self, kind: str, identity: str) -> "TraceContext":
-        return TraceContext(self.trace_id, _id(self.trace_id + ":" + kind + ":" + identity, 16), self.span_id)
+        next_span = _derive_id(f"{self.trace_id}:{kind}:{identity}", 16)
+        return TraceContext(self.trace_id, next_span, self.span_id)
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), sort_keys=True)
+        return dump_json(self)
 
     @classmethod
     def from_json(cls, raw: str) -> "TraceContext":
         try:
-            return cls(**json.loads(raw))
-        except (ValueError, TypeError) as exc:
+            doc = json.loads(raw)
+            if not isinstance(doc, dict):
+                raise TypeError("expected JSON object")
+            return cls(**doc)
+        except (TypeError, ValueError) as exc:
             raise ValueError("invalid_trace_context") from exc
 
 
 def process_context(process_id: str, parent_for: Callable[[str], str | None]) -> TraceContext:
     seen = {process_id}
-    root = process_id
-    parent = parent_for(root)
-    while parent is not None:
-        if parent in seen:
+    direct_parent = parent_for(process_id)
+    ancestor = process_id
+    step = direct_parent
+    while step is not None:
+        if step in seen:
             raise ValueError("trace_parent_cycle")
-        seen.add(parent)
-        root = parent
-        parent = parent_for(root)
-    trace_id = _id("praxis:" + root, 32)
-    parent = parent_for(process_id)
-    return TraceContext(trace_id, _id(trace_id + ":process:" + process_id, 16),
-                        None if parent is None else _id(trace_id + ":process:" + parent, 16))
+        seen.add(step)
+        ancestor = step
+        step = parent_for(ancestor)
+    trace_id = _derive_id(f"praxis:{ancestor}", 32)
+    span_id = _derive_id(f"{trace_id}:process:{process_id}", 16)
+    parent_span = None if direct_parent is None else _derive_id(f"{trace_id}:process:{direct_parent}", 16)
+    return TraceContext(trace_id, span_id, parent_span)

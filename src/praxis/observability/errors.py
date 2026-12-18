@@ -1,11 +1,16 @@
-"""Versioned failure categories and bounded causal trees; never exception text."""
-
-import json
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from enum import Enum
+import json
+from typing import Any
 
+from praxis._shared import dump_json, ensure_v1
 from praxis.executors.outcomes import Outcome, OutcomeStatus
 from praxis.kernel.lifecycle import State
+
+_MAX_DEPTH = 16
+_MAX_NODES = 256
+_MAX_RAW_LEN = 65_536
+_RECORD_FIELDS = frozenset({"code", "causes", "schema_version"})
 
 
 class ErrorCode(str, Enum):
@@ -17,6 +22,18 @@ class ErrorCode(str, Enum):
     CANCELLED = "execution_cancelled"
 
 
+def _check_chain_bounds(root: "RuntimeErrorRecord") -> None:
+    stack: list[tuple[RuntimeErrorRecord, int]] = [(root, 0)]
+    visited = 0
+    while stack:
+        current, depth = stack.pop()
+        visited += 1
+        if depth > _MAX_DEPTH or visited > _MAX_NODES:
+            raise ValueError("error chain limit")
+        for sub in current.causes:
+            stack.append((sub, depth + 1))
+
+
 @dataclass(frozen=True)
 class RuntimeErrorRecord:
     code: ErrorCode
@@ -24,52 +41,49 @@ class RuntimeErrorRecord:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if not isinstance(self.code, ErrorCode) or type(self.schema_version) is not int or self.schema_version != 1:
+        if not isinstance(self.code, ErrorCode):
             raise ValueError("invalid runtime error")
-        if not isinstance(self.causes, tuple) or any(not isinstance(c, RuntimeErrorRecord) for c in self.causes):
+        ensure_v1(self.schema_version, "invalid runtime error")
+        if not isinstance(self.causes, tuple) or not all(isinstance(item, RuntimeErrorRecord) for item in self.causes):
             raise ValueError("invalid error causes")
-        pending = [(self, 0)]
-        count = 0
-        while pending:
-            record, depth = pending.pop()
-            count += 1
-            if depth > 16 or count > 256:
-                raise ValueError("error chain limit")
-            pending.extend((cause, depth + 1) for cause in record.causes)
+        _check_chain_bounds(self)
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), sort_keys=True)
+        return dump_json(self)
 
     @classmethod
     def from_json(cls, raw: str) -> "RuntimeErrorRecord":
-        def parse(data: object, depth: int) -> "RuntimeErrorRecord":
-            if depth > 16 or not isinstance(data, dict) or not data.keys() <= {"code", "causes", "schema_version"}:
+        def build(node: Any, depth: int) -> "RuntimeErrorRecord":
+            if depth > _MAX_DEPTH or not isinstance(node, dict) or not node.keys() <= _RECORD_FIELDS:
                 raise ValueError("invalid error chain")
-            causes = data.get("causes", [])
-            if not isinstance(causes, list):
+            raw_causes = node.get("causes", [])
+            if not isinstance(raw_causes, list):
                 raise ValueError("invalid error causes")
-            return cls(ErrorCode(data["code"]), tuple(parse(c, depth + 1) for c in causes), data.get("schema_version", 1))
+            parsed_causes = tuple(build(child, depth + 1) for child in raw_causes)
+            return cls(ErrorCode(node["code"]), parsed_causes, node.get("schema_version", 1))
+
         try:
-            if len(raw) > 65536:
+            if len(raw) > _MAX_RAW_LEN:
                 raise ValueError("error chain limit")
-            return parse(json.loads(raw), 0)
-        except (ValueError, TypeError, KeyError, RecursionError) as exc:
+            return build(json.loads(raw), 0)
+        except (KeyError, RecursionError, TypeError, ValueError) as exc:
             raise ValueError("invalid runtime error") from exc
+
+
+_STATUS_FALLBACK = {
+    OutcomeStatus.BUDGET_EXHAUSTED: ErrorCode.BUDGET,
+    OutcomeStatus.CANCELLED: ErrorCode.CANCELLED,
+}
 
 
 def classify(outcome: Outcome, state: State) -> RuntimeErrorRecord | None:
     if state == State.COMPLETED:
         return None
     if outcome.status == OutcomeStatus.COMPLETED:
-        code = ErrorCode.CONTRACT
-    elif "transport" in outcome.reason or "connection" in outcome.reason:
-        code = ErrorCode.TRANSPORT
-    elif "denied" in outcome.reason or "capability" in outcome.reason or "policy" in outcome.reason:
-        code = ErrorCode.POLICY
-    elif outcome.status == OutcomeStatus.BUDGET_EXHAUSTED:
-        code = ErrorCode.BUDGET
-    elif outcome.status == OutcomeStatus.CANCELLED:
-        code = ErrorCode.CANCELLED
-    else:
-        code = ErrorCode.EXECUTOR
-    return RuntimeErrorRecord(code)
+        return RuntimeErrorRecord(ErrorCode.CONTRACT)
+    reason = outcome.reason
+    if any(tok in reason for tok in ("transport", "connection")):
+        return RuntimeErrorRecord(ErrorCode.TRANSPORT)
+    if any(tok in reason for tok in ("denied", "capability", "policy")):
+        return RuntimeErrorRecord(ErrorCode.POLICY)
+    return RuntimeErrorRecord(_STATUS_FALLBACK.get(outcome.status, ErrorCode.EXECUTOR))
