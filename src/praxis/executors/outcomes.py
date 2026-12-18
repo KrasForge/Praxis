@@ -1,9 +1,8 @@
-"""Executor completion is distinct from verified process success."""
-
-import json
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from enum import Enum
+import json
 
+from praxis._shared import dump_json, ensure_int, ensure_v1
 from praxis.kernel.lifecycle import State
 
 
@@ -32,11 +31,10 @@ class Outcome:
             raise ValueError("invalid outcome status")
         if not isinstance(self.reason, str) or not self.reason:
             raise ValueError("outcome requires machine-readable reason")
-        if type(self.schema_version) is not int or self.schema_version != 1:
-            raise ValueError("unsupported outcome version")
-        if self.exit_code is not None and type(self.exit_code) is not int:
-            raise ValueError("invalid exit code")
-        if self.status == OutcomeStatus.COMPLETED and self.exit_code not in (None, 0):
+        ensure_v1(self.schema_version, "unsupported outcome version")
+        if self.exit_code is not None:
+            ensure_int(self.exit_code, "invalid exit code")
+        if self.status is OutcomeStatus.COMPLETED and self.exit_code not in (None, 0):
             raise ValueError("nonzero exit cannot be completed")
         if type(self.retryable) is not bool:
             raise ValueError("invalid retry flag")
@@ -44,20 +42,22 @@ class Outcome:
             raise ValueError("output must be text")
 
     def process_state(self, *, verified: bool) -> State:
-        if self.status == OutcomeStatus.CANCELLED:
+        if self.status is OutcomeStatus.CANCELLED:
             return State.CANCELLED
-        if self.status == OutcomeStatus.COMPLETED and verified is True:
+        if self.status is OutcomeStatus.COMPLETED and verified is True:
             return State.COMPLETED
         return State.FAILED
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), sort_keys=True)
+        return dump_json(self)
 
     @classmethod
     def from_json(cls, raw: str) -> "Outcome":
         try:
-            data = json.loads(raw)
-            data["status"] = OutcomeStatus(data["status"])
-            return cls(**data)
-        except (ValueError, TypeError, KeyError) as exc:
+            doc = json.loads(raw)
+            if not isinstance(doc, dict):
+                raise ValueError("outcome must be an object")
+            doc["status"] = OutcomeStatus(doc["status"])
+            return cls(**doc)
+        except (ValueError, TypeError, KeyError, RecursionError) as exc:
             raise ValueError("invalid outcome") from exc

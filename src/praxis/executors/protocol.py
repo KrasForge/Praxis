@@ -1,12 +1,13 @@
-"""Version-one asynchronous harness boundary."""
-
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
+from praxis._shared import ensure_v1
 from praxis.executors.features import ExecutorFeatures
 from praxis.executors.outcomes import Outcome
 from praxis.kernel.spec import ProcessSpec
+
+_MAX_CHECKPOINT_BYTES = 16 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -20,13 +21,12 @@ class ExecutionRequest:
     parent_id: str | None = None
     lineage_json: str | None = None
     trace_json: str | None = None
-    # Kernel-attached snapshot of the process's valid capabilities; never taken from the spec.
+    # Attached by the kernel from active capabilities rather than user spec input.
     authority_json: str | None = None
 
     def __post_init__(self) -> None:
-        if self.protocol_version != 1 or type(self.protocol_version) is not int:
-            raise ValueError("unsupported executor protocol")
-        if not all((self.process_id, self.attempt_id, self.workspace_id)):
+        ensure_v1(self.protocol_version, "unsupported executor protocol")
+        if not (self.process_id and self.attempt_id and self.workspace_id):
             raise ValueError("execution identity required")
 
 
@@ -50,11 +50,11 @@ class Checkpoint:
     protocol_version: int = 1
 
     def __post_init__(self) -> None:
-        if any(not isinstance(v, str) or not v or "\x00" in v for v in (self.executor, self.process_id, self.attempt_id)):
-            raise ValueError("invalid_checkpoint_identity")
-        if type(self.protocol_version) is not int or self.protocol_version != 1:
-            raise ValueError("unsupported_checkpoint_version")
-        if not isinstance(self.payload, bytes) or len(self.payload) > 16777216:
+        for ident in (self.executor, self.process_id, self.attempt_id):
+            if not isinstance(ident, str) or not ident or "\x00" in ident:
+                raise ValueError("invalid_checkpoint_identity")
+        ensure_v1(self.protocol_version, "unsupported_checkpoint_version")
+        if not isinstance(self.payload, bytes) or len(self.payload) > _MAX_CHECKPOINT_BYTES:
             raise ValueError("invalid_checkpoint_payload")
 
 
@@ -70,10 +70,15 @@ class Executor(Protocol):
     def descriptor(self) -> ExecutorFeatures: ...
 
     async def start(self, request: ExecutionRequest) -> ControlResult: ...
+
     async def signal(self, attempt_id: str, signal: str) -> ControlResult: ...
+
     async def checkpoint(self, attempt_id: str) -> CheckpointResult: ...
+
     async def restore(self, request: ExecutionRequest, checkpoint: Checkpoint) -> ControlResult: ...
+
     async def cancel(self, attempt_id: str) -> ControlResult: ...
+
     async def collect_result(self, attempt_id: str) -> Outcome: ...
 
 

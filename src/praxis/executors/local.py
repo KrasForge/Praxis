@@ -1,234 +1,244 @@
-"""Direct argv execution in an explicitly granted local workspace."""
-
 import asyncio
 import logging
 import math
 import os
-import signal
-import shutil
 from pathlib import Path
+import shutil
+import signal
+from typing import Any
 
-from praxis.kernel.secrets import SecretAccess
-from praxis.kernel.authority import AuthorizationError
-from praxis.executors.isolation import LinuxIsolation
+from praxis._shared import ensure_int
 from praxis.executors.fake import FakeExecutor
 from praxis.executors.features import ExecutorFeatures
+from praxis.executors.isolation import LinuxIsolation
 from praxis.executors.outcomes import Outcome, OutcomeStatus
 from praxis.executors.protocol import ControlResult, ExecutionRequest
+from praxis.kernel.authority import AuthorizationError
+from praxis.kernel.secrets import SecretAccess
 from praxis.workspaces.local import LocalWorkspaces
 from praxis.workspaces.protocol import WorkspaceError, WorkspaceHandle
 
 logger = logging.getLogger("praxis.executors.local")
+_TERM_GRACE_SECS = 5.0
+_TERM_POLL_SECS = 0.2
+
+
+def _posix_signals() -> dict[str, int]:
+    return {
+        "terminate": signal.SIGTERM,
+        "interrupt": signal.SIGINT,
+        "suspend": getattr(signal, "SIGSTOP", 0),
+        "resume": getattr(signal, "SIGCONT", 0),
+    }
+
+
+def _extract_inputs(inputs: dict[str, Any]) -> tuple[list[str], str, float | None] | str:
+    argv = inputs.get("argv")
+    if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and a and "\x00" not in a for a in argv):
+        return "invalid_argv"
+    stdin_text = inputs.get("stdin", "")
+    if not isinstance(stdin_text, str):
+        return "invalid_stdin"
+    timeout = inputs.get("timeout")
+    if timeout is not None and (type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0):
+        return "invalid_timeout"
+    return argv, stdin_text, timeout
+
+
+def _kill_group(proc: asyncio.subprocess.Process) -> None:
+    try:
+        if os.name == "posix":
+            os.killpg(proc.pid, signal.SIGKILL)
+        else:
+            proc.kill()
+    except ProcessLookupError:
+        pass
+
+
+async def _write_stdin(writer: asyncio.StreamWriter, data: bytes) -> None:
+    try:
+        writer.write(data)
+        await writer.drain()
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+    finally:
+        writer.close()
+
+
+async def _terminate_watchdog(pgid: int, grace: float = _TERM_GRACE_SECS) -> None:
+    loop = asyncio.get_running_loop()
+    cutoff = loop.time() + grace
+    while True:
+        await asyncio.sleep(_TERM_POLL_SECS)
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return
+        timed_out = loop.time() >= cutoff
+        try:
+            os.killpg(pgid, signal.SIGKILL if timed_out else signal.SIGTERM)
+        except ProcessLookupError:
+            return
+        if timed_out:
+            return
 
 
 class LocalProcessExecutor(FakeExecutor):
-    def __init__(self, workspaces: LocalWorkspaces, *, secrets: SecretAccess | None = None,
-                 secret_bindings: dict[str, str] | None = None,
-                 isolation: LinuxIsolation | None = LinuxIsolation(), max_output_bytes: int = 1048576):
+    def __init__(
+        self, workspaces: LocalWorkspaces, *, secrets: SecretAccess | None = None,
+        secret_bindings: dict[str, str] | None = None, isolation: LinuxIsolation | None = LinuxIsolation(),
+        max_output_bytes: int = 1048576,
+    ):
         super().__init__()
-        self.workspaces = workspaces
-        self.isolation = isolation
-        if type(max_output_bytes) is not int or max_output_bytes < 1:
-            raise ValueError("positive_output_limit_required")
-        self.max_output_bytes = max_output_bytes
-        self.output_limited: set[str] = set()
-        self.secrets = secrets
-        self.secret_bindings = dict(secret_bindings or {})
-        self._terminators: set[asyncio.Task[None]] = set()
-        if self.secret_bindings and secrets is None:
+        ensure_int(max_output_bytes, "positive_output_limit_required", minimum=1)
+        bindings = dict(secret_bindings or {})
+        if bindings and secrets is None:
             raise ValueError("secret_provider_required")
+        self.workspaces, self.isolation, self.max_output_bytes = workspaces, isolation, max_output_bytes
+        self.secrets, self.secret_bindings = secrets, bindings
+        self.output_limited: set[str] = set()
         self.processes: dict[str, asyncio.subprocess.Process] = {}
         self.tasks: dict[str, asyncio.Task[Outcome]] = {}
         self.cancelled: set[str] = set()
         self.lock = asyncio.Lock()
+        self._terminators: set[asyncio.Task[None]] = set()
 
     @property
     def descriptor(self) -> ExecutorFeatures:
-        features = {"cancel"}
+        supported = {"cancel"}
         if self.isolation is not None:
-            features.add("isolation")
+            supported.add("isolation")
         if os.name == "posix":
-            features.update({"signal", "suspend"})
-        return ExecutorFeatures("local", frozenset(features))
+            supported.update(("signal", "suspend"))
+        return ExecutorFeatures("local", frozenset(supported))
+
+    def _prepare(self, request: ExecutionRequest) -> tuple[list[str], Path, dict[str, str], bytes, float | None] | ControlResult:
+        ws_dir = self.workspaces.path_for(WorkspaceHandle(request.workspace_id, request.process_id, "local"), request.process_id)
+        if request.workspace_path.resolve() != ws_dir:
+            raise WorkspaceError("workspace grant mismatch")
+        parsed = _extract_inputs(request.spec.inputs)
+        if isinstance(parsed, str):
+            return ControlResult(True, False, parsed)
+        argv, stdin_text, timeout = parsed
+        if not (Path(argv[0]).is_file() if "/" in argv[0] else bool(shutil.which(argv[0]))):
+            return ControlResult(True, False, "executor_unavailable")
+        launch_argv = argv
+        if self.isolation is not None:
+            resolved_bin, blocked = self.isolation.executable_path(argv[0])
+            if resolved_bin is None:
+                logger.warning("%s is not reachable in the sandbox: %s is outside the runtime mounts", argv[0], blocked)
+                return ControlResult(True, False, "executable_not_in_sandbox")
+            launch_argv = self.isolation.command(argv, ws_dir)
+        env = dict(request.spec.environment)
+        if self.secrets is not None:
+            env.update(self.secrets.environment(request.process_id, self.secret_bindings))
+        return launch_argv, ws_dir, env, stdin_text.encode("utf-8"), timeout
 
     async def start(self, request: ExecutionRequest) -> ControlResult:
         async with self.lock:
-            if request.attempt_id in self.requests:
-                same = self.requests[request.attempt_id] == request
+            if (existing := self.requests.get(request.attempt_id)) is not None:
+                same = existing == request
                 return ControlResult(True, same, "duplicate" if same else "identity_conflict")
             try:
-                handle = WorkspaceHandle(request.workspace_id, request.process_id, "local")
-                path = self.workspaces.path_for(handle, request.process_id)
-                if request.workspace_path.resolve() != path:
-                    raise WorkspaceError("workspace grant mismatch")
-                argv = request.spec.inputs.get("argv")
-                if not isinstance(argv, list) or not argv or any(
-                    not isinstance(arg, str) or "\x00" in arg for arg in argv
-                ):
-                    return ControlResult(True, False, "invalid_argv")
-                stdin = request.spec.inputs.get("stdin", "")
-                timeout = request.spec.inputs.get("timeout")
-                if not isinstance(stdin, str):
-                    return ControlResult(True, False, "invalid_stdin")
-                if timeout is not None and (
-                    type(timeout) not in (float, int) or not math.isfinite(timeout) or timeout <= 0
-                ):
-                    return ControlResult(True, False, "invalid_timeout")
-                if not (Path(argv[0]).is_file() if "/" in argv[0] else shutil.which(argv[0])):
-                    return ControlResult(True, False, "executor_unavailable")
-                if self.isolation is not None:
-                    reachable, where = self.isolation.executable_path(argv[0])
-                    if reachable is None:
-                        # Fail before launch with a stable reason; the path is diagnostic, not API.
-                        logger.warning("%s is not reachable in the sandbox: %s is outside the runtime mounts",
-                                       argv[0], where)
-                        return ControlResult(True, False, "executable_not_in_sandbox")
-                    argv = self.isolation.command(argv, path)
-                environment = dict(request.spec.environment)
-                if self.secrets is not None:
-                    environment.update(self.secrets.environment(request.process_id, self.secret_bindings))
-                process = await asyncio.create_subprocess_exec(
-                    *argv, cwd=path, env=environment,
-                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE, start_new_session=os.name == "posix",
+                prep = self._prepare(request)
+                if isinstance(prep, ControlResult):
+                    return prep
+                launch_argv, ws_dir, env, stdin_bytes, timeout = prep
+                proc = await asyncio.create_subprocess_exec(
+                    *launch_argv, cwd=ws_dir, env=env, stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=(os.name == "posix"),
                 )
             except AuthorizationError:
                 return ControlResult(True, False, "secret_capability_denied")
             except (OSError, ValueError):
                 return ControlResult(True, False, "executor_unavailable")
             self.requests[request.attempt_id] = request
-            self.processes[request.attempt_id] = process
-            self.tasks[request.attempt_id] = asyncio.create_task(
-                self._collect(request.attempt_id, process, stdin.encode(), timeout)
-            )
+            self.processes[request.attempt_id] = proc
+            self.tasks[request.attempt_id] = asyncio.create_task(self._run_attempt(request.attempt_id, proc, stdin_bytes, timeout))
             return ControlResult(True, True, "started")
 
-    def _kill(self, process: asyncio.subprocess.Process) -> None:
-        try:
-            if os.name == "posix":
-                os.killpg(process.pid, signal.SIGKILL)
-            else:
-                process.kill()
-        except ProcessLookupError:
-            pass
+    async def _drain_stream(self, attempt_id: str, proc: asyncio.subprocess.Process, stream: asyncio.StreamReader) -> bytes:
+        captured = bytearray()
+        while chunk := await stream.read(65_536):
+            avail = self.max_output_bytes - len(captured)
+            if avail > 0:
+                captured.extend(chunk[:avail])
+            if len(chunk) > avail:
+                self.output_limited.add(attempt_id)
+                _kill_group(proc)
+        return bytes(captured)
 
-    async def _collect(
-        self, attempt_id: str, process: asyncio.subprocess.Process,
-        stdin: bytes, timeout: float | None,
-    ) -> Outcome:
-        async def communicate() -> tuple[bytes, bytes]:
-            assert process.stdin is not None and process.stdout is not None and process.stderr is not None
-            async def feed() -> None:
-                assert process.stdin is not None
-                try:
-                    process.stdin.write(stdin)
-                    await process.stdin.drain()
-                except (BrokenPipeError, ConnectionResetError):
-                    pass
-                finally:
-                    process.stdin.close()
-            output, error, _ = await asyncio.gather(
-                self._read_output(attempt_id, process, process.stdout),
-                self._read_output(attempt_id, process, process.stderr), feed())
-            await process.wait()
-            return output, error
-        communication = asyncio.create_task(communicate())
+    async def _run_attempt(self, attempt_id: str, proc: asyncio.subprocess.Process, stdin_bytes: bytes, timeout: float | None) -> Outcome:
+        async def drive() -> tuple[bytes, bytes]:
+            assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
+            raw_out, raw_err, _ = await asyncio.gather(
+                self._drain_stream(attempt_id, proc, proc.stdout),
+                self._drain_stream(attempt_id, proc, proc.stderr),
+                _write_stdin(proc.stdin, stdin_bytes),
+            )
+            await proc.wait()
+            return raw_out, raw_err
+
+        pipe_task = asyncio.create_task(drive())
         timed_out = False
         try:
-            stdout, stderr = await asyncio.wait_for(asyncio.shield(communication), timeout)
+            raw_out, raw_err = await asyncio.wait_for(asyncio.shield(pipe_task), timeout)
         except TimeoutError:
             timed_out = True
-            self._kill(process)
-            stdout, stderr = await communication
+            _kill_group(proc)
+            raw_out, raw_err = await pipe_task
         if attempt_id in self.cancelled:
             status, reason = OutcomeStatus.CANCELLED, "cancelled"
         elif attempt_id in self.output_limited:
             status, reason = OutcomeStatus.FAILED, "output_limit_exceeded"
         elif timed_out:
             status, reason = OutcomeStatus.TIMED_OUT, "deadline_exceeded"
-        elif process.returncode == 0:
+        elif proc.returncode == 0:
             status, reason = OutcomeStatus.COMPLETED, "exit_zero"
         else:
-            status = OutcomeStatus.FAILED
-            reason = "signal_terminated" if (process.returncode or 0) < 0 else "exit_nonzero"
-        output = stdout.decode(errors="replace")
-        error = stderr.decode(errors="replace")
+            status, reason = OutcomeStatus.FAILED, "signal_terminated" if (proc.returncode or 0) < 0 else "exit_nonzero"
+        out_t, err_t = raw_out.decode("utf-8", errors="replace"), raw_err.decode("utf-8", errors="replace")
         if self.secrets is not None:
-            output = self.secrets.redaction.clean(output)
-            error = self.secrets.redaction.clean(error)
-        result = Outcome(status, reason, output, error, process.returncode)
-        self.results[attempt_id] = result
-        return result
-
-    async def _read_output(self, attempt_id: str, process: asyncio.subprocess.Process,
-                           stream: asyncio.StreamReader) -> bytes:
-        output = bytearray()
-        while chunk := await stream.read(65536):
-            remaining = self.max_output_bytes - len(output)
-            output.extend(chunk[:remaining])
-            if len(chunk) > remaining:
-                self.output_limited.add(attempt_id)
-                self._kill(process)
-        return bytes(output)
+            out_t, err_t = self.secrets.redaction.clean(out_t), self.secrets.redaction.clean(err_t)
+        outcome = Outcome(status, reason, out_t, err_t, proc.returncode)
+        self.results[attempt_id] = outcome
+        return outcome
 
     async def collect_result(self, attempt_id: str) -> Outcome:
-        if attempt_id not in self.tasks:
-            return Outcome(OutcomeStatus.UNAVAILABLE, "attempt_not_found")
-        return await asyncio.shield(self.tasks[attempt_id])
+        task = self.tasks.get(attempt_id)
+        return Outcome(OutcomeStatus.UNAVAILABLE, "attempt_not_found") if task is None else await asyncio.shield(task)
 
     async def cancel(self, attempt_id: str) -> ControlResult:
-        process = self.processes.get(attempt_id)
-        if process is None:
+        proc = self.processes.get(attempt_id)
+        if proc is None:
             return ControlResult(True, False, "attempt_not_found")
-        if process.returncode is not None:
+        if proc.returncode is not None:
             return ControlResult(True, False, "already_terminal")
         self.cancelled.add(attempt_id)
-        self._kill(process)
+        _kill_group(proc)
         await self.collect_result(attempt_id)
         return ControlResult(True, True, "cancelled")
 
     async def signal(self, attempt_id: str, signal_name: str) -> ControlResult:
-        if os.name != "posix":
+        if os.name != "posix" or (sig := _posix_signals().get(signal_name)) is None:
             return ControlResult(False, False, "signal_unavailable")
-        signals = {"suspend": signal.SIGSTOP, "resume": signal.SIGCONT,
-                   "terminate": signal.SIGTERM, "interrupt": signal.SIGINT}
-        if signal_name not in signals:
-            return ControlResult(False, False, "signal_unavailable")
-        process = self.processes.get(attempt_id)
-        if process is None or process.returncode is not None:
+        proc = self.processes.get(attempt_id)
+        if proc is None or proc.returncode is not None:
             return ControlResult(True, False, "attempt_not_running")
         try:
-            os.killpg(process.pid, signals[signal_name])
+            os.killpg(proc.pid, sig)
         except ProcessLookupError:
             return ControlResult(True, False, "already_terminal")
         if signal_name == "terminate":
-            # A child still starting up (a sandboxed shell before it execs its command) can lose the
-            # first SIGTERM (issue #295): repeat it briefly, then end the whole group.
-            task = asyncio.get_running_loop().create_task(self._repeat_terminate(process))
-            self._terminators.add(task)
-            task.add_done_callback(self._terminators.discard)
+            watcher = asyncio.get_running_loop().create_task(self._repeat_terminate(proc))
+            self._terminators.add(watcher)
+            watcher.add_done_callback(self._terminators.discard)
         return ControlResult(True, True, "signal_delivered")
 
-    async def _repeat_terminate(self, process: asyncio.subprocess.Process, grace: float = 2.0) -> None:
-        """Repeat SIGTERM to the attempt's process group every 0.2 s, then SIGKILL it after ``grace``.
+    @staticmethod
+    def _kill(proc: asyncio.subprocess.Process) -> None:
+        _kill_group(proc)
 
-        The group is watched, not the first process: if a sandbox's outer process dies before its
-        inner process has armed --die-with-parent, the inner one lives on in the same group with the
-        output pipes open (issue #295). Like a container stop, a terminated attempt always ends.
-        """
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + grace
-        group = process.pid
-        while True:
-            await asyncio.sleep(0.2)
-            try:
-                os.killpg(group, 0)
-            except ProcessLookupError:
-                return  # the whole group is gone
-            final = loop.time() >= deadline
-            try:
-                os.killpg(group, signal.SIGKILL if final else signal.SIGTERM)
-            except ProcessLookupError:
-                return
-            if final:
-                return
+    @staticmethod
+    async def _repeat_terminate(proc: asyncio.subprocess.Process, grace: float = _TERM_GRACE_SECS) -> None:
+        await _terminate_watchdog(proc.pid, grace)

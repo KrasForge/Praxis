@@ -1,11 +1,20 @@
-"""Machine-readable executor features and deterministic requirement matching."""
-
+from dataclasses import dataclass, field
 import json
-from dataclasses import asdict, dataclass, field
 
+from praxis._shared import dump_json, ensure_text, ensure_v1
 
-FEATURES = frozenset({"checkpoint", "restore", "signal", "isolation", "streaming",
-                      "resource_reporting", "suspend", "cancel"})
+FEATURES = frozenset(
+    {
+        "cancel",
+        "checkpoint",
+        "isolation",
+        "resource_reporting",
+        "restore",
+        "signal",
+        "streaming",
+        "suspend",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -15,32 +24,35 @@ class ExecutorFeatures:
     protocol_version: int = 1
 
     def __post_init__(self) -> None:
-        if not isinstance(self.name, str) or not self.name.strip():
-            raise ValueError("executor name required")
-        if not isinstance(self.features, frozenset) or not self.features <= FEATURES:
+        ensure_text(self.name, "executor name required")
+        if not isinstance(self.features, frozenset) or not self.features.issubset(FEATURES):
             raise ValueError("unknown executor feature")
-        if type(self.protocol_version) is not int or self.protocol_version != 1:
-            raise ValueError("unsupported executor protocol")
+        ensure_v1(self.protocol_version, "unsupported executor protocol")
 
     def matches(self, required: frozenset[str], protocol_version: int = 1) -> bool:
-        return (
-            type(protocol_version) is int
-            and protocol_version == self.protocol_version
-            and required <= self.features
-        )
+        if type(protocol_version) is not int or protocol_version != self.protocol_version:
+            return False
+        return required.issubset(self.features)
 
     def to_json(self) -> str:
-        data = asdict(self)
-        data["features"] = sorted(self.features)
-        return json.dumps(data, sort_keys=True)
+        return dump_json(
+            {
+                "features": sorted(self.features),
+                "name": self.name,
+                "protocol_version": self.protocol_version,
+            }
+        )
 
     @classmethod
     def from_json(cls, raw: str) -> "ExecutorFeatures":
         try:
-            data = json.loads(raw)
-            if not isinstance(data["features"], list):
+            doc = json.loads(raw)
+            if not isinstance(doc, dict):
+                raise ValueError("descriptor must be an object")
+            items = doc["features"]
+            if not isinstance(items, list):
                 raise ValueError("features must be an array")
-            data["features"] = frozenset(data["features"])
-            return cls(**data)
-        except (ValueError, KeyError, TypeError) as exc:
+            doc["features"] = frozenset(items)
+            return cls(**doc)
+        except (ValueError, KeyError, TypeError, RecursionError) as exc:
             raise ValueError("invalid executor descriptor") from exc

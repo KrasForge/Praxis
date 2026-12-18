@@ -1,76 +1,89 @@
-"""TM-3: empty-root Linux namespace with a host-owned runtime allowlist."""
-
+from collections import deque
+from dataclasses import dataclass
 import os
+from pathlib import Path
 import shutil
 import sys
-from dataclasses import dataclass
-from pathlib import Path
+
+_DEFAULT_ROOTS = (Path("/usr"), Path("/bin"), Path("/lib"), Path("/lib64"), Path(sys.base_prefix))
+_SANDBOX_FLAGS = ("--unshare-all", "--die-with-parent", "--cap-drop", "ALL")
+_MAX_SYMLINK_HOPS = 40
+
+
+def _resolve_interpreter(executable: str) -> str:
+    return str(Path(sys.executable).resolve()) if executable == sys.executable else executable
+
+
+def _conflicts_with_workspace(mount: Path, workspace: Path) -> bool:
+    return mount == Path("/") or workspace.is_relative_to(mount) or mount.is_relative_to(workspace)
+
+
+def _sandbox_mounts(roots: tuple[Path, ...]) -> tuple[Path, ...]:
+    mounts: list[Path] = []
+    for entry in roots:
+        if not entry.exists():
+            continue
+        target = entry.resolve()
+        mounts.append(target)
+        if entry != target:
+            mounts.append(entry)
+    return tuple(mounts)
 
 
 @dataclass(frozen=True)
 class LinuxIsolation:
-    # Runtime images are host policy, never inferred from untrusted argv paths.
-    runtime_roots: tuple[Path, ...] = (Path("/usr"), Path("/bin"), Path("/lib"), Path("/lib64"), Path(sys.base_prefix))
+    # Host-configured read-only runtime mounts; never derived from untrusted argv.
+    runtime_roots: tuple[Path, ...] = _DEFAULT_ROOTS
 
     def command(self, argv: list[str], workspace: Path) -> list[str]:
-        binary = shutil.which("bwrap")
-        if sys.platform != "linux" or binary is None:
+        bwrap_bin = shutil.which("bwrap")
+        if sys.platform != "linux" or bwrap_bin is None:
             raise ValueError("isolation_unavailable")
         if workspace.is_symlink() or not workspace.is_dir() or workspace != workspace.resolve():
             raise ValueError("invalid_isolation_workspace")
-        command = [binary, "--unshare-all", "--die-with-parent", "--cap-drop", "ALL"]
-        seen = set()
-        for configured in self.runtime_roots:
-            if not configured.exists():
+
+        cmd = [bwrap_bin, *_SANDBOX_FLAGS]
+        mounted: set[Path] = set()
+        for entry in self.runtime_roots:
+            if not entry.exists():
                 continue
-            root = configured.resolve()
-            if root == Path("/") or root == workspace or root in workspace.parents or workspace in root.parents:
+            target = entry.resolve()
+            if _conflicts_with_workspace(target, workspace):
                 raise ValueError("unsafe_runtime_mount")
-            if root not in seen:
-                command.extend(["--ro-bind", str(root), str(root)])
-                seen.add(root)
-            if configured != root:
-                command.extend(["--symlink", str(root), str(configured)])
-        command.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
-                        "--bind", str(workspace), str(workspace), "--chdir", str(workspace)])
-        args = list(argv)
-        if args[0] == sys.executable:
-            args[0] = str(Path(sys.executable).resolve())
-        return [*command, "--", *args]
+            target_text = str(target)
+            if target not in mounted:
+                mounted.add(target)
+                cmd.extend(("--ro-bind", target_text, target_text))
+            if entry != target:
+                cmd.extend(("--symlink", target_text, str(entry)))
+
+        ws_text = str(workspace)
+        cmd.extend(("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", ws_text, ws_text, "--chdir", ws_text, "--"))
+        cmd.append(_resolve_interpreter(argv[0]))
+        cmd.extend(argv[1:])
+        return cmd
 
     def executable_path(self, executable: str) -> tuple[Path | None, Path]:
-        """Resolve ``executable`` the way the sandbox will, one symlink hop at a time.
-
-        Returns ``(path, where)``: ``path`` is the file the sandbox reaches, or ``None`` when
-        resolution leaves the runtime mounts (for example ``/usr/bin/python3`` ->
-        ``/etc/alternatives/python3`` on Debian-family hosts); ``where`` names the reached
-        file or the first path outside the mounts, for diagnostics.
-        """
-        if executable == sys.executable:
-            executable = str(Path(sys.executable).resolve())
-        located = executable if "/" in executable else shutil.which(executable) or executable
-        start = Path(os.path.abspath(located))
-        visible = []
-        for configured in self.runtime_roots:
-            if configured.exists():
-                visible.append(configured.resolve())
-                if configured != configured.resolve():
-                    visible.append(configured)  # bwrap recreates the alias symlink
-        pending = list(start.parts[1:])
-        current = Path("/")
+        program = _resolve_interpreter(executable)
+        located = program if "/" in program else (shutil.which(program) or program)
+        mounts = _sandbox_mounts(self.runtime_roots)
+        queue = deque(Path(os.path.abspath(located)).parts[1:])
+        cursor = Path("/")
         hops = 0
-        while pending:
-            current = current / pending.pop(0)
-            if not any(current == root or root in current.parents or current in root.parents for root in visible):
-                return None, current.joinpath(*pending)
-            if current.is_symlink():
+
+        while queue:
+            cursor = cursor / queue.popleft()
+            if not any(cursor.is_relative_to(m) or m.is_relative_to(cursor) for m in mounts):
+                return None, cursor.joinpath(*queue)
+            if cursor.is_symlink():
                 hops += 1
-                if hops > 40:
-                    return None, current
-                target = Path(os.readlink(current))
-                base = Path(os.path.normpath(target if target.is_absolute() else current.parent / target))
-                pending = list(base.parts[1:]) + pending
-                current = Path("/")
-        if not current.is_file() or not any(current == root or root in current.parents for root in visible):
-            return None, current
-        return current, current
+                if hops > _MAX_SYMLINK_HOPS:
+                    return None, cursor
+                raw_target = Path(os.readlink(cursor))
+                expanded = Path(os.path.normpath(raw_target if raw_target.is_absolute() else cursor.parent / raw_target))
+                queue.extendleft(reversed(expanded.parts[1:]))
+                cursor = Path("/")
+
+        if cursor.is_file() and any(cursor.is_relative_to(m) for m in mounts):
+            return cursor, cursor
+        return None, cursor

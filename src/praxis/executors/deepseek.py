@@ -1,17 +1,16 @@
-"""Optional DeepSeek Harness SDK integration for host-isolated workers.
-
-The sdk-minimal upstream profile permits unrestricted native tools. The host
-must isolate the entire worker, including its environment, before enabling it.
-https://github.com/deepseek-ai/deepseek-harness/tree/master/python/sdk
-"""
-
 import asyncio
 import importlib
-import json
-import tempfile
 from pathlib import Path
+import tempfile
 from typing import Any
 
+from praxis.executors._agents import (
+    check_duplicate,
+    collect_task,
+    encode_prompt,
+    extract_sdk_options,
+    verify_workspace,
+)
 from praxis.executors.fake import FakeExecutor
 from praxis.executors.features import ExecutorFeatures
 from praxis.executors.outcomes import Outcome, OutcomeStatus
@@ -19,12 +18,24 @@ from praxis.executors.protocol import ControlResult, ExecutionRequest
 from praxis.kernel.authority import Authority
 from praxis.kernel.capabilities import Resource
 from praxis.workspaces.local import LocalWorkspaces
-from praxis.workspaces.protocol import WorkspaceHandle
+
+_ALLOWED_OPTIONS = frozenset({"model", "provider"})
+_FINISH_STATUS = {
+    "completed": OutcomeStatus.COMPLETED,
+    "error": OutcomeStatus.FAILED,
+}
 
 
 class DeepSeekExecutor(FakeExecutor):
-    def __init__(self, workspaces: LocalWorkspaces, authority: Authority, home_root: Path,
-                 *, isolated_worker: bool = False, sdk: Any = None):
+    def __init__(
+        self,
+        workspaces: LocalWorkspaces,
+        authority: Authority,
+        home_root: Path,
+        *,
+        isolated_worker: bool = False,
+        sdk: Any = None,
+    ):
         super().__init__()
         self.workspaces = workspaces
         self.authority = authority
@@ -38,56 +49,51 @@ class DeepSeekExecutor(FakeExecutor):
         return ExecutorFeatures("deepseek", frozenset())
 
     async def start(self, request: ExecutionRequest) -> ControlResult:
-        if request.attempt_id in self.requests:
-            same = self.requests[request.attempt_id] == request
-            return ControlResult(True, same, "duplicate" if same else "identity_conflict")
-        if not self.isolated_worker:
+        dup = check_duplicate(self.requests, request)
+        if dup is not None:
+            return dup
+        # Checked before authority because sdk-minimal permits unrestricted native tools.
+        if self.isolated_worker is not True:
             return ControlResult(True, False, "isolation_required")
-        if not self.authority.authorize(request.process_id, Resource.EXECUTOR,
-                                        "execute", "deepseek").allowed:
+        if not self.authority.authorize(request.process_id, Resource.EXECUTOR, "execute", "deepseek").allowed:
             return ControlResult(True, False, "deepseek_capability_denied")
         try:
-            handle = WorkspaceHandle(request.workspace_id, request.process_id, "local")
-            path = self.workspaces.path_for(handle, request.process_id)
-            if request.workspace_path.resolve() != path:
-                raise ValueError("workspace mismatch")
-            native = request.spec.metadata.get("deepseek", {})
-            if not isinstance(native, dict) or set(native) - {"model", "provider"}:
-                raise ValueError("invalid options")
-            if any(not isinstance(value, str) or not value for value in native.values()):
-                raise ValueError("invalid options")
-            sdk = self.sdk or importlib.import_module("deepseek_harness")
+            verify_workspace(self.workspaces, request)
+            native = extract_sdk_options(request.spec.metadata, "deepseek", _ALLOWED_OPTIONS)
+            sdk_mod = self.sdk or importlib.import_module("deepseek_harness")
             self.home_root.mkdir(parents=True, exist_ok=True)
         except (ImportError, OSError, ValueError, TypeError):
             return ControlResult(True, False, "deepseek_unavailable")
+
         self.requests[request.attempt_id] = request
         self.tasks[request.attempt_id] = asyncio.create_task(
-            asyncio.to_thread(self._run, request, sdk, native))
+            asyncio.to_thread(self._execute_sync, request, sdk_mod, native)
+        )
         return ControlResult(True, True, "started")
 
-    def _run(self, request: ExecutionRequest, sdk: Any, native: dict[str, Any]) -> Outcome:
+    def _execute_sync(self, request: ExecutionRequest, sdk_mod: Any, native: dict[str, str]) -> Outcome:
         try:
-            with tempfile.TemporaryDirectory(dir=self.home_root) as home:
-                with sdk.DeepSeekHarness(cwd=str(request.workspace_path),
-                                         runtime_cwd=str(request.workspace_path),
-                                         dsh_home=home, profile="sdk-minimal",
-                                         env=request.spec.environment, **native) as harness:
-                    result = harness.run(json.dumps({"objective": request.spec.objective,
-                                                     "inputs": request.spec.inputs}),
-                                         session_id=request.attempt_id)
-                status = {"completed": OutcomeStatus.COMPLETED, "error": OutcomeStatus.FAILED}.get(
-                    result.finish_reason, OutcomeStatus.PARTIAL)
-                outcome = Outcome(status, "deepseek_" + (result.finish_reason or "incomplete"),
-                                  result.final_response)
+            ws_text = str(request.workspace_path)
+            with tempfile.TemporaryDirectory(dir=self.home_root) as dsh_home:
+                with sdk_mod.DeepSeekHarness(
+                    cwd=ws_text,
+                    runtime_cwd=ws_text,
+                    dsh_home=dsh_home,
+                    profile="sdk-minimal",
+                    env=request.spec.environment,
+                    **native,
+                ) as harness:
+                    run_result = harness.run(encode_prompt(request), session_id=request.attempt_id)
+            finish = run_result.finish_reason
+            status = _FINISH_STATUS.get(finish, OutcomeStatus.PARTIAL)
+            outcome = Outcome(status, f"deepseek_{finish or 'incomplete'}", run_result.final_response)
         except Exception:
             outcome = Outcome(OutcomeStatus.UNAVAILABLE, "deepseek_transport_error", retryable=True)
         self.results[request.attempt_id] = outcome
         return outcome
 
     async def collect_result(self, attempt_id: str) -> Outcome:
-        if attempt_id not in self.tasks:
-            return Outcome(OutcomeStatus.UNAVAILABLE, "attempt_not_found")
-        return await asyncio.shield(self.tasks[attempt_id])
+        return await collect_task(self.tasks, attempt_id)
 
     async def cancel(self, attempt_id: str) -> ControlResult:
         return ControlResult(False, False, "cancel_unavailable")
