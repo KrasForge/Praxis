@@ -1,12 +1,13 @@
-"""Operator commands: ``python -m praxis.host {token,check,serve,retention,worker}``."""
-
 import argparse
+import asyncio
+from collections.abc import Sequence
 import importlib
 import logging
+import os
+from pathlib import Path
 import ssl
 import sys
-from collections.abc import Sequence
-from pathlib import Path
+from typing import Any
 
 from praxis.host.auth import new_token
 from praxis.host.config import HostConfigError, load_host_config
@@ -14,22 +15,16 @@ from praxis.host.config import HostConfigError, load_host_config
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m praxis.host", description="Praxis host for Modulo and Noesis")
-    commands = parser.add_subparsers(dest="command", required=True)
-    token = commands.add_parser("token", help="generate a client token and the digest for the config")
-    token.add_argument("--client", required=True, help="client id the token is for")
-    check = commands.add_parser("check", help="validate the host config and referenced files")
-    check.add_argument("--config", type=Path, required=True)
-    serve = commands.add_parser("serve", help="serve the control plane with uvicorn")
-    serve.add_argument("--config", type=Path, required=True)
-    retention = commands.add_parser("retention", help="report or apply the [retention] policy once")
-    retention.add_argument("--config", type=Path, required=True)
-    retention.add_argument("--apply", action="store_true", help="remove and journal (stop the controller first); without it nothing changes")
-    worker = commands.add_parser("worker", help="run a remote worker that registers at a host")
-    worker.add_argument("--config", type=Path, required=True)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("token", help="generate a client token and the digest for the config").add_argument("--client", required=True)
+    for name in ("check", "serve", "worker"):
+        sub.add_parser(name).add_argument("--config", type=Path, required=True)
+    ret_p = sub.add_parser("retention")
+    ret_p.add_argument("--config", type=Path, required=True)
+    ret_p.add_argument("--apply", action="store_true")
     args = parser.parse_args(argv)
     if args.command == "worker":
         return run_worker(args.config)
-
     if args.command == "token":
         value, digest = new_token()
         print(f"token for {args.client} (give to the client once; it is not stored):\n  {value}", file=sys.stderr)
@@ -42,14 +37,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     files = [config.server.tls_certfile, config.server.tls_keyfile, config.server.tls_client_ca]
     if config.noesis is not None:
-        files += [config.noesis.token_file, config.noesis.ca_file, config.noesis.client_certfile,
-                  config.noesis.client_keyfile]
-    for entry in config.effects:
-        files += [entry.token_file, entry.ca_file, entry.client_certfile, entry.client_keyfile]
-    for remote in () if config.remote is None else config.remote.workers:
-        files += [remote.ca_file, remote.client_certfile, remote.client_keyfile]
-    missing = [name for name in dict.fromkeys(files) if name is not None and not Path(name).is_file()]
-    missing += [path for entry in config.effects for _, path in entry.repositories if not Path(path).is_dir()]
+        files += [config.noesis.token_file, config.noesis.ca_file, config.noesis.client_certfile, config.noesis.client_keyfile]
+    for e in config.effects:
+        files += [e.token_file, e.ca_file, e.client_certfile, e.client_keyfile]
+    for w in () if config.remote is None else config.remote.workers:
+        files += [w.ca_file, w.client_certfile, w.client_keyfile]
+    missing = [n for n in dict.fromkeys(files) if n is not None and not Path(n).is_file()]
+    missing += [p for e in config.effects for _, p in e.repositories if not Path(p).is_dir()]
     if missing:
         print("missing files: " + ", ".join(missing), file=sys.stderr)
         return 2
@@ -57,16 +51,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not config.retention.enabled:
             print("no [retention] policy: set workspace_days or canonical_revisions", file=sys.stderr)
             return 2
-        from praxis.host.app import retention_sweep
+        from praxis.host.app import ControllerLocked, acquire_controller, release_controller, retention_sweep
         from praxis.storage.sqlite import SQLiteStore
         from praxis.workspaces.local import LocalWorkspaces
         root = Path(config.data_dir).resolve()
         if not (root / "runtime.db").is_file():
             print(f"no runtime database under {root}", file=sys.stderr)
             return 2
-        from praxis.host.app import ControllerLocked, acquire_controller, release_controller
         try:
-            # Applying removes files; only a stopped controller may do that (ADR 0004).
             lock = acquire_controller(root) if args.apply else None
         except ControllerLocked as exc:
             print(f"{exc}; stop it before --apply", file=sys.stderr)
@@ -80,61 +72,48 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(report.to_json())
         return 0
     if args.command == "check":
-        tls = ("mutual TLS" if config.server.tls_client_ca else "TLS" if config.server.tls
-               else "TLS terminated upstream" if config.server.tls_terminated_upstream else "loopback only")
-        publication = "disabled" if config.noesis is None else config.noesis.publication
-        domains = ("" if config.noesis is None or config.noesis.context_domains is None
-                   else f", context domains {', '.join(sorted(config.noesis.context_domains))}")
-        effects = (f", {len(config.effect_policy)} effect rule(s), adapters for "
-                   f"{', '.join(e.kind for e in config.effects) or 'no kinds'}")
+        tls = (
+            "mutual TLS" if config.server.tls_client_ca else "TLS" if config.server.tls
+            else "TLS terminated upstream" if config.server.tls_terminated_upstream else "loopback only"
+        )
+        pub = "disabled" if config.noesis is None else config.noesis.publication
+        domains = "" if config.noesis is None or config.noesis.context_domains is None else f", context domains {', '.join(sorted(config.noesis.context_domains))}"
+        effs = f", {len(config.effect_policy)} effect rule(s), adapters for {', '.join(e.kind for e in config.effects) or 'no kinds'}"
         from praxis.host.app import controller_running
         running = controller_running(Path(config.data_dir).resolve())
-        print(f"ok: {len(config.clients)} client(s), {tls}, Noesis publication {publication}{domains}{effects}, "
-              f"controller {'running' if running else 'not running'}")
+        print(f"ok: {len(config.clients)} client(s), {tls}, Noesis publication {pub}{domains}{effs}, controller {'running' if running else 'not running'}")
         return 0
     try:
         uvicorn = importlib.import_module("uvicorn")
     except ImportError:
         print("serve requires an ASGI server: uv run --with uvicorn python -m praxis.host serve ...", file=sys.stderr)
         return 2
-    from praxis.host.app import build_host
-
-    # Reloads, publication retries and admission rejections are operator signals.
+    from praxis.host.app import ControllerLocked, build_host
     handler = logging.StreamHandler()
     handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s: %(message)s"))
-    praxis_logger = logging.getLogger("praxis")
-    praxis_logger.addHandler(handler)
-    praxis_logger.setLevel(logging.INFO)
-    praxis_logger.propagate = False
-    from praxis.host.app import ControllerLocked
+    plog = logging.getLogger("praxis")
+    plog.addHandler(handler)
+    plog.setLevel(logging.INFO)
+    plog.propagate = False
     try:
         host = build_host(config, config_path=args.config)
     except ControllerLocked as exc:
         print(exc, file=sys.stderr)
         return 2
-    server = config.server
-    settings = uvicorn.Config(host.app, host=server.host, port=server.port, lifespan="on", server_header=False,
-                              proxy_headers=server.tls_terminated_upstream,
-                              ssl_certfile=server.tls_certfile, ssl_keyfile=server.tls_keyfile,
-                              ssl_ca_certs=server.tls_client_ca,
-                              ssl_cert_reqs=ssl.CERT_REQUIRED if server.tls_client_ca else ssl.CERT_NONE)
+    srv = config.server
+    settings = _uvicorn_config(uvicorn, host.app, srv, lifespan="on", proxy_headers=srv.tls_terminated_upstream)
     settings.load()
-    # SIGHUP builds a fresh context from the current files; new handshakes switch to it,
-    # and open connections from a client CA that was removed are closed.
     host.server_ssl = settings.ssl
-    server_instance = uvicorn.Server(settings)
-    host.connections = lambda: [getattr(c, "transport") for c in server_instance.server_state.connections
-                                if getattr(c, "transport", None) is not None]
+    inst = uvicorn.Server(settings)
+    host.connections = lambda: [getattr(c, "transport") for c in inst.server_state.connections if getattr(c, "transport", None) is not None]
     try:
-        server_instance.run()
+        inst.run()
     finally:
         host.close()
     return 0
 
 
 def run_worker(path: Path) -> int:
-    import asyncio
-    import os
     from praxis.host.remote import HostWorker, RemoteConfigError, load_worker_config
     try:
         uvicorn = importlib.import_module("uvicorn")
@@ -151,11 +130,7 @@ def run_worker(path: Path) -> int:
     async def serve() -> None:
         await node.register()
         node.start_heartbeats()
-        server = config.server
-        settings = uvicorn.Config(node.app(), host=server.host, port=server.port, lifespan="off", server_header=False,
-                                  ssl_certfile=server.tls_certfile, ssl_keyfile=server.tls_keyfile,
-                                  ssl_ca_certs=server.tls_client_ca,
-                                  ssl_cert_reqs=ssl.CERT_REQUIRED if server.tls_client_ca else ssl.CERT_NONE)
+        settings = _uvicorn_config(uvicorn, node.app(), config.server, lifespan="off")
         try:
             await uvicorn.Server(settings).serve()
         finally:
@@ -163,6 +138,15 @@ def run_worker(path: Path) -> int:
 
     asyncio.run(serve())
     return 0
+
+
+def _uvicorn_config(uvicorn: Any, app: Any, srv: Any, *, lifespan: str, proxy_headers: bool = False) -> Any:
+    ca = srv.tls_client_ca
+    return uvicorn.Config(
+        app, host=srv.host, port=srv.port, lifespan=lifespan, server_header=False, proxy_headers=proxy_headers,
+        ssl_certfile=srv.tls_certfile, ssl_keyfile=srv.tls_keyfile, ssl_ca_certs=ca,
+        ssl_cert_reqs=ssl.CERT_REQUIRED if ca else ssl.CERT_NONE,
+    )
 
 
 if __name__ == "__main__":

@@ -1,10 +1,13 @@
 """Offline examples: uv run python examples/demo.py. No provider calls or publication."""
+
 import asyncio
 import json
 import sys
+from collections.abc import AsyncIterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from typing import Any
 
 from praxis.api.service import ControlPlane
 from praxis.executors.claude import ClaudeExecutor
@@ -25,96 +28,98 @@ from praxis.workspaces.local import LocalWorkspaces
 from praxis.workspaces.transaction import CanonicalDirectory
 
 
-async def demo(root):
-    workspaces = LocalWorkspaces(root / "workspaces")
-    store = SQLiteStore(root / "runtime.db")
-    authority = Authority(execution_defaults=frozenset({"local", "fake", "claude"}))
-    class Result(SimpleNamespace):
-        pass
-    async def query(**kwargs):
-        yield Result(subtype="success", is_error=False, result="fixture agent answer")
-    sdk = SimpleNamespace(query=query, ResultMessage=Result, ClaudeAgentOptions=lambda **kw: kw)
-    kernel = Kernel(store, workspaces, {
-        "local": LocalProcessExecutor(workspaces), "fake": FakeExecutor(),
-        # Fixture SDK has no native tools; live SDKs require an independently isolated worker.
-        "claude": ClaudeExecutor(workspaces, authority, sdk, isolated_worker=True),
-    }, authority=authority)
+def _write(name: str, text: str) -> list[str]:
+    return [sys.executable, "-c", f"from pathlib import Path; Path({name!r}).write_text({text!r})"]
+
+
+def _approved(kernel: Kernel, pid: str) -> bool:
+    v = kernel.result(pid).verification
+    return v is not None and v.approved
+
+
+class _Res(SimpleNamespace):
+    pass
+
+
+class _Noesis:
+    async def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        return {"contract": "noesis-kb-v1", "domain": "docs", "as_of_ms": 1784700000000,
+                "data": [{"id": "document-1", "title": "Evidence", "content": "source text"}]}
+
+
+async def demo(root: Path) -> None:
+    ws, store = LocalWorkspaces(root / "workspaces"), SQLiteStore(root / "runtime.db")
+    auth = Authority(execution_defaults=frozenset({"local", "fake", "claude"}))
+
+    async def query(**_kw: Any) -> AsyncIterator[_Res]:
+        yield _Res(subtype="success", is_error=False, result="fixture agent answer")
+
+    sdk = SimpleNamespace(query=query, ResultMessage=_Res, ClaudeAgentOptions=lambda **kw: kw)
+    kernel = Kernel(store, ws, {"local": LocalProcessExecutor(ws), "fake": FakeExecutor(),
+                                "claude": ClaudeExecutor(ws, auth, sdk, isolated_worker=True)}, authority=auth)
+
+    async def run(pid: str) -> None:
+        kernel.start(pid)
+        await kernel.tasks[pid]
+
     canonical = CanonicalDirectory(root / "canonical")
-    spec = ProcessSpec("write verified artifact", "local", inputs={"argv": [sys.executable, "-c",
-        "from pathlib import Path; Path('answer.txt').write_text('verified output')"]},
-        contract={"required_outputs": ["answer.txt"]})
-    process = kernel.create(spec, canonical=canonical)
-    authority.issue(process.process_id, Resource.FILESYSTEM, frozenset({"read", "write"}), str(canonical.root))
-    authority.issue(process.process_id, Resource.WORKSPACE, frozenset({"commit"}), process.process_id)
-    kernel.start(process.process_id)
-    await kernel.tasks[process.process_id]
-    assert kernel.result(process.process_id).verification.approved
-    assert (canonical.path / "answer.txt").read_text() == "verified output"
+    proc = kernel.create(ProcessSpec("write verified artifact", "local", inputs={"argv": _write("answer.txt", "verified output")},
+                                     contract={"required_outputs": ["answer.txt"]}), canonical=canonical)
+    auth.issue(proc.process_id, Resource.FILESYSTEM, frozenset({"read", "write"}), str(canonical.root))
+    auth.issue(proc.process_id, Resource.WORKSPACE, frozenset({"commit"}), proc.process_id)
+    await run(proc.process_id)
+    assert _approved(kernel, proc.process_id) and (canonical.path / "answer.txt").read_text() == "verified output"
     print("local execution and verified commit: passed")
 
-    first = kernel.create(ProcessSpec("prerequisite", "fake"))
-    second = kernel.create(ProcessSpec("dependent", "fake"))
-    graph = ProcessGraph(frozenset({first.process_id, second.process_id}), (Dependency(first.process_id, second.process_id),))
-    GraphStore(store).create(graph, first.process_id)
-    for identity in graph.topological():
-        states = {pid: kernel.processes[pid].state for pid in graph.nodes}
-        assert graph.resolve(identity, states).state == "runnable"
-        kernel.start(identity)
-        await kernel.tasks[identity]
+    a, b = kernel.create(ProcessSpec("prerequisite", "fake")).process_id, kernel.create(ProcessSpec("dependent", "fake")).process_id
+    graph, graphs = ProcessGraph(frozenset({a, b}), (Dependency(a, b),)), GraphStore(store)
+    graphs.create(graph, a)
+    for pid in graph.topological():
+        assert graph.resolve(pid, {n: kernel.processes[n].state for n in graph.nodes}).state == "runnable"
+        await run(pid)
     print("persisted graph dependencies: passed")
 
-    agent = kernel.create(ProcessSpec("fixture agent", "claude"))
-    kernel.start(agent.process_id)
-    await kernel.tasks[agent.process_id]
-    assert kernel.result(agent.process_id).outcome.stdout == "fixture agent answer"
+    agent = kernel.create(ProcessSpec("fixture agent", "claude")).process_id
+    await run(agent)
+    assert kernel.result(agent).outcome.stdout == "fixture agent answer"
     print("agent adapter fixture: passed")
 
-    class NoesisFixture:
-        async def request(self, method, path, body=None):
-            return {"contract": "noesis-kb-v1", "domain": "docs", "as_of_ms": 1784700000000,
-                    "data": [{"id": "document-1", "title": "Evidence", "content": "source text"}]}
-    context = await NoesisContextProvider(NoesisFixture()).query(ContextRequest("evidence", (("domain", "docs"),)))
-    assert context.items[0].source_id == "document-1"
+    ctx = await NoesisContextProvider(_Noesis()).query(ContextRequest("evidence", (("domain", "docs"),)))
+    assert ctx.items[0].source_id == "document-1"
     print("Noesis contract fixture: passed")
 
-    # A plan is ordinary verified output: validated, then materialized by a person (ADR 0003).
     kernel.validators["plan"] = PlanValidator(lambda: kernel.executors, kernel.budgets.limits.get, lambda: ())
-    write = "from pathlib import Path; Path('out').write_text('ok')"
-    step = {"executor": "local", "contract": {"required_outputs": ["out"]},
-            "inputs": {"argv": [sys.executable, "-c", write]}}
+    step = {"executor": "local", "contract": {"required_outputs": ["out"]}, "inputs": {"argv": _write("out", "ok")}}
     plan = {"schema": "praxis.plan", "schema_version": 1,
-            "nodes": [{"key": "build", "spec": {"objective": "build", **step}},
-                      {"key": "check", "spec": {"objective": "check", **step}}],
+            "nodes": [{"key": k, "spec": {"objective": k, **step}} for k in ("build", "check")],
             "dependencies": [{"prerequisite": "build", "dependent": "check"}]}
-    planner = kernel.create(ProcessSpec("plan the work", "local", inputs={"argv": [sys.executable, "-c",
-        f"from pathlib import Path; Path('plan.json').write_text({json.dumps(plan)!r})"]},
-        contract={"required_outputs": ["plan.json"], "validators": [{"check_id": "plan", "validator": "plan"}]}))
-    kernel.start(planner.process_id)
-    await kernel.tasks[planner.process_id]
-    assert kernel.result(planner.process_id).verification.approved
-    planning = PlanMaterializer(kernel, GraphStore(store), lambda: ())
-    nodes = planning.materialize(planner.process_id, "demo", None)["nodes"]
-    await planning.advance(planner.process_id)
+    planner = kernel.create(ProcessSpec(
+        "plan the work", "local", inputs={"argv": _write("plan.json", json.dumps(plan))},
+        contract={"required_outputs": ["plan.json"], "validators": [{"check_id": "plan", "validator": "plan"}]},
+    )).process_id
+    await run(planner)
+    assert _approved(kernel, planner)
+    planning = PlanMaterializer(kernel, graphs, lambda: ())
+    nodes = planning.materialize(planner, "demo", None)["nodes"]
+    await planning.advance(planner)
     await kernel.tasks[nodes["build"]]
-    for _ in range(500):  # the host advances the graph when build finishes
+    for _ in range(500):
         if nodes["check"] in kernel.tasks:
             break
         await asyncio.sleep(0.01)
     await kernel.tasks[nodes["check"]]
-    assert all(kernel.processes[node].state.value == "completed" for node in nodes.values())
+    assert all(kernel.processes[n].state.value == "completed" for n in nodes.values())
     print("verified plan materialized and run: passed")
 
-    # Modulo consumes these same inspection/event shapes over the authenticated HTTP API.
     service = ControlPlane(kernel)
-    view = service.inspect(process.process_id)
-    assert view["result"]["verification"]["approved"]
-    assert service.events(process.process_id)
+    assert service.inspect(proc.process_id)["result"]["verification"]["approved"] and service.events(proc.process_id)
     print("Modulo inspection contract: passed")
+
     store.close()
     reopened = SQLiteStore(root / "runtime.db")
-    recovered = Kernel(reopened, workspaces, {"fake": FakeExecutor()})
+    recovered = Kernel(reopened, ws, {"fake": FakeExecutor()})
     recovered.recover_records()
-    assert recovered.result(process.process_id).verification.approved
+    assert _approved(recovered, proc.process_id)
     reopened.close()
     print("restart inspection: passed")
 

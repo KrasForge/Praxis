@@ -1,16 +1,8 @@
-"""Ed25519 (RFC 8032) in the standard library, for verifying signed approval decisions.
-
-Praxis keeps zero runtime dependencies, so this follows the RFC 8032 reference algorithm (section
-6) directly. It is used to *verify* signatures of decision statements a trusted signer (Modulo)
-produced; ``sign`` exists for tests and tools. It is not constant time and must not hold
-long-lived secret keys in a host.
-"""
-
 import hashlib
 
-P = 2 ** 255 - 19
-L = 2 ** 252 + 27742317777372353535851937790883648493
-SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")  # SubjectPublicKeyInfo for an Ed25519 key
+P = 2**255 - 19
+L = 2**252 + 27742317777372353535851937790883648493
+SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
 
 
 def _inv(x: int) -> int:
@@ -32,13 +24,13 @@ def _add(p: Point, q: Point) -> Point:
 
 
 def _mul(scalar: int, point: Point) -> Point:
-    result: Point = (0, 1, 1, 0)
+    res: Point = (0, 1, 1, 0)
     while scalar > 0:
         if scalar & 1:
-            result = _add(result, point)
+            res = _add(res, point)
         point = _add(point, point)
         scalar >>= 1
-    return result
+    return res
 
 
 def _equal(p: Point, q: Point) -> bool:
@@ -56,9 +48,7 @@ def _recover_x(y: int, sign: int) -> int | None:
         x = x * SQRT_M1 % P
     if (x * x - x2) % P != 0:
         return None
-    if (x & 1) != sign:
-        x = P - x
-    return x
+    return P - x if (x & 1) != sign else x
 
 
 _GY = 4 * _inv(5) % P
@@ -71,42 +61,35 @@ def _decompress(data: bytes) -> Point | None:
     if len(data) != 32:
         return None
     y = int.from_bytes(data, "little")
-    sign = y >> 255
-    y &= (1 << 255) - 1
-    x = _recover_x(y, sign)
-    return None if x is None else (x, y, 1, x * y % P)
+    x = _recover_x(y & ((1 << 255) - 1), y >> 255)
+    return None if x is None else (x, y & ((1 << 255) - 1), 1, x * (y & ((1 << 255) - 1)) % P)
 
 
 def _compress(point: Point) -> bytes:
     zinv = _inv(point[2])
     x, y = point[0] * zinv % P, point[1] * zinv % P
-    return int.to_bytes(y | ((x & 1) << 255), 32, "little")
+    return (y | ((x & 1) << 255)).to_bytes(32, "little")
 
 
 def _hash_int(data: bytes) -> int:
     return int.from_bytes(hashlib.sha512(data).digest(), "little")
 
 
+def _secret(seed: bytes) -> tuple[int, bytes]:
+    digest = hashlib.sha512(seed).digest()
+    scalar = (int.from_bytes(digest[:32], "little") & ((1 << 254) - 8)) | (1 << 254)
+    return scalar, digest[32:]
+
+
 def verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
     if len(public_key) != 32 or len(signature) != 64:
         return False
-    a = _decompress(public_key)
-    r = _decompress(signature[:32])
-    if a is None or r is None:
-        return False
+    a, r = _decompress(public_key), _decompress(signature[:32])
     s = int.from_bytes(signature[32:], "little")
-    if s >= L:
+    if a is None or r is None or s >= L:
         return False
     h = _hash_int(signature[:32] + public_key + message) % L
     return _equal(_mul(s, G), _add(r, _mul(h, a)))
-
-
-def _secret(seed: bytes) -> tuple[int, bytes]:
-    digest = hashlib.sha512(seed).digest()
-    scalar = int.from_bytes(digest[:32], "little")
-    scalar &= (1 << 254) - 8
-    scalar |= 1 << 254
-    return scalar, digest[32:]
 
 
 def public_key(seed: bytes) -> bytes:
@@ -116,17 +99,15 @@ def public_key(seed: bytes) -> bytes:
 
 
 def sign(seed: bytes, message: bytes) -> bytes:
-    """Sign ``message`` with a 32-byte seed (tests and tools only)."""
     scalar, prefix = _secret(seed)
-    public = _compress(_mul(scalar, G))
+    pub = _compress(_mul(scalar, G))
     r = _hash_int(prefix + message) % L
-    encoded_r = _compress(_mul(r, G))
-    h = _hash_int(encoded_r + public + message) % L
-    return encoded_r + int.to_bytes((r + h * scalar) % L, 32, "little")
+    enc_r = _compress(_mul(r, G))
+    h = _hash_int(enc_r + pub + message) % L
+    return enc_r + ((r + h * scalar) % L).to_bytes(32, "little")
 
 
 def raw_public_key(spki_der: bytes) -> bytes:
-    """The 32-byte key inside an Ed25519 SubjectPublicKeyInfo DER encoding."""
     if len(spki_der) != 44 or not spki_der.startswith(SPKI_PREFIX):
         raise ValueError("not an Ed25519 SubjectPublicKeyInfo")
     return spki_der[12:]

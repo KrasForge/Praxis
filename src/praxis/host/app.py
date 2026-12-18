@@ -1,55 +1,49 @@
-"""Production host wiring Praxis to Modulo (HTTP clients) and Noesis (knowledge).
-
-``build_host`` owns every host decision the kernel deliberately leaves out: the executor
-registry, execution defaults, the Noesis transport and its TLS material, the publication
-trigger, and client authentication. ``create_app`` is the ASGI factory for servers.
-"""
-
 import asyncio
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 import fcntl
 import json
 import logging
 import os
+from pathlib import Path
 import signal
 import ssl
-from collections.abc import Awaitable, Callable, Iterable, Mapping
-from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
+from praxis._shared import client_ssl_context, read_secret_token
 from praxis.api.asgi import Application, Receive, Send
 from praxis.api.auth import Actor
 from praxis.api.service import APIError, ControlPlane, receipt_dict
+from praxis.effects import require_reconcilable
 from praxis.executors.fake import FakeExecutor
 from praxis.executors.local import LocalProcessExecutor
 from praxis.executors.protocol import Executor
-from praxis.host.auth import HostSecurity
 from praxis.host import decisions
-from praxis.host.remote import RemoteRuntime, build_remote
-from praxis.remote.asgi import WorkerApplication
+from praxis.host.auth import HostSecurity
 from praxis.host.config import HostConfig, HostConfigError, NoesisConfig, load_host_config
 from praxis.host.effects import HostEffects, build_adapters
 from praxis.host.limits import Limiter, Rejection
-from praxis.host.publisher import TARGET, Publisher, PublicationWorker, result_payload
+from praxis.host.publisher import TARGET, PublicationWorker, Publisher, result_payload
+from praxis.host.remote import RemoteRuntime, build_remote
 from praxis.kernel.authority import Authority
-from praxis.effects import require_reconcilable
-from praxis.kernel.effect_service import EffectAdapter, EffectService
 from praxis.kernel.capabilities import Resource
+from praxis.kernel.effect_service import EffectAdapter, EffectService
 from praxis.kernel.effects import Effect, EffectKind, EffectStatus
-from praxis.kernel.planning import PlanMaterializer, PlanningError
-from praxis.storage.graphs import GraphStore
-from praxis.validators.command import CommandValidator
-from praxis.validators.noesis import NoesisBundleValidator
-from praxis.validators.plan import AllowedGrant, PlanValidator
 from praxis.kernel.lifecycle import TERMINAL
+from praxis.kernel.planning import PlanMaterializer, PlanningError
 from praxis.kernel.runtime import Kernel
 from praxis.knowledge.context import ContextProvider, ContextRequest, ContextResponse
 from praxis.knowledge.noesis import NoesisContextProvider
 from praxis.knowledge.policy import PublicationService
 from praxis.knowledge.publication import NoesisExporter, NoesisMemoryExporter
 from praxis.observability.redaction import RedactionPolicy
+from praxis.remote.asgi import WorkerApplication
+from praxis.storage.graphs import GraphStore
 from praxis.storage.sqlite import SQLiteStore
 from praxis.transport.http import HTTPTransport, JSONTransport
+from praxis.validators.command import CommandValidator
+from praxis.validators.noesis import NoesisBundleValidator
+from praxis.validators.plan import AllowedGrant, PlanValidator
 from praxis.workspaces.local import LocalWorkspaces
 from praxis.workspaces.retention import RetentionPolicy, RetentionReport, sweep
 
@@ -59,24 +53,25 @@ PUBLICATION_STATUS = {"accepted": 200, "duplicate": 200, "rejected": 409, "unava
 
 
 class HostControlPlane(ControlPlane):
-    """Submission also records publication intent for clients allowed to publish."""
-
-    def __init__(self, kernel: Kernel, effects: EffectService, config: HostConfig,
-                 publisher: Publisher | None, policy: HostEffects | None = None,
-                 planning: PlanMaterializer | None = None, owner: Callable[[str], str | None] | None = None):
-        super().__init__(kernel, effects)
-        self.config = config
-        self.publisher = publisher
-        self.policy = policy
-        self.planning = planning
-        self.owner = owner
-
     remote: RemoteRuntime | None = None
+
+    def __init__(
+        self,
+        kernel: Kernel,
+        effects: EffectService,
+        config: HostConfig,
+        publisher: Publisher | None,
+        policy: HostEffects | None = None,
+        planning: PlanMaterializer | None = None,
+        owner: Callable[[str], str | None] | None = None,
+    ):
+        super().__init__(kernel, effects)
+        self.config, self.publisher, self.policy, self.planning, self.owner = config, publisher, policy, planning, owner
 
     def start_process(self, process_id: str) -> None:
         executor = self.kernel.processes[process_id].spec.executor
         if self.remote is not None and executor in self.remote.config.executors:
-            self.remote.start(process_id, executor)  # placed on a live worker (issue #297)
+            self.remote.start(process_id, executor)
         else:
             super().start_process(process_id)
 
@@ -94,7 +89,6 @@ class HostControlPlane(ControlPlane):
         return {"process_id": process_id, **result, "started": started}
 
     async def decide_effect(self, effect_id: str, data: dict[str, Any], actor: str) -> tuple[int, dict[str, Any]]:
-        """Apply a reviewer's signed decision (PRAXIS-02); see ``praxis.host.decisions``."""
         if not self.config.decision_signers or self.effects is None:
             raise APIError(503, "signed_decisions_unavailable")
         effects = self.effects
@@ -105,30 +99,35 @@ class HostControlPlane(ControlPlane):
         key = signed.fields["idempotencyKey"]
         store = self.kernel.records
         async with self.operation_locks.setdefault("decision:" + effect_id, asyncio.Lock()):
-            with store._transaction() as connection:  # type: ignore[union-attr]
-                connection.execute("CREATE TABLE IF NOT EXISTS host_effect_decisions (idempotency_key TEXT PRIMARY KEY, "
-                                   "effect_id TEXT NOT NULL, statement_digest TEXT NOT NULL, status INTEGER NOT NULL, "
-                                   "response TEXT NOT NULL)")
-                row = connection.execute("SELECT effect_id, statement_digest, status, response FROM host_effect_decisions "
-                                         "WHERE idempotency_key=?", (key,)).fetchone()
+            with store._transaction() as conn:  # type: ignore[union-attr]
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS host_effect_decisions "
+                    "(idempotency_key TEXT PRIMARY KEY, effect_id TEXT NOT NULL, statement_digest TEXT NOT NULL, "
+                    "status INTEGER NOT NULL, response TEXT NOT NULL)"
+                )
+                row = conn.execute(
+                    "SELECT effect_id, statement_digest, status, response FROM host_effect_decisions WHERE idempotency_key=?",
+                    (key,),
+                ).fetchone()
             if row is not None:
                 if row[0] != effect_id or row[1] != signed.statement_digest:
                     raise APIError(409, "decision_idempotency_conflict")
-                return int(row[2]), json.loads(row[3])  # a replay: the stored receipt, nothing executes again
+                return int(row[2]), json.loads(row[3])
             try:
                 effect = effects.load(effect_id)
             except ValueError:
                 raise APIError(404, "effect_not_found") from None
-            process = self.kernel.processes.get(effect.process_id)
-            if process is None or process.attempt_id != effect.attempt_id:
+            proc = self.kernel.processes.get(effect.process_id)
+            if proc is None or proc.attempt_id != effect.attempt_id:
                 raise APIError(409, "stale_process_attempt")
             settled = effect.status in {EffectStatus.APPROVED, EffectStatus.APPLYING, EffectStatus.APPLIED}
             if not settled:
                 try:
                     decision = decisions.bind(signed, effect)
-                    effect = effects.resolve_approval(effect_id, effect.version, decision.approved,
-                                                           actor=decision.actor, reason=decision.reason,
-                                                           expires_at=self.approval_expiry(effect))
+                    effect = effects.resolve_approval(
+                        effect_id, effect.version, decision.approved,
+                        actor=decision.actor, reason=decision.reason, expires_at=self.approval_expiry(effect),
+                    )
                 except decisions.DecisionError as exc:
                     raise APIError(exc.status, exc.code) from None
                 except PermissionError:
@@ -136,67 +135,60 @@ class HostControlPlane(ControlPlane):
                 except (ValueError, TypeError, KeyError):
                     raise APIError(409, "approval_rejected") from None
             else:
-                # Re-driving after a crash: the statement must name this effect, approve it, and come
-                # from the person whose approval is on record.
                 try:
                     decision = decisions.bind(signed, effect, revision=False)
                 except decisions.DecisionError as exc:
                     raise APIError(exc.status, exc.code) from None
-                recorded = {record.actor for record in effects.approvals(effect_id) if record.decision == "approved"}
+                recorded = {r.actor for r in effects.approvals(effect_id) if r.decision == "approved"}
                 if not decision.approved or decision.actor not in recorded:
                     raise APIError(409, "effect_already_decided")
             receipt = None
             if effect.status == EffectStatus.APPROVED or (settled and effect.status != EffectStatus.REJECTED):
                 receipt = await effects.apply(effect_id, effect.version)
             current = effects.load(effect_id)
-            body = {"process_id": current.process_id, "effect": json.loads(current.to_json()),
-                    "receipt": None if receipt is None else receipt_dict(receipt),
-                    "decision": {"decision_id": signed.fields["decisionId"], "idempotency_key": key,
-                                 "actor": f"{signed.signer.client}/{signed.fields['actor']}",
-                                 "outcome": signed.fields["outcome"]}}
-            status = 200
+            body = {
+                "process_id": current.process_id,
+                "effect": json.loads(current.to_json()),
+                "receipt": None if receipt is None else receipt_dict(receipt),
+                "decision": {
+                    "decision_id": signed.fields["decisionId"],
+                    "idempotency_key": key,
+                    "actor": f"{signed.signer.client}/{signed.fields['actor']}",
+                    "outcome": signed.fields["outcome"],
+                },
+            }
             if current.status in {EffectStatus.APPLIED, EffectStatus.REJECTED, EffectStatus.FAILED}:
-                # Only settled outcomes are stored; an uncertain one is re-driven by the next replay.
-                with store._transaction() as connection:  # type: ignore[union-attr]
-                    connection.execute("INSERT INTO host_effect_decisions VALUES (?,?,?,?,?)",
-                                       (key, effect_id, signed.statement_digest, status, json.dumps(body)))
-            return status, body
+                with store._transaction() as conn:  # type: ignore[union-attr]
+                    conn.execute(
+                        "INSERT INTO host_effect_decisions VALUES (?,?,?,?,?)",
+                        (key, effect_id, signed.statement_digest, 200, json.dumps(body)),
+                    )
+            return 200, body
 
     def approval_expiry(self, effect: Effect) -> str | None:
         return None if self.policy is None else self.policy.expires_at(effect)
 
     def may_see(self, actor: str | None, effect: Effect) -> bool:
-        """The owner's side sees every pending effect; an approver only those they decide."""
         owner = None if self.owner is None else self.owner(effect.process_id)
         if actor is None or owner is None:
             return True
         client = self.config.client(actor.split("/", 1)[0])
-        if client is not None and "admin" in client.roles:
+        if (client is not None and "admin" in client.roles) or actor == owner or ("/" not in actor and owner.startswith(actor + "/")):
             return True
-        if actor == owner or ("/" not in actor and owner.startswith(actor + "/")):
-            return True  # the submitter, or their client acting as itself
         return self.policy is not None and self.policy.may_decide(actor, effect)
 
-    def submit(self, data: dict[str, Any], idempotency_key: str | None = None, *,
-               actor: str = "kernel") -> dict[str, Any]:
-        response = super().submit(data, idempotency_key, actor=actor)
-        if response["duplicate"] or self.publisher is None or self.config.noesis is None:
-            return response
-        if self.config.noesis.publication != "auto":
-            return response
+    def submit(self, data: dict[str, Any], idempotency_key: str | None = None, *, actor: str = "kernel") -> dict[str, Any]:
+        resp = super().submit(data, idempotency_key, actor=actor)
+        if resp["duplicate"] or self.publisher is None or self.config.noesis is None or self.config.noesis.publication != "auto":
+            return resp
         client = self.config.client(actor.split("/", 1)[0])
-        requested = self.kernel.processes[response["process_id"]].spec.metadata.get(PUBLISH_METADATA, {})
-        # Metadata only states intent; the grant comes from the authenticated client's role.
-        if (client is not None and client.roles & {"publish", "admin"}
-                and isinstance(requested, dict) and requested.get("publish") is True):
-            self.publisher.grant(response["process_id"])
-        return response
+        req = self.kernel.processes[resp["process_id"]].spec.metadata.get(PUBLISH_METADATA, {})
+        if client is not None and client.roles & {"publish", "admin"} and isinstance(req, dict) and req.get("publish") is True:
+            self.publisher.grant(resp["process_id"])
+        return resp
 
 
 class SwappableTransport:
-    """Noesis transport replaced as one reference on reload, so a request never mixes
-    old credentials with a new TLS context."""
-
     def __init__(self, current: JSONTransport):
         self.current = current
 
@@ -205,11 +197,8 @@ class SwappableTransport:
 
 
 class DomainScopedProvider:
-    """Refuses context requests for Noesis domains outside the host allowlist."""
-
     def __init__(self, provider: ContextProvider, domains: frozenset[str] | None):
-        self.provider = provider
-        self.domains = domains
+        self.provider, self.domains = provider, domains
 
     async def query(self, request: ContextRequest) -> ContextResponse:
         if self.domains is not None and dict(request.filters).get("domain") not in self.domains:
@@ -218,23 +207,23 @@ class DomainScopedProvider:
 
 
 class HostApplication:
-    """Adds admission limits, publication, lifespan-managed work and reload to the control plane."""
-
-    def __init__(self, app: Application, security: HostSecurity, publisher: Publisher | None,
-                 worker: PublicationWorker | None, limiter: Limiter | None = None):
-        self.app = app
-        self.security = security
-        self.publisher = publisher
-        self.worker = worker
-        self.limiter = limiter
+    def __init__(
+        self,
+        app: Application,
+        security: HostSecurity,
+        publisher: Publisher | None,
+        worker: PublicationWorker | None,
+        limiter: Limiter | None = None,
+    ):
+        self.app, self.security, self.publisher, self.worker, self.limiter = app, security, publisher, worker, limiter
         self.worker_task: asyncio.Task[None] | None = None
         self.reloader: Callable[[], None] | None = None
-        self.retention: Callable[[], object] | None = None  # one applied sweep
-        self.recovery: list[Callable[[], Awaitable[None]]] = []  # continued once the loop runs
+        self.retention: Callable[[], object] | None = None
+        self.recovery: list[Callable[[], Awaitable[None]]] = []
         self.retention_interval: float | None = None
         self.retention_task: asyncio.Task[None] | None = None
         self.background: set[asyncio.Task[None]] = set()
-        self.workers: Application | WorkerApplication | None = None  # the worker registry, POST /v1/worker
+        self.workers: Application | WorkerApplication | None = None
         self._sighup = False
 
     async def __call__(self, scope: dict[str, Any], receive: Receive, send: Send) -> None:
@@ -248,12 +237,11 @@ class HostApplication:
     async def route(self, scope: dict[str, Any], receive: Receive, send: Send) -> None:
         parts = scope.get("path", "").strip("/").split("/") if scope["type"] == "http" else []
         if parts == ["v1", "worker"] and self.workers is not None:
-            await self.workers(scope, receive, send)  # workers authenticate with their own tokens
-            return
-        if len(parts) == 4 and parts[:2] == ["v1", "processes"] and parts[3] == "publication":
+            await self.workers(scope, receive, send)
+        elif len(parts) == 4 and parts[:2] == ["v1", "processes"] and parts[3] == "publication":
             await self.publication(scope, parts[2], receive, send)
-            return
-        await self.app(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
 
     def actor(self, scope: dict[str, Any]) -> Actor | None:
         headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
@@ -267,13 +255,11 @@ class HostApplication:
         actor = self.actor(scope)
         client = None if actor is None else self.security.client_of(actor)
         if actor is None or client is None or (limiter.config.exempt_admin and "admin" in client.roles):
-            # Unauthenticated requests are answered 401 by the control plane without work.
             await self.route(scope, receive, send)
             return
         parts = scope.get("path", "").strip("/").split("/")
         submit = scope["method"] == "POST" and parts == ["v1", "processes"]
-        stream = scope["method"] == "GET" and len(parts) == 4 and parts[:2] == ["v1", "processes"] \
-            and parts[3] == "events"
+        stream = scope["method"] == "GET" and len(parts) == 4 and parts[:2] == ["v1", "processes"] and parts[3] == "events"
         rejection = limiter.admit(actor.identity, client.id, submit=submit)
         if rejection is None and stream:
             rejection = limiter.open_stream(actor.identity)
@@ -290,25 +276,23 @@ class HostApplication:
         timeout = limiter.config.request_timeout_seconds
         if timeout is None:
             await self.route(scope, receive, send)
-            return
-        await self.with_deadline(scope, receive, send, timeout, limiter)
+        else:
+            await self.with_deadline(scope, receive, send, timeout, limiter)
 
-    async def with_deadline(self, scope: dict[str, Any], receive: Receive, send: Send, timeout: float,
-                            limiter: Limiter) -> None:
+    async def with_deadline(self, scope: dict[str, Any], receive: Receive, send: Send, timeout: float, limiter: Limiter) -> None:
         started = abandoned = False
 
-        async def guarded(message: dict[str, Any]) -> None:
+        async def guarded(msg: dict[str, Any]) -> None:
             nonlocal started
             if not abandoned:
                 started = True
-                await send(message)
+                await send(msg)
+
         task = asyncio.create_task(self.route(scope, receive, guarded))
         done, _ = await asyncio.wait({task}, timeout=timeout)
         if task in done or started:
             await task
             return
-        # The operation keeps running (cancelling a control or submission midway could strand
-        # kernel state); only the response is abandoned. Clients re-inspect the process.
         abandoned = True
         self.background.add(task)
         task.add_done_callback(self.finished)
@@ -330,8 +314,8 @@ class HostApplication:
 
     async def lifespan(self, receive: Receive, send: Send) -> None:
         while True:
-            message = await receive()
-            if message["type"] == "lifespan.startup":
+            msg = await receive()
+            if msg["type"] == "lifespan.startup":
                 for recover in self.recovery:
                     try:
                         await recover()
@@ -340,8 +324,7 @@ class HostApplication:
                 if self.worker is not None:
                     self.worker_task = asyncio.create_task(self.worker.run())
                 if self.retention is not None and self.retention_interval is not None:
-                    self.retention_task = asyncio.create_task(self.sweep_periodically(
-                        self.retention, self.retention_interval))
+                    self.retention_task = asyncio.create_task(self.sweep_periodically(self.retention, self.retention_interval))
                 if self.reloader is not None:
                     try:
                         asyncio.get_running_loop().add_signal_handler(signal.SIGHUP, self.reloader)
@@ -349,7 +332,7 @@ class HostApplication:
                     except (NotImplementedError, RuntimeError, ValueError, AttributeError):
                         logger.warning("SIGHUP reload unavailable in this server; restart to reload")
                 await send({"type": "lifespan.startup.complete"})
-            elif message["type"] == "lifespan.shutdown":
+            elif msg["type"] == "lifespan.shutdown":
                 await self.shutdown()
                 await send({"type": "lifespan.shutdown.complete"})
                 return
@@ -361,7 +344,6 @@ class HostApplication:
             try:
                 run()
             except Exception:
-                # A failed sweep removes nothing further; the next interval tries again.
                 logger.exception("retention sweep failed")
 
     async def shutdown(self) -> None:
@@ -388,27 +370,27 @@ class HostApplication:
                 raise APIError(404, "route_not_found")
             if scope["method"] != "POST":
                 raise APIError(405, "method_not_allowed")
-            process = self.publisher.kernel.processes.get(process_id)
-            if process is None:
+            proc = self.publisher.kernel.processes.get(process_id)
+            if proc is None:
                 raise APIError(404, "process_not_found")
-            if process.state not in TERMINAL:
+            if proc.state not in TERMINAL:
                 raise APIError(409, "process_not_terminal")
             receipt = await self.publisher.request(process_id, actor.identity)
-            status, response = PUBLICATION_STATUS[receipt.status], {
-                "process_id": process_id, "attempt_id": process.attempt_id, "target": TARGET,
-                "publication": result_payload(receipt)}
+            status = PUBLICATION_STATUS[receipt.status]
+            response = {"process_id": process_id, "attempt_id": proc.attempt_id, "target": TARGET, "publication": result_payload(receipt)}
         except APIError as exc:
             status, response = exc.status, exc.to_dict()
         await self.respond(send, status, response)
 
 
 def restart_key(config: HostConfig) -> tuple[Any, ...]:
-    """Settings a running host cannot change; everything else reloads on SIGHUP."""
     noesis = config.noesis
-    return (config.data_dir, config.executors, config.server.host, config.server.port, config.server.tls,
-            config.server.tls_client_ca is not None, config.server.tls_terminated_upstream, config.limits,
-            config.retention, config.effects,
-            None if noesis is None else (noesis.base_url, noesis.ingest_path, noesis.publication))
+    return (
+        config.data_dir, config.executors, config.server.host, config.server.port, config.server.tls,
+        config.server.tls_client_ca is not None, config.server.tls_terminated_upstream, config.limits,
+        config.retention, config.effects,
+        None if noesis is None else (noesis.base_url, noesis.ingest_path, noesis.publication),
+    )
 
 
 @dataclass
@@ -429,9 +411,7 @@ class Host:
     config_path: Path | None = None
     environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
     server_ssl: ssl.SSLContext | None = None
-    # New handshakes switch to this context, built from the current configuration.
     current_ssl: ssl.SSLContext | None = None
-    # Open server transports, so a reload can close clients of a CA that was removed.
     connections: Callable[[], Iterable[asyncio.BaseTransport]] | None = None
     lock: Any = None
     remote: RemoteRuntime | None = None
@@ -443,34 +423,25 @@ class Host:
         self.lock = None
 
     def sweep(self, *, apply: bool) -> RetentionReport:
-        """Run retention against this host's data with its live journal."""
-        return retention_sweep(self.config, self.store, self.kernel.workspaces, apply=apply,
-                               journal=self.kernel.events)
-
+        return retention_sweep(self.config, self.store, self.kernel.workspaces, apply=apply, journal=self.kernel.events)
 
     def reload(self, config: HostConfig | None = None) -> list[str]:
-        """Apply client tokens, TLS material, Noesis credentials and context domains.
-
-        Everything is prepared before anything changes, so an invalid file, unreadable
-        certificate or missing credential leaves the running configuration untouched.
-        """
         if config is None:
             if self.config_path is None:
                 raise HostConfigError("reload", "host was not started from a config file")
             config = load_host_config(self.config_path)
         if restart_key(config) != restart_key(self.config):
-            raise HostConfigError("reload", "data_dir, executors, bind, TLS mode, limits, retention, effect "
-                                  "adapters and Noesis origin/publication changes require a restart")
-        changes = []
-        transport, token = None, None
+            raise HostConfigError(
+                "reload",
+                "data_dir, executors, bind, TLS mode, limits, retention, effect adapters and Noesis origin/publication changes require a restart",
+            )
+        changes: list[str] = []
+        transport = token = None
         if config.noesis is not None and self.noesis_transport is not None and self.rebuild_noesis:
             token = noesis_token(config.noesis, self.environ)
             transport = noesis_http_transport(config.noesis, token)
-        fresh = None
-        if self.server_ssl is not None and config.server.tls_certfile is not None:
-            fresh = server_ssl_context(config)  # built first: a bad file changes nothing
+        fresh = server_ssl_context(config) if self.server_ssl is not None and config.server.tls_certfile is not None else None
         if self.server_ssl is not None and fresh is not None and config.server.tls_certfile is not None:
-            # A context cannot forget a CA, so every new handshake switches to a fresh one.
             self.server_ssl.load_cert_chain(config.server.tls_certfile, config.server.tls_keyfile)
             self.current_ssl = fresh
             self.server_ssl.sni_callback = self._select_context
@@ -517,8 +488,6 @@ class ControllerLocked(RuntimeError):
 
 
 def acquire_controller(data_dir: Path) -> Any:
-    """Hold the data directory for this process (ADR 0004). The kernel releases a
-    ``flock`` when the process dies, so a crash never blocks the next start."""
     handle = (data_dir / "controller.lock").open("a")
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -545,119 +514,118 @@ def controller_running(data_dir: Path) -> bool:
 
 
 def server_ssl_context(config: HostConfig) -> ssl.SSLContext:
-    server = config.server
-    assert server.tls_certfile is not None
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    context.load_cert_chain(server.tls_certfile, server.tls_keyfile)
-    if server.tls_client_ca is not None:
-        context.load_verify_locations(cafile=server.tls_client_ca)
-        context.verify_mode = ssl.CERT_REQUIRED
-    return context
+    srv = config.server
+    assert srv.tls_certfile is not None
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.load_cert_chain(srv.tls_certfile, srv.tls_keyfile)
+    if srv.tls_client_ca is not None:
+        ctx.load_verify_locations(cafile=srv.tls_client_ca)
+        ctx.verify_mode = ssl.CERT_REQUIRED
+    return ctx
 
 
 def close_untrusted(transports: Iterable[asyncio.BaseTransport], context: ssl.SSLContext) -> int:
-    """Close connections whose client certificate issuer is no longer a trusted CA."""
-    trusted = {tuple(tuple(part) for part in ca["subject"]) for ca in context.get_ca_certs()}
+    trusted = {tuple(tuple(p) for p in ca["subject"]) for ca in context.get_ca_certs()}
     closed = 0
-    for transport in list(transports):
-        connection = transport.get_extra_info("ssl_object")
-        peer = None if connection is None else connection.getpeercert()
-        if not peer or "issuer" not in peer:
-            continue
-        if tuple(tuple(part) for part in peer["issuer"]) not in trusted:
-            transport.close()
+    for tr in list(transports):
+        conn = tr.get_extra_info("ssl_object")
+        peer = None if conn is None else conn.getpeercert()
+        if peer and "issuer" in peer and tuple(tuple(p) for p in peer["issuer"]) not in trusted:
+            tr.close()
             closed += 1
     return closed
 
 
 def noesis_token(config: NoesisConfig, environ: Mapping[str, str]) -> str:
-    if config.token_env is not None:
-        token = environ.get(config.token_env, "")
-    else:
-        assert config.token_file is not None
-        token = Path(config.token_file).read_text().strip()
-    if not token:
-        raise ValueError("noesis credential is empty or missing")
+    token = read_secret_token(config.token_env, config.token_file, environ, "noesis credential")
+    assert token is not None
     return token
 
 
 def noesis_ssl_context(config: NoesisConfig) -> ssl.SSLContext | None:
     if not config.base_url.startswith("https://"):
         return None
-    context = ssl.create_default_context(cafile=config.ca_file)
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    if config.client_certfile is not None:
-        context.load_cert_chain(config.client_certfile, config.client_keyfile)
-    return context
+    return client_ssl_context(config.ca_file, config.client_certfile, config.client_keyfile)
 
 
 def noesis_http_transport(config: NoesisConfig, token: str) -> HTTPTransport:
-    # Noesis accepts its API keys as bearer credentials (src/api/auth/api_key_middleware.py).
-    return HTTPTransport(config.base_url, headers={"Authorization": "Bearer " + token},
-                         timeout=config.timeout_seconds, ssl_context=noesis_ssl_context(config))
+    return HTTPTransport(
+        config.base_url, headers={"Authorization": "Bearer " + token},
+        timeout=config.timeout_seconds, ssl_context=noesis_ssl_context(config),
+    )
 
 
-def retention_sweep(config: HostConfig, store: SQLiteStore, workspaces: LocalWorkspaces, *, apply: bool,
-                    journal: list[Any] | None = None) -> RetentionReport:
-    """Apply the [retention] policy once with only the store and workspaces, never a
-    recovered kernel. Beside a live host, report only; apply while it is stopped."""
-    retention = config.retention
-    report = sweep(store, workspaces, RetentionPolicy(retention.workspace_days, retention.canonical_revisions),
-                   canonical=[Path(root) for root in retention.canonical_roots], dry_run=not apply,
-                   journal=journal)
+def retention_sweep(
+    config: HostConfig,
+    store: SQLiteStore,
+    workspaces: LocalWorkspaces,
+    *,
+    apply: bool,
+    journal: list[Any] | None = None,
+) -> RetentionReport:
+    ret = config.retention
+    report = sweep(
+        store, workspaces, RetentionPolicy(ret.workspace_days, ret.canonical_revisions),
+        canonical=[Path(r) for r in ret.canonical_roots], dry_run=not apply, journal=journal,
+    )
     if apply:
-        logger.info("retention removed %d item(s), %d bytes; kept %d", len(report.removed),
-                    report.removed_bytes, len(report.kept))
+        logger.info("retention removed %d item(s), %d bytes; kept %d", len(report.removed), report.removed_bytes, len(report.kept))
     return report
 
 
 def allowlist(config: HostConfig) -> tuple[AllowedGrant, ...]:
-    return tuple((Resource(entry.resource), entry.actions, entry.scope) for entry in config.planning.grant_allowlist)
+    return tuple((Resource(e.resource), e.actions, e.scope) for e in config.planning.grant_allowlist)
 
 
-def build_host(config: HostConfig, *, environ: Mapping[str, str] | None = None,
-               executors: Mapping[str, Executor] | None = None,
-               noesis_transport: JSONTransport | None = None,
-               config_path: Path | None = None,
-               effect_adapters: Mapping[EffectKind, EffectAdapter] | None = None,
-               remote_transports: Mapping[str, JSONTransport] | None = None) -> Host:
-    """Assemble a recovered kernel and its ASGI app. Extra ``executors`` (agent adapters
-    inside isolated workers) are registered alongside the configured built-ins. With
-    ``config_path`` the app reloads that file on SIGHUP. Extra ``effect_adapters`` join
-    the configured ones under the same rule: an irreversible kind needs a lookup."""
+def build_host(
+    config: HostConfig,
+    *,
+    environ: Mapping[str, str] | None = None,
+    executors: Mapping[str, Executor] | None = None,
+    noesis_transport: JSONTransport | None = None,
+    config_path: Path | None = None,
+    effect_adapters: Mapping[EffectKind, EffectAdapter] | None = None,
+    remote_transports: Mapping[str, JSONTransport] | None = None,
+) -> Host:
     env = os.environ if environ is None else environ
     root = Path(config.data_dir).resolve()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock = acquire_controller(root)
     try:
-        return _build_host(config, root, lock, env, executors, noesis_transport, config_path, effect_adapters,
-                           remote_transports)
+        return _build_host(config, root, lock, env, executors, noesis_transport, config_path, effect_adapters, remote_transports)
     except BaseException:
         release_controller(lock)
         raise
 
 
-def _build_host(config: HostConfig, root: Path, lock: Any, env: Mapping[str, str],
-                executors: Mapping[str, Executor] | None, noesis_transport: JSONTransport | None,
-                config_path: Path | None, effect_adapters: Mapping[EffectKind, EffectAdapter] | None,
-                remote_transports: Mapping[str, JSONTransport] | None = None) -> Host:
+def _build_host(
+    config: HostConfig,
+    root: Path,
+    lock: Any,
+    env: Mapping[str, str],
+    executors: Mapping[str, Executor] | None,
+    noesis_transport: JSONTransport | None,
+    config_path: Path | None,
+    effect_adapters: Mapping[EffectKind, EffectAdapter] | None,
+    remote_transports: Mapping[str, JSONTransport] | None = None,
+) -> Host:
     workspaces = LocalWorkspaces(root / "workspaces")
     registry: dict[str, Executor] = {}
     if "fake" in config.executors:
         registry["fake"] = FakeExecutor()
     if "local" in config.executors:
         registry["local"] = LocalProcessExecutor(workspaces)
-    for name, executor in (executors or {}).items():
+    for name, ex in (executors or {}).items():
         if name in registry:
             raise ValueError(f"executor {name!r} is already configured")
-        registry[name] = executor
+        registry[name] = ex
     remote_names = frozenset() if config.remote is None else config.remote.executors
     authority = Authority(execution_defaults=frozenset(registry) | remote_names)
     store = SQLiteStore(root / "runtime.db")
     redaction = RedactionPolicy()
     providers: dict[str, ContextProvider] = {}
-    transport = None
+    transport: SwappableTransport | None = None
     if config.noesis is not None:
         if noesis_transport is None:
             token = noesis_token(config.noesis, env)
@@ -666,12 +634,14 @@ def _build_host(config: HostConfig, root: Path, lock: Any, env: Mapping[str, str
         else:
             transport = SwappableTransport(noesis_transport)
         providers["noesis"] = DomainScopedProvider(NoesisContextProvider(transport), config.noesis.context_domains)
-    live: dict[str, HostConfig] = {"config": config}  # reload replaces the policy it reads
-    kernel = Kernel(store, workspaces, registry, authority=authority, context_providers=providers,
-                    validators={"plan": PlanValidator(lambda: frozenset(registry),
-                                                      lambda pid: kernel.budgets.limits.get(pid),
-                                                      lambda: allowlist(live["config"])),
-                                "noesis-bundle": NoesisBundleValidator(CommandValidator(authority))})
+    live: dict[str, HostConfig] = {"config": config}
+    kernel = Kernel(
+        store, workspaces, registry, authority=authority, context_providers=providers,
+        validators={
+            "plan": PlanValidator(lambda: frozenset(registry), lambda pid: kernel.budgets.limits.get(pid), lambda: allowlist(live["config"])),
+            "noesis-bundle": NoesisBundleValidator(CommandValidator(authority)),
+        },
+    )
     kernel.recover_records()
     security = HostSecurity(config, kernel)
     policy = HostEffects(kernel, config, security.owner)
@@ -685,12 +655,10 @@ def _build_host(config: HostConfig, root: Path, lock: Any, env: Mapping[str, str
     require_reconcilable(adapters)
     effects.adapters = adapters
     kernel.proposal_sink = policy
-    for process_id, proposed in kernel.proposals():
-        # Idempotent: effects staged before the restart are found by their key.
-        policy.propose(process_id, proposed)
-    for effect in effects.in_flight():
-        logger.warning("effect %s of process %s is uncertain; reconcile it, it is never retried",
-                       effect.effect_id, effect.process_id)
+    for pid, proposed in kernel.proposals():
+        policy.propose(pid, proposed)
+    for eff in effects.in_flight():
+        logger.warning("effect %s of process %s is uncertain; reconcile it, it is never retried", eff.effect_id, eff.process_id)
     publisher = worker = None
     if config.noesis is not None and transport is not None and config.noesis.publication != "off":
         exporter = NoesisExporter(transport, config.noesis.ingest_path)
@@ -703,24 +671,22 @@ def _build_host(config: HostConfig, root: Path, lock: Any, env: Mapping[str, str
             receipt_key = secret.encode()
         memory = NoesisMemoryExporter(transport, config.noesis.memory_path) if receipt_key else None
         publisher = Publisher(kernel, store, authority, PublicationService(
-            store, authority, exporter, target=TARGET, memory=memory, receipt_key=receipt_key))
+            store, authority, exporter, target=TARGET, memory=memory, receipt_key=receipt_key,
+        ))
         if config.noesis.publication == "auto":
             worker = PublicationWorker(publisher)
     planning = PlanMaterializer(kernel, GraphStore(store), lambda: allowlist(live["config"]))
     control = HostControlPlane(kernel, effects, config, publisher, policy, planning, security.owner)
     remote = None if config.remote is None else build_remote(config.remote, kernel, store, env, remote_transports)
     control.remote = remote
-    limits = config.limits
-    limited = any(v is not None for v in (limits.requests_per_minute, limits.client_requests_per_minute,
-                                         limits.submit_per_minute, limits.max_streams,
-                                         limits.request_timeout_seconds))
-    app = HostApplication(Application(control, security.hooks(), redaction), security, publisher, worker,
-                          Limiter(limits) if limited else None)
-    host = Host(config, store, kernel, authority, security, app, control, redaction, publisher, worker, providers,
-                transport, noesis_transport is None, config_path, env)
-    host.live = live
-    host.lock = lock
-    host.remote = remote
+    lim = config.limits
+    limited = any(v is not None for v in (lim.requests_per_minute, lim.client_requests_per_minute, lim.submit_per_minute, lim.max_streams, lim.request_timeout_seconds))
+    app = HostApplication(Application(control, security.hooks(), redaction), security, publisher, worker, Limiter(lim) if limited else None)
+    host = Host(
+        config, store, kernel, authority, security, app, control, redaction,
+        publisher, worker, providers, transport, noesis_transport is None, config_path, env,
+    )
+    host.live, host.lock, host.remote = live, lock, remote
     if remote is not None:
         app.workers = remote.app
     app.recovery.append(planning.recover)
@@ -733,11 +699,6 @@ def _build_host(config: HostConfig, root: Path, lock: Any, env: Mapping[str, str
 
 
 def create_app() -> HostApplication:
-    """ASGI factory: ``uvicorn praxis.host.app:create_app --factory`` with PRAXIS_HOST_CONFIG set.
-
-    Behind a generic ASGI server, SIGHUP reloads clients and Noesis credentials; the server's
-    own TLS context is only reloadable under ``python -m praxis.host serve``.
-    """
     path = os.environ.get("PRAXIS_HOST_CONFIG")
     if not path:
         raise ValueError("PRAXIS_HOST_CONFIG must name the host TOML file")

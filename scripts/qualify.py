@@ -1,33 +1,32 @@
-"""Build and qualify the wheel in a fresh environment using locked test dependencies."""
+"""Build and qualify the wheel in a fresh environment using locked dependencies."""
+
 import os
 import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+_CHECK = "import pathlib,sys,praxis; p=pathlib.Path(praxis.__file__); assert p.is_relative_to(sys.prefix) and p.with_name('py.typed').is_file(); print('installed wheel:', praxis.__version__)"
 
-def main():
+
+def main() -> None:
     repo = Path(__file__).resolve().parents[1]
-    environment = dict(os.environ)
-    environment.pop("PYTHONPATH", None)
-    environment.pop("VIRTUAL_ENV", None)
-    def run(*args, quiet=False):
-        subprocess.run(list(args), cwd=repo, env=environment, check=True,
-                       stdout=subprocess.DEVNULL if quiet else None)
-    with TemporaryDirectory(prefix="praxis-qualification-") as directory:
-        root = Path(directory)
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "VIRTUAL_ENV")}
+
+    def run(*args: str, quiet: bool = False) -> None:
+        subprocess.run(args, cwd=repo, env=env, check=True, stdout=subprocess.DEVNULL if quiet else None)
+
+    with TemporaryDirectory(prefix="praxis-qualification-") as tmp:
+        root = Path(tmp)
         run("uv", "build", "--out-dir", str(root / "dist"))
-        wheel = next((root / "dist").glob("*.whl"))
-        run("uv", "export", "--locked", "--no-emit-project", "--output-file", str(root / "requirements.txt"), quiet=True)
+        wheel, reqs = str(next((root / "dist").glob("*.whl"))), str(root / "requirements.txt")
+        run("uv", "export", "--locked", "--no-emit-project", "--output-file", reqs, quiet=True)
         run("uv", "venv", "--python", sys.executable, str(root / "venv"))
-        python = str(root / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
-        run("uv", "pip", "install", "--python", python, "-r", str(root / "requirements.txt"), str(wheel))
-        run(python, "-c", "import pathlib,sys,praxis; assert pathlib.Path(praxis.__file__).is_relative_to(sys.prefix); assert pathlib.Path(praxis.__file__).with_name('py.typed').is_file(); print('installed wheel:', praxis.__version__)")
-        run(python, "-m", "pytest", "-q")
-        run(python, "-m", "ruff", "check", ".")
-        run(python, "-m", "mypy")
-        run(python, "examples/demo.py")
-        run(str(root / "venv" / ("Scripts/praxis.exe" if os.name == "nt" else "bin/praxis")), "--version")
+        bdir, ext = root / "venv" / ("Scripts" if os.name == "nt" else "bin"), ".exe" if os.name == "nt" else ""
+        py, cli = str(bdir / f"python{ext}"), str(bdir / f"praxis{ext}")
+        run("uv", "pip", "install", "--python", py, "-r", reqs, wheel)
+        for cmd in ((py, "-c", _CHECK), (py, "-m", "pytest", "-q"), (py, "-m", "ruff", "check", "."), (py, "-m", "mypy"), (py, "examples/demo.py"), (cli, "--version")):
+            run(*cmd)
     print("Clean wheel qualification passed.")
 
 
