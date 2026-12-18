@@ -1,5 +1,3 @@
-"""Durable process store contract with atomic process/event writes."""
-
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 

@@ -1,33 +1,52 @@
-"""SQLite process storage using atomic transactions, WAL, and full synchronization."""
-
-import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+import sqlite3
 from threading import RLock
 
 from praxis.executors.protocol import Checkpoint
 from praxis.kernel.events import Event
 from praxis.kernel.process import Process
-from praxis.storage.integrity import validate_update
+from praxis.storage.integrity import _encode_event, _encode_process, validate_update
 from praxis.storage.migrations import migrate
-from praxis.storage.protocol import StoredCheckpoint, StoredEvent, StoreConflict, StoreError
+from praxis.storage.protocol import StoreConflict, StoreError, StoredCheckpoint, StoredEvent
+
+_UPSERT_PROCESS = (
+    "INSERT INTO processes (id, parent_id, body) VALUES (?, ?, ?) "
+    "ON CONFLICT(id) DO UPDATE SET parent_id = excluded.parent_id, body = excluded.body"
+)
+_UPSERT_CHECKPOINT = (
+    "INSERT INTO checkpoints (process_id, attempt_id, executor, protocol_version, payload, snapshot_id) "
+    "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(process_id) DO UPDATE SET attempt_id = excluded.attempt_id, "
+    "executor = excluded.executor, protocol_version = excluded.protocol_version, payload = excluded.payload, "
+    "snapshot_id = excluded.snapshot_id"
+)
+
+
+def _decode_process(raw: str, expected_id: str | None = None) -> Process:
+    try:
+        proc = Process.from_json(raw)
+        if expected_id is not None and proc.process_id != expected_id:
+            raise ValueError("process identity mismatch")
+        return proc
+    except ValueError as exc:
+        raise StoreError("corrupt_process_record") from exc
 
 
 class SQLiteStore:
     def __init__(self, path: Path):
-        self.lock = RLock()
-        self.closed = False
+        self.lock, self.closed = RLock(), False
+        conn: sqlite3.Connection | None = None
         try:
-            self.connection = sqlite3.connect(path, check_same_thread=False)
-            self.connection.execute("PRAGMA foreign_keys=ON")
-            self.connection.execute("PRAGMA journal_mode=WAL")
-            self.connection.execute("PRAGMA synchronous=FULL")
-            migrate(self.connection)
+            conn = sqlite3.connect(path, check_same_thread=False)
+            for setting in ("foreign_keys=ON", "journal_mode=WAL", "synchronous=FULL"):
+                conn.execute(f"PRAGMA {setting}")
+            migrate(conn)
         except (sqlite3.DatabaseError, StoreError) as exc:
-            if hasattr(self, "connection"):
-                self.connection.close()
+            if conn is not None:
+                conn.close()
             raise StoreError("cannot_open_store") from exc
+        self.connection = conn
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
@@ -41,71 +60,58 @@ class SQLiteStore:
                 raise StoreError("database_error") from exc
 
     def save(self, process: Process, events: tuple[Event, ...] = ()) -> None:
-        raw = process.to_json()
-        Process.from_json(raw)
-        with self._transaction() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            previous = connection.execute("SELECT body FROM processes WHERE id=?", (process.process_id,)).fetchone()
-            if previous is not None:
-                validate_update(Process.from_json(previous[0]), process)
-            connection.execute("INSERT INTO processes(id,parent_id,body) VALUES(?,?,?) "
-                               "ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,body=excluded.body",
-                               (process.process_id, process.parent_id, raw))
-            for event in events:
-                if event.process_id != process.process_id or event.parent_id != process.parent_id:
-                    raise StoreError("event_lineage_mismatch")
-                body = event.to_json()
-                existing = connection.execute("SELECT body FROM events WHERE event_id=?", (event.event_id,)).fetchone()
+        encoded = _encode_process(process)
+        with self._transaction() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if (row := conn.execute("SELECT body FROM processes WHERE id = ?", (process.process_id,)).fetchone()) is not None:
+                validate_update(_decode_process(row[0]), process)
+            conn.execute(_UPSERT_PROCESS, (process.process_id, process.parent_id, encoded))
+            for ev in events:
+                body = _encode_event(process, ev)
+                existing = conn.execute("SELECT body FROM events WHERE event_id = ?", (ev.event_id,)).fetchone()
                 if existing is not None:
                     if existing[0] != body:
                         raise StoreConflict("event_identity_conflict")
-                else:
-                    connection.execute("INSERT INTO events(event_id,process_id,body) VALUES(?,?,?)",
-                                       (event.event_id, event.process_id, body))
+                    continue
+                conn.execute("INSERT INTO events (event_id, process_id, body) VALUES (?, ?, ?)", (ev.event_id, ev.process_id, body))
 
     def load(self, process_id: str) -> Process:
-        with self._transaction() as connection:
-            row = connection.execute("SELECT body FROM processes WHERE id=?", (process_id,)).fetchone()
+        with self._transaction() as conn:
+            row = conn.execute("SELECT body FROM processes WHERE id = ?", (process_id,)).fetchone()
             if row is None:
                 raise StoreError("process_not_found")
-            try:
-                process = Process.from_json(row[0])
-                if process.process_id != process_id:
-                    raise ValueError("identity mismatch")
-                return process
-            except ValueError as exc:
-                raise StoreError("corrupt_process_record") from exc
+            return _decode_process(row[0], expected_id=process_id)
 
     def list_processes(self) -> tuple[str, ...]:
-        with self._transaction() as connection:
-            return tuple(row[0] for row in connection.execute("SELECT id FROM processes ORDER BY id"))
+        with self._transaction() as conn:
+            return tuple(pid for (pid,) in conn.execute("SELECT id FROM processes ORDER BY id"))
 
     def read_events(self, process_id: str | None = None, *, after: int = 0) -> tuple[StoredEvent, ...]:
-        with self._transaction() as connection:
-            rows = connection.execute("SELECT cursor,body FROM events WHERE cursor>? "
-                                      "AND (? IS NULL OR process_id=?) ORDER BY cursor", (after, process_id, process_id))
+        with self._transaction() as conn:
+            rows = (
+                conn.execute("SELECT cursor, body FROM events WHERE cursor > ? ORDER BY cursor", (after,))
+                if process_id is None
+                else conn.execute("SELECT cursor, body FROM events WHERE process_id = ? AND cursor > ? ORDER BY cursor", (process_id, after))
+            )
             try:
-                return tuple(StoredEvent(row[0], Event.from_json(row[1])) for row in rows)
+                return tuple(StoredEvent(cursor, Event.from_json(body)) for cursor, body in rows)
             except ValueError as exc:
                 raise StoreError("corrupt_event_record") from exc
 
     def save_checkpoint(self, checkpoint: StoredCheckpoint) -> None:
-        item = checkpoint.checkpoint
-        with self._transaction() as connection:
-            row = connection.execute("SELECT body FROM processes WHERE id=?", (item.process_id,)).fetchone()
-            if row is None or Process.from_json(row[0]).attempt_id != item.attempt_id:
+        cp = checkpoint.checkpoint
+        with self._transaction() as conn:
+            row = conn.execute("SELECT body FROM processes WHERE id = ?", (cp.process_id,)).fetchone()
+            if row is None or _decode_process(row[0]).attempt_id != cp.attempt_id:
                 raise StoreError("checkpoint_attempt_mismatch")
-            connection.execute("INSERT INTO checkpoints VALUES(?,?,?,?,?,?) "
-                               "ON CONFLICT(process_id) DO UPDATE SET attempt_id=excluded.attempt_id,"
-                               "executor=excluded.executor,protocol_version=excluded.protocol_version,"
-                               "payload=excluded.payload,snapshot_id=excluded.snapshot_id",
-                               (item.process_id, item.attempt_id, item.executor, item.protocol_version,
-                                item.payload, checkpoint.workspace_snapshot_id))
+            conn.execute(_UPSERT_CHECKPOINT, (cp.process_id, cp.attempt_id, cp.executor, cp.protocol_version, cp.payload, checkpoint.workspace_snapshot_id))
 
     def load_checkpoint(self, process_id: str) -> StoredCheckpoint | None:
-        with self._transaction() as connection:
-            row = connection.execute("SELECT executor,process_id,attempt_id,payload,protocol_version,snapshot_id "
-                                      "FROM checkpoints WHERE process_id=?", (process_id,)).fetchone()
+        with self._transaction() as conn:
+            row = conn.execute(
+                "SELECT executor, process_id, attempt_id, payload, protocol_version, snapshot_id FROM checkpoints WHERE process_id = ?",
+                (process_id,),
+            ).fetchone()
             return None if row is None else StoredCheckpoint(Checkpoint(*row[:5]), row[5])
 
     def close(self) -> None:
