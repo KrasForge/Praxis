@@ -1,11 +1,4 @@
-"""Effect adapters: the code that performs an approved external write (ADR 0001).
-
-Adapters sit at the same boundary as executor adapters. The kernel never imports this
-package; a host loads adapters from its configuration and hands them to
-``EffectService``. Every adapter serves one ``EffectKind`` and uses only the standard
-library. An adapter for an irreversible kind must also implement ``lookup`` so an
-uncertain application can be reconciled instead of repeated.
-"""
+from urllib.parse import quote
 
 from praxis.kernel.effect_service import EffectAdapter, ReconciliableEffectAdapter
 from praxis.kernel.effects import EffectKind
@@ -18,7 +11,22 @@ def reconcilable(adapter: EffectAdapter) -> bool:
 
 
 def require_reconcilable(adapters: dict[EffectKind, EffectAdapter]) -> None:
-    """Refuse a registry that could leave an irreversible effect without a lookup."""
     for kind, adapter in adapters.items():
         if kind in IRREVERSIBLE and not reconcilable(adapter):
             raise ValueError(f"effect adapter for {kind.value} must implement lookup")
+
+
+def _require_abs_path(path: str, message: str) -> str:
+    if not isinstance(path, str) or not path.startswith("/") or path.startswith("//"):
+        raise ValueError(message)
+    return path
+
+
+def _keyed_path(prefix: str, key: str) -> str:
+    return f"{prefix}/{quote(key, safe='')}"
+
+
+def _client_rejection_reason(status: int | None) -> str | None:
+    if status is not None and 400 <= status < 500 and status not in (408, 429):
+        return f"rejected_{status}"
+    return None
