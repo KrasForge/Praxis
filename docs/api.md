@@ -38,7 +38,10 @@ one process is normal. Persist the cursor only after you process each event, and
 then reconnect with it.
 
 An approval body contains `effect_id`, `version`, `attempt_id`, `approved` (a
-boolean) and `reason`. The validation of the service controls the decisions that
+boolean) and `reason`. Request bodies are strict JSON (no duplicate keys, no
+`NaN`/`Infinity`) and closed: an unknown field on a control, approval,
+intervention, plan or effect route is `422 unknown_request_field`, and a
+malformed `reason` is `422 invalid_reason`, both before anything runs. The validation of the service controls the decisions that
 it accepts. No API credential gives executor authority or effect authority
 automatically. The internal methods of ControlPlane are trusted APIs for a host,
 and they go around the security hooks of HTTP.

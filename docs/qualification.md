@@ -1,6 +1,6 @@
-# v1.2.0 release qualification
+# v1.3.0 release qualification
 
-Praxis qualified this release on 2026-09-26. Package 1.2.0 uses the v1 wire
+Praxis qualified this release on 2026-12-18. Package 1.3.0 uses the v1 wire
 contracts and SQLite layout 2.
 
 The reproducible gate builds an sdist and then builds its wheel. It installs
@@ -17,8 +17,9 @@ uv sync --locked
 uv run python scripts/qualify.py
 ```
 
-Local qualification: 441 tests passed. Ruff passed. mypy passed across 104
-source files. All six example checks passed. The CLI reported praxis 1.2.0.
+Local qualification: the fresh-wheel gate installed 1.3.0, and 1,105 tests
+passed. Ruff passed. mypy passed across 124 source files. All seven example
+checks passed. The CLI reported praxis 1.3.0.
 
 CI runs the source tests and examples on Python 3.11, 3.12, 3.13 and 3.14. It
 also runs the fresh-wheel qualification on 3.12. These checks are the gate for a
@@ -85,6 +86,31 @@ nobody verified, a changed request of the policy, and an unsafe replay.
 
 A completed ordinary process that has no canonical target is not a committed
 artifact. Only `workspace.committed` proves that action.
+
+Version 1.3.0 is a hardening release (ADR 0008). The wire schema versions and
+the SQLite layout did not change, but several boundaries became stricter, as the
+compatibility policy in [versions](versions.md) permits for security fixes:
+
+- Control-plane POST bodies and `/v1/worker` operations reject unknown fields
+  (`422 unknown_request_field` / `invalid_worker_request`), duplicate JSON keys
+  and `NaN`/`Infinity`. A malformed `reason` is refused before anything runs.
+- Executors refuse hijacking keys in `ProcessSpec.environment` (`LD_*`,
+  `GLIBC_*`, `GCONV_PATH`, `LOCPATH`, `NODE_OPTIONS`, `PYTHON*`, `*_PROXY`,
+  `*_BASE_URL`) with `unsafe_environment`. Bubblewrap starts with an empty host
+  environment and receives the workload environment through `--args`.
+- Memory receipts also sign `namespace`; the Noesis verifier must include it.
+- `GET /v1/effects/pending` and the effect event stream fail closed for anonymous
+  callers and ownerless effects. Signed decisions answer `409`/`503`, not `200`,
+  while an apply is uncertain or unavailable.
+- Ed25519 refuses small-order keys and nonces, worker secrets honour capability
+  expiry and recipient, and a policy denial no longer leaves an approve grant.
+- New optional limits `client_submit_per_minute` and `client_max_streams`, and
+  `[remote]`, `noesis.memory_path` and `noesis.receipt_key_env` now need a
+  restart instead of a SIGHUP reload.
+
+It also fixes nested SQLite transactions committing early, a second fsync per
+transition, retention deleting snapshots that active effects or unmaterialized
+plans still need, and per-attempt executor, task and database leaks.
 
 Version 1.2.0 rebuilds staged candidate transactions after a restart, or
 abandons them when they can no longer commit the verified snapshot (ADR 0005).
