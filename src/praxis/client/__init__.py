@@ -1,9 +1,7 @@
-"""Typed asynchronous v1 client. Process failures are result data, not transport errors."""
-
-import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+import json
+from typing import Any, Literal, Protocol, TypeVar
 from urllib.parse import quote
 
 from praxis.kernel.events import Event
@@ -13,10 +11,13 @@ from praxis.kernel.spec import ProcessSpec
 from praxis.storage.protocol import StoredEvent
 from praxis.transport.http import TransportError
 
+_T = TypeVar("_T")
+
 
 class ClientAPIError(ValueError):
     def __init__(self, status: int, code: str):
-        self.status, self.code = status, code
+        self.status = status
+        self.code = code
         super().__init__(code)
 
 
@@ -27,8 +28,14 @@ class Response:
 
 
 class ClientTransport(Protocol):
-    async def request(self, method: str, path: str, body: dict[str, Any] | None = None,
-                      headers: dict[str, str] | None = None) -> Response: ...
+    async def request(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> Response: ...
+
     def stream(self, path: str) -> AsyncIterator[dict[str, Any]]: ...
 
 
@@ -66,100 +73,151 @@ class EffectApplication:
 
 
 def process_path(identity: str) -> str:
-    if not isinstance(identity, str) or not identity or "/" in identity or identity in {".", ".."}:
+    if not isinstance(identity, str) or not identity or "/" in identity or identity in (".", ".."):
         raise ValueError("invalid_process_identity")
-    return "/v1/processes/" + quote(identity, safe="")
+    return f"/v1/processes/{quote(identity, safe='')}"
+
+
+def _field(obj: dict[str, Any], key: str, kind: type[_T]) -> _T:
+    val: Any = obj[key]
+    if not (type(val) is kind if kind in (bool, int) else isinstance(val, kind)):
+        raise ValueError
+    return val  # type: ignore[no-any-return]
 
 
 class Client:
     def __init__(self, transport: ClientTransport):
         self.transport = transport
 
-    async def _request(self, method: str, path: str, body: dict[str, Any] | None = None,
-                       headers: dict[str, str] | None = None) -> dict[str, Any]:
-        response = await self.transport.request(method, path, body, headers)
-        if response.status >= 400:
-            raise ClientAPIError(response.status, response.body.get("error", {}).get("code", "api_error"))
-        return response.body
+    async def _call(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+        *,
+        process_id: str | None = None,
+        parse: Callable[[dict[str, Any]], _T],
+    ) -> _T:
+        resp = await self.transport.request(method, path, body, headers)
+        if resp.status >= 400:
+            err = resp.body.get("error") if isinstance(resp.body, dict) else None
+            code = err.get("code") if isinstance(err, dict) else None
+            raise ClientAPIError(resp.status, code if isinstance(code, str) else "api_error")
+        try:
+            if not isinstance(resp.body, dict):
+                raise ValueError
+            if process_id is not None and resp.body["process_id"] != process_id:
+                raise ValueError
+            return parse(resp.body)
+        except (KeyError, TypeError, ValueError):
+            raise TransportError("invalid_api_response") from None
 
     async def submit(self, spec: ProcessSpec, *, idempotency_key: str | None = None) -> Submission:
-        data = await self._request("POST", "/v1/processes", json.loads(spec.to_json()),
-                                   None if idempotency_key is None else {"Idempotency-Key": idempotency_key})
-        try:
-            if not isinstance(data["process_id"], str) or type(data["duplicate"]) is not bool:
-                raise ValueError()
-            return Submission(data["process_id"], State(data["state"]), data["duplicate"])
-        except (ValueError, KeyError, TypeError):
-            raise TransportError("invalid_api_response") from None
+        hdrs = None if idempotency_key is None else {"Idempotency-Key": idempotency_key}
+        return await self._call(
+            "POST",
+            "/v1/processes",
+            json.loads(spec.to_json()),
+            hdrs,
+            parse=lambda d: Submission(_field(d, "process_id", str), State(d["state"]), _field(d, "duplicate", bool)),
+        )
 
     async def inspect(self, process_id: str) -> ProcessView:
-        data = await self._request("GET", process_path(process_id))
-        try:
-            if data["process_id"] != process_id or not isinstance(data["attempt_id"], str):
-                raise ValueError()
-            result = None if data["result"] is None else ProcessResult.from_json(json.dumps(data["result"]))
-            if result is not None and (result.process_id, result.attempt_id) != (process_id, data["attempt_id"]):
-                raise ValueError()
-            return ProcessView(process_id, data["attempt_id"], State(data["state"]), result, data)
-        except (ValueError, KeyError, TypeError):
-            raise TransportError("invalid_api_response") from None
+        def parse(d: dict[str, Any]) -> ProcessView:
+            att = _field(d, "attempt_id", str)
+            raw = d["result"]
+            res = None if raw is None else ProcessResult.from_json(json.dumps(raw, allow_nan=False))
+            if res is not None and (res.process_id != process_id or res.attempt_id != att):
+                raise ValueError
+            return ProcessView(process_id, att, State(d["state"]), res, d)
 
-    async def control(self, process_id: str, attempt_id: str,
-                      operation: Literal["suspend", "resume", "signal", "cancel", "retry"],
-                      *, signal: str | None = None, policy: Literal["self", "tree"] = "self",
-                      retry: dict[str, Any] | None = None) -> ControlReceipt:
-        data = await self._request("POST", process_path(process_id) + "/control", {
-            "attempt_id": attempt_id, "operation": operation, "signal": signal, "policy": policy, "retry": retry or {}})
-        try:
-            if data["process_id"] != process_id or not isinstance(data["attempt_id"], str) or not isinstance(data["control"], dict):
-                raise ValueError()
-            return ControlReceipt(process_id, data["attempt_id"], data["control"])
-        except (ValueError, KeyError, TypeError):
-            raise TransportError("invalid_api_response") from None
+        return await self._call("GET", process_path(process_id), process_id=process_id, parse=parse)
+
+    async def control(
+        self,
+        process_id: str,
+        attempt_id: str,
+        operation: Literal["suspend", "resume", "signal", "cancel", "retry"],
+        *,
+        signal: str | None = None,
+        policy: Literal["self", "tree"] = "self",
+        retry: dict[str, Any] | None = None,
+    ) -> ControlReceipt:
+        payload = {
+            "attempt_id": attempt_id,
+            "operation": operation,
+            "signal": signal,
+            "policy": policy,
+            "retry": {} if retry is None else retry,
+        }
+        return await self._call(
+            "POST",
+            f"{process_path(process_id)}/control",
+            payload,
+            process_id=process_id,
+            parse=lambda d: ControlReceipt(process_id, _field(d, "attempt_id", str), _field(d, "control", dict)),
+        )
 
     async def apply_effect(self, process_id: str, attempt_id: str, effect_id: str, version: int) -> EffectApplication:
-        """Apply an approved effect. An uncertain application is an error, never retried."""
-        return await self._effect(process_id, effect_id, "apply", {"attempt_id": attempt_id, "version": version})
+        return await self._effect_call(process_id, effect_id, "apply", {"attempt_id": attempt_id, "version": version})
 
     async def reconcile_effect(self, process_id: str, attempt_id: str, effect_id: str) -> EffectApplication:
-        return await self._effect(process_id, effect_id, "reconcile", {"attempt_id": attempt_id})
+        return await self._effect_call(process_id, effect_id, "reconcile", {"attempt_id": attempt_id})
 
-    async def _effect(self, process_id: str, effect_id: str, operation: str,
-                      body: dict[str, Any]) -> EffectApplication:
-        data = await self._request("POST", process_path(process_id) + "/effects/"
-                                   + quote(effect_id, safe="") + "/" + operation, body)
-        try:
-            receipt, effect = data["receipt"], data["effect"]
-            if (data["process_id"] != process_id or not isinstance(effect, dict) or effect.get("effect_id") != effect_id
-                    or type(receipt["applied"]) is not bool or not isinstance(receipt["reason"], str)):
-                raise ValueError()
-            return EffectApplication(process_id, data["attempt_id"], effect, receipt["applied"], receipt["reason"],
-                                     receipt.get("external_id"))
-        except (ValueError, KeyError, TypeError):
-            raise TransportError("invalid_api_response") from None
+    async def _effect_call(
+        self,
+        process_id: str,
+        effect_id: str,
+        op: str,
+        payload: dict[str, Any],
+    ) -> EffectApplication:
+        def parse(d: dict[str, Any]) -> EffectApplication:
+            eff = _field(d, "effect", dict)
+            rec = _field(d, "receipt", dict)
+            if eff.get("effect_id") != effect_id:
+                raise ValueError
+            return EffectApplication(
+                process_id,
+                _field(d, "attempt_id", str),
+                eff,
+                _field(rec, "applied", bool),
+                _field(rec, "reason", str),
+                rec.get("external_id"),
+            )
+
+        url = f"{process_path(process_id)}/effects/{quote(effect_id, safe='')}/{op}"
+        return await self._call("POST", url, payload, process_id=process_id, parse=parse)
 
     async def materialize_plan(self, process_id: str) -> dict[str, Any]:
-        """Turn a verified plan into processes and a graph; repeated calls return the first result."""
-        data = await self._request("POST", process_path(process_id) + "/plan/materialize", {})
-        try:
-            if (data["process_id"] != process_id or not isinstance(data["nodes"], dict)
-                    or not isinstance(data["graph_id"], str) or type(data["duplicate"]) is not bool):
-                raise ValueError()
-            return data
-        except (ValueError, KeyError, TypeError):
-            raise TransportError("invalid_api_response") from None
+        def parse(d: dict[str, Any]) -> dict[str, Any]:
+            _field(d, "nodes", dict)
+            _field(d, "graph_id", str)
+            _field(d, "duplicate", bool)
+            return d
+
+        return await self._call(
+            "POST",
+            f"{process_path(process_id)}/plan/materialize",
+            {},
+            process_id=process_id,
+            parse=parse,
+        )
 
     async def events(self, process_id: str, *, after: int = 0, tree: bool = False) -> AsyncIterator[StoredEvent]:
         if type(after) is not int or after < 0:
             raise ValueError("invalid_event_cursor")
-        path = process_path(process_id) + f"/events?after={after}&tree={str(tree).lower()}"
-        async for data in self.transport.stream(path):
+        url = f"{process_path(process_id)}/events?after={after}&tree={'true' if tree else 'false'}"
+        seen = after
+        async for item in self.transport.stream(url):
             try:
-                cursor = data["cursor"]
-                event = Event.from_json(json.dumps(data["event"]))
-                if type(cursor) is not int or cursor <= after or (not tree and event.process_id != process_id):
-                    raise ValueError()
-                after = cursor
-            except (ValueError, KeyError, TypeError):
+                if not isinstance(item, dict):
+                    raise ValueError
+                cur = _field(item, "cursor", int)
+                ev = Event.from_json(json.dumps(item["event"], allow_nan=False))
+                if cur <= seen or (not tree and ev.process_id != process_id):
+                    raise ValueError
+            except (KeyError, TypeError, ValueError):
                 raise TransportError("invalid_event_stream") from None
-            yield StoredEvent(cursor, event)
+            seen = cur
+            yield StoredEvent(cur, ev)

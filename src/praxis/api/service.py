@@ -1,21 +1,25 @@
-"""Control-plane operations over a single kernel owner."""
-
 import asyncio
-import hashlib
-import json
+from collections import deque
 from collections.abc import AsyncGenerator
 from dataclasses import asdict
+import json
 from typing import Any
 
-from praxis.observability.health import RuntimeHealth
-from praxis.kernel.lifecycle import TERMINAL
+from praxis._shared import sha256_hex
 from praxis.kernel.effect_service import EffectReceipt, EffectService
 from praxis.kernel.effects import Effect
 from praxis.kernel.events import Event
+from praxis.kernel.lifecycle import TERMINAL
 from praxis.kernel.retry import RetryPolicy
 from praxis.kernel.runtime import CancellationPolicy, Kernel, ProcessSignal
 from praxis.kernel.spec import ProcessSpec, SpecError
+from praxis.observability.health import RuntimeHealth
 from praxis.storage.protocol import ProcessStore, StoredEvent
+
+_TERMINAL_STATES = frozenset(state.value for state in TERMINAL)
+_UNAVAILABLE_REASONS = frozenset({"effect_adapter_unavailable", "reconciliation_unavailable"})
+_STREAM_POLL_SECONDS = 0.05
+_MAX_IDEMPOTENCY_KEY_LEN = 200
 
 
 class APIError(ValueError):
@@ -29,276 +33,365 @@ class APIError(ValueError):
         return {"error": {"code": self.code, "details": self.details}}
 
 
-EFFECT_STATUS = {"effect_adapter_unavailable": 503, "reconciliation_unavailable": 503,
-                 "application_uncertain": 409, "effect_not_approved_or_stale": 409}
-
-
 def receipt_dict(receipt: EffectReceipt) -> dict[str, Any]:
     return {"applied": receipt.applied, "reason": receipt.reason, "external_id": receipt.external_id}
 
 
+def _require_store(kernel: Kernel, error_code: str) -> ProcessStore:
+    if not isinstance(kernel.records, ProcessStore):
+        raise APIError(503, error_code)
+    return kernel.records
+
+
+def _validate_cursor(after: Any) -> int:
+    if type(after) is not int or after < 0:
+        raise APIError(422, "invalid_event_cursor")
+    return after
+
+
+def _latest_effects(history: tuple[Event, ...]) -> list[dict[str, Any]]:
+    by_id: dict[str, dict[str, Any]] = {}
+    for ev in history:
+        if ev.type.startswith("effect.") and "effect" in ev.payload:
+            decoded = json.loads(ev.payload["effect"])
+            by_id[decoded["effect_id"]] = decoded
+    return list(by_id.values())
+
+
+def _parse_retry_policy(raw_options: Any) -> RetryPolicy:
+    opts = dict(raw_options)
+    if "retryable_reasons" in opts:
+        reasons = opts["retryable_reasons"]
+        if not isinstance(reasons, list) or any(not isinstance(item, str) for item in reasons):
+            raise ValueError("invalid retry reasons")
+        opts["retryable_reasons"] = frozenset(reasons)
+    return RetryPolicy(**opts)
+
+
 class ControlPlane:
-    def __init__(self, kernel: Kernel, effects: EffectService | None = None,
-                 health: RuntimeHealth | None = None):
-        self.effects = effects
+    def __init__(
+        self,
+        kernel: Kernel,
+        effects: EffectService | None = None,
+        health: RuntimeHealth | None = None,
+    ):
         self.kernel = kernel
-        self.health = health or RuntimeHealth(kernel, effects=effects)
+        self.effects = effects
+        self.health = health if health is not None else RuntimeHealth(kernel, effects=effects)
         self.operation_locks: dict[str, asyncio.Lock] = {}
 
-    def submit(self, data: dict[str, Any], idempotency_key: str | None = None, *, actor: str = "kernel") -> dict[str, Any]:
+    def _require_effects(self) -> EffectService:
+        if self.effects is None:
+            raise APIError(503, "effect_service_unavailable")
+        return self.effects
+
+    def _history(self, process_id: str) -> tuple[Event, ...]:
+        if isinstance(self.kernel.records, ProcessStore):
+            return tuple(entry.event for entry in self.kernel.records.read_events(process_id))
+        return tuple(ev for ev in self.kernel.events if ev.process_id == process_id)
+
+    def _find_duplicate(self, store: ProcessStore, scoped_key: str, spec: ProcessSpec) -> dict[str, Any] | None:
+        for entry in store.read_events():
+            ev = entry.event
+            if ev.type == "process.created" and ev.payload.get("submission_key") == scoped_key:
+                prior = store.load(ev.process_id)
+                if prior.spec.to_json() != spec.to_json():
+                    raise APIError(409, "submission_idempotency_conflict")
+                return {"process_id": prior.process_id, "state": prior.state.value, "duplicate": True}
+        return None
+
+    def submit(
+        self,
+        data: dict[str, Any],
+        idempotency_key: str | None = None,
+        *,
+        actor: str = "kernel",
+    ) -> dict[str, Any]:
         try:
             spec = ProcessSpec.from_json(json.dumps(data, allow_nan=False))
         except (SpecError, ValueError, TypeError) as exc:
-            raise APIError(422, "invalid_process_spec", exc.to_dict() if isinstance(exc, SpecError) else {}) from None
+            details = exc.to_dict() if isinstance(exc, SpecError) else {}
+            raise APIError(422, "invalid_process_spec", details) from None
+
+        scoped_key: str | None = None
         if idempotency_key is not None:
-            if not idempotency_key or len(idempotency_key) > 200:
+            if not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > _MAX_IDEMPOTENCY_KEY_LEN:
                 raise APIError(422, "invalid_idempotency_key")
-            idempotency_key = hashlib.sha256((actor + "\0" + idempotency_key).encode()).hexdigest()
-            if not isinstance(self.kernel.records, ProcessStore):
-                raise APIError(503, "durable_submission_unavailable")
-            for stored in self.kernel.records.read_events():
-                event = stored.event
-                if event.type == "process.created" and event.payload.get("submission_key") == idempotency_key:
-                    previous = self.kernel.records.load(event.process_id)
-                    if previous.spec.to_json() != spec.to_json():
-                        raise APIError(409, "submission_idempotency_conflict")
-                    return {"process_id": previous.process_id, "state": previous.state.value, "duplicate": True}
+            scoped_key = sha256_hex(f"{actor}\0{idempotency_key}".encode())
+            store = _require_store(self.kernel, "durable_submission_unavailable")
+            duplicate = self._find_duplicate(store, scoped_key, spec)
+            if duplicate is not None:
+                return duplicate
+
         try:
-            process = self.kernel.create(spec, submission_key=idempotency_key, submission_actor=actor)
+            proc = self.kernel.create(spec, submission_key=scoped_key, submission_actor=actor)
         except ValueError:
             raise APIError(422, "submission_rejected") from None
-        self.start_process(process.process_id)
-        return {"process_id": process.process_id, "state": process.state.value, "duplicate": False}
+        self.start_process(proc.process_id)
+        return {"process_id": proc.process_id, "state": proc.state.value, "duplicate": False}
 
     def start_process(self, process_id: str) -> None:
-        """Deployments place some executors elsewhere (remote workers); the kernel runs the rest."""
         self.kernel.start(process_id)
 
     def inspect(self, process_id: str) -> dict[str, Any]:
-        process = self.kernel.processes.get(process_id)
-        if process is None:
+        proc = self.kernel.processes.get(process_id)
+        if proc is None:
             raise APIError(404, "process_not_found")
-        history = (tuple(entry.event for entry in self.kernel.records.read_events(process_id))
-                   if isinstance(self.kernel.records, ProcessStore) else
-                   tuple(e for e in self.kernel.events if e.process_id == process_id))
-        effects = {}
-        for event in history:
-            if event.type.startswith("effect.") and "effect" in event.payload:
-                effect = json.loads(event.payload["effect"])
-                effects[effect["effect_id"]] = effect
-        result = None
-        if process.state in TERMINAL and process_id in self.kernel.results:
-            result = json.loads(self.kernel.result(process_id).to_json())
+        history = self._history(process_id)
+        result = (
+            json.loads(self.kernel.result(process_id).to_json())
+            if proc.state in TERMINAL and process_id in self.kernel.results
+            else None
+        )
         report = self.kernel.verification.get(process_id)
-        return {"process_id": process_id, "attempt_id": process.attempt_id, "state": process.state.value,
-                "parent_id": process.parent_id, "children": sorted(p.process_id for p in self.kernel.processes.values()
-                    if p.parent_id == process_id), "spec": json.loads(process.spec.to_json()),
-                "result": result, "verification": None if report is None else json.loads(json.dumps(asdict(report))),
-                "effects": list(effects.values()), "usage": self.kernel.usage.total(process_id),
-                "blocking_reason": self.health.blocking_reason(process_id),
-                "last_event": None if not history else json.loads(history[-1].to_json()),
-                "recovery": next((e.payload for e in reversed(history) if e.type == "process.recovery"), None)}
+        return {
+            "process_id": process_id,
+            "attempt_id": proc.attempt_id,
+            "state": proc.state.value,
+            "parent_id": proc.parent_id,
+            "children": sorted(p.process_id for p in self.kernel.processes.values() if p.parent_id == process_id),
+            "spec": json.loads(proc.spec.to_json()),
+            "result": result,
+            "verification": None if report is None else json.loads(json.dumps(asdict(report))),
+            "effects": _latest_effects(history),
+            "usage": self.kernel.usage.total(process_id),
+            "blocking_reason": self.health.blocking_reason(process_id),
+            "last_event": None if not history else json.loads(history[-1].to_json()),
+            "recovery": next((ev.payload for ev in reversed(history) if ev.type == "process.recovery"), None),
+        }
 
     def inspect_tree(self, process_id: str) -> dict[str, Any]:
-        pending = [process_id]
-        processes = []
-        seen = set()
-        while pending:
-            identity = pending.pop(0)
-            if identity in seen:
+        queue = deque([process_id])
+        visited: set[str] = set()
+        nodes: list[dict[str, Any]] = []
+        while queue:
+            pid = queue.popleft()
+            if pid in visited:
                 raise APIError(500, "process_tree_corrupt")
-            seen.add(identity)
-            process = self.inspect(identity)
-            processes.append(process)
-            pending.extend(process["children"])
-        return {"root": process_id, "processes": processes}
+            visited.add(pid)
+            node = self.inspect(pid)
+            nodes.append(node)
+            queue.extend(node["children"])
+        return {"root": process_id, "processes": nodes}
 
     def events(self, process_id: str, *, tree: bool = False, after: int = 0) -> tuple[StoredEvent, ...]:
         self.inspect(process_id)
-        if type(after) is not int or after < 0:
-            raise APIError(422, "invalid_event_cursor")
-        if not isinstance(self.kernel.records, ProcessStore):
-            raise APIError(503, "event_store_unavailable")
-        history = self.kernel.records.read_events()
-        if after > max((entry.cursor for entry in history), default=0):
+        cursor = _validate_cursor(after)
+        store = _require_store(self.kernel, "event_store_unavailable")
+        all_entries = store.read_events()
+        if cursor > max((entry.cursor for entry in all_entries), default=0):
             raise APIError(409, "event_cursor_ahead")
-        family = {process_id}
-        if tree:
-            family.update(p["process_id"] for p in self.inspect_tree(process_id)["processes"])
-        return tuple(entry for entry in history if entry.cursor > after and entry.event.process_id in family)
+        scope = {p["process_id"] for p in self.inspect_tree(process_id)["processes"]} if tree else {process_id}
+        return tuple(entry for entry in all_entries if entry.cursor > cursor and entry.event.process_id in scope)
 
-    async def stream(self, process_id: str, *, tree: bool = False, after: int = 0) -> AsyncGenerator[StoredEvent, None]:
+    async def stream(
+        self,
+        process_id: str,
+        *,
+        tree: bool = False,
+        after: int = 0,
+    ) -> AsyncGenerator[StoredEvent, None]:
+        cursor = after
         while True:
-            batch = self.events(process_id, tree=tree, after=after)
-            for entry in batch:
-                after = entry.cursor
+            for entry in self.events(process_id, tree=tree, after=cursor):
+                cursor = entry.cursor
                 yield entry
-            family = self.inspect_tree(process_id)["processes"] if tree else [self.inspect(process_id)]
-            if all(p["state"] in {state.value for state in TERMINAL} for p in family):
+            nodes = self.inspect_tree(process_id)["processes"] if tree else [self.inspect(process_id)]
+            if all(node["state"] in _TERMINAL_STATES for node in nodes):
                 return
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(_STREAM_POLL_SECONDS)
+
+    async def _run_control_op(self, process_id: str, operation: Any, data: dict[str, Any]) -> dict[str, Any]:
+        if operation in ("suspend", "resume", "signal"):
+            target_signal = data.get("signal") if operation == "signal" else operation
+            return asdict(await self.kernel.signal(process_id, ProcessSignal(target_signal)))
+        if operation == "cancel":
+            policy = CancellationPolicy(data.get("policy", "self"))
+            results = await self.kernel.cancel(process_id, policy)
+            return {pid: asdict(ctrl) for pid, ctrl in results.items()}
+        if operation == "retry":
+            retry_policy = _parse_retry_policy(data.get("retry", {}))
+            attempt = await self.kernel.retry(process_id, retry_policy)
+            return {"supported": True, "applied": True, "attempt_id": attempt}
+        raise APIError(422, "unknown_control_operation")
 
     async def control(self, process_id: str, data: dict[str, Any]) -> dict[str, Any]:
         self.inspect(process_id)
         async with self.operation_locks.setdefault(process_id, asyncio.Lock()):
-            process = self.kernel.processes[process_id]
+            proc = self.kernel.processes[process_id]
             operation = data.get("operation")
+
+            def record_control(payload: dict[str, Any]) -> None:
+                self.kernel.events.append(Event(process_id, "api.control", payload, parent_id=proc.parent_id))
+
             try:
-                if data.get("attempt_id") != process.attempt_id:
+                if data.get("attempt_id") != proc.attempt_id:
                     raise APIError(409, "stale_process_attempt")
-                if operation in {"suspend", "resume", "signal"}:
-                    signal = ProcessSignal(data.get("signal") if operation == "signal" else operation)
-                    response = asdict(await self.kernel.signal(process_id, signal))
-                elif operation == "cancel":
-                    controls = await self.kernel.cancel(process_id, CancellationPolicy(data.get("policy", "self")))
-                    response = {identity: asdict(control) for identity, control in controls.items()}
-                elif operation == "retry":
-                    options = dict(data.get("retry", {}))
-                    if "retryable_reasons" in options:
-                        reasons = options["retryable_reasons"]
-                        if not isinstance(reasons, list) or any(not isinstance(v, str) for v in reasons):
-                            raise ValueError("invalid retry reasons")
-                        options["retryable_reasons"] = frozenset(reasons)
-                    attempt = await self.kernel.retry(process_id, RetryPolicy(**options))
-                    response = {"supported": True, "applied": True, "attempt_id": attempt}
-                else:
-                    raise APIError(422, "unknown_control_operation")
+                outcome = await self._run_control_op(process_id, operation, data)
             except APIError as exc:
-                self.kernel.events.append(Event(process_id, "api.control", {
-                    "operation": operation, "applied": False, "code": exc.code}, parent_id=process.parent_id))
+                record_control({"operation": operation, "applied": False, "code": exc.code})
                 raise
             except (ValueError, TypeError, PermissionError):
-                self.kernel.events.append(Event(process_id, "api.control", {
-                    "operation": operation, "applied": False, "code": "control_rejected"}, parent_id=process.parent_id))
+                record_control({"operation": operation, "applied": False, "code": "control_rejected"})
                 raise APIError(409, "control_rejected") from None
-            self.kernel.events.append(Event(process_id, "api.control", {
-                "operation": operation, "attempt_id": process.attempt_id, "response": response}, parent_id=process.parent_id))
-            return {"process_id": process_id, "attempt_id": process.attempt_id, "control": response}
+            record_control({"operation": operation, "attempt_id": proc.attempt_id, "response": outcome})
+            return {"process_id": process_id, "attempt_id": proc.attempt_id, "control": outcome}
+
+    def _visible_pending(self, actor: str | None, family: set[str] | None = None) -> list[dict[str, Any]]:
+        svc = self._require_effects()
+        return [
+            json.loads(eff.to_json())
+            for eff in svc.pending()
+            if (family is None or eff.process_id in family) and self.may_see(actor, eff)
+        ]
 
     def pending_approvals(self, process_id: str, actor: str | None = None) -> dict[str, Any]:
-        family = {p["process_id"] for p in self.inspect_tree(process_id)["processes"]}
-        if self.effects is None:
-            raise APIError(503, "effect_service_unavailable")
-        return {"approvals": [json.loads(effect.to_json()) for effect in self.effects.pending()
-                              if effect.process_id in family and self.may_see(actor, effect)]}
+        family = {node["process_id"] for node in self.inspect_tree(process_id)["processes"]}
+        return {"approvals": self._visible_pending(actor, family)}
 
     def pending_effects(self, actor: str | None) -> dict[str, Any]:
-        """Every effect awaiting a decision that ``actor`` may see, across processes (PRAXIS-02)."""
-        if self.effects is None:
-            raise APIError(503, "effect_service_unavailable")
-        return {"effects": [json.loads(effect.to_json()) for effect in self.effects.pending()
-                            if self.may_see(actor, effect)]}
+        return {"effects": self._visible_pending(actor)}
 
     def effect_events(self, actor: str | None, after: int = 0) -> tuple[tuple[StoredEvent, ...], int]:
-        """Journaled ``effect.*`` events after ``after`` whose effect ``actor`` may see, and the cursor
-        to resume from (the last journal entry read, visible or not)."""
-        if type(after) is not int or after < 0:
-            raise APIError(422, "invalid_event_cursor")
-        if not isinstance(self.kernel.records, ProcessStore):
-            raise APIError(503, "event_store_unavailable")
-        entries = self.kernel.records.read_events(after=after)
-        visible = tuple(entry for entry in entries if entry.event.type.startswith("effect.")
-                        and "effect" in entry.event.payload
-                        and self.may_see(actor, Effect.from_json(entry.event.payload["effect"])))
-        return visible, (entries[-1].cursor if entries else after)
+        cursor = _validate_cursor(after)
+        store = _require_store(self.kernel, "event_store_unavailable")
+        entries = store.read_events(after=cursor)
+        visible = tuple(
+            entry
+            for entry in entries
+            if entry.event.type.startswith("effect.")
+            and "effect" in entry.event.payload
+            and self.may_see(actor, Effect.from_json(entry.event.payload["effect"]))
+        )
+        next_cursor = entries[-1].cursor if entries else cursor
+        return visible, next_cursor
 
     async def stream_effects(self, actor: str | None, after: int = 0) -> AsyncGenerator[StoredEvent, None]:
+        cursor = after
         while True:
-            batch, after = self.effect_events(actor, after)
+            batch, cursor = self.effect_events(actor, cursor)
             for entry in batch:
                 yield entry
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(_STREAM_POLL_SECONDS)
 
     async def decide_effect(self, effect_id: str, data: dict[str, Any], actor: str) -> tuple[int, dict[str, Any]]:
         raise APIError(503, "signed_decisions_unavailable")
 
     def may_see(self, actor: str | None, effect: Effect) -> bool:
-        """Deployments narrow what a caller who does not own the process sees."""
         return True
 
     def resolve_approval(self, process_id: str, data: dict[str, Any]) -> dict[str, Any]:
         self.inspect(process_id)
-        if self.effects is None:
-            raise APIError(503, "effect_service_unavailable")
+        svc = self._require_effects()
         try:
-            effect = self.effects.load(data["effect_id"])
-            process = self.kernel.processes[process_id]
-            if effect.process_id != process_id or effect.attempt_id != process.attempt_id:
+            effect = svc.load(data["effect_id"])
+            proc = self.kernel.processes[process_id]
+            if effect.process_id != process_id or effect.attempt_id != proc.attempt_id:
                 raise APIError(409, "stale_effect_process")
-            if data.get("attempt_id") != process.attempt_id:
+            if data.get("attempt_id") != proc.attempt_id:
                 raise APIError(409, "stale_process_attempt")
-            actor, reason = data["actor"], data["reason"]
+            actor = data["actor"]
+            reason = data["reason"]
             if not isinstance(actor, str) or not actor or not isinstance(reason, str) or not reason.strip():
                 raise ValueError("actor and reason required")
-            updated = self.effects.resolve_approval(effect.effect_id, data["version"], data["approved"],
-                                                    actor=actor, reason=reason,
-                                                    expires_at=self.approval_expiry(effect))
-            return {"effect": json.loads(updated.to_json()),
-                    "approvals": [asdict(record) for record in self.effects.approvals(effect.effect_id)]}
+            updated = svc.resolve_approval(
+                effect.effect_id,
+                data["version"],
+                data["approved"],
+                actor=actor,
+                reason=reason,
+                expires_at=self.approval_expiry(effect),
+            )
+            return {
+                "effect": json.loads(updated.to_json()),
+                "approvals": [asdict(rec) for rec in svc.approvals(effect.effect_id)],
+            }
         except APIError:
             raise
         except (ValueError, TypeError, KeyError, PermissionError):
             raise APIError(409, "approval_rejected") from None
 
     async def materialize_plan(self, process_id: str, actor: str) -> dict[str, Any]:
-        """Deployments that run plans override this (ADR 0003)."""
         self.inspect(process_id)
         raise APIError(404, "route_not_found")
 
     def approval_expiry(self, effect: Effect) -> str | None:
-        """Deployments set an expiry for approvals; the default is none."""
         return None
 
-    async def effect_operation(self, process_id: str, effect_id: str, operation: str,
-                               data: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        """Apply an approved effect or reconcile an uncertain one (ADR 0001)."""
+    async def effect_operation(
+        self,
+        process_id: str,
+        effect_id: str,
+        operation: str,
+        data: dict[str, Any],
+    ) -> tuple[int, dict[str, Any]]:
         self.inspect(process_id)
-        if self.effects is None:
-            raise APIError(503, "effect_service_unavailable")
-        if operation not in {"apply", "reconcile"}:
+        svc = self._require_effects()
+        if operation not in ("apply", "reconcile"):
             raise APIError(404, "route_not_found")
         async with self.operation_locks.setdefault(process_id, asyncio.Lock()):
             try:
-                effect = self.effects.load(effect_id)
+                effect = svc.load(effect_id)
             except ValueError:
                 raise APIError(404, "effect_not_found") from None
-            process = self.kernel.processes[process_id]
+            proc = self.kernel.processes[process_id]
             if effect.process_id != process_id:
                 raise APIError(404, "effect_not_found")
-            if data.get("attempt_id") != process.attempt_id or effect.attempt_id != process.attempt_id:
+            if data.get("attempt_id") != proc.attempt_id or effect.attempt_id != proc.attempt_id:
                 raise APIError(409, "stale_process_attempt")
             if operation == "apply":
                 version = data.get("version")
                 if type(version) is not int:
                     raise APIError(422, "effect_version_required")
-                receipt = await self.effects.apply(effect_id, version)
+                receipt = await svc.apply(effect_id, version)
             else:
-                receipt = await self.effects.reconcile(effect_id)
-            current = self.effects.load(effect_id)
-            status = 200 if receipt.applied or current.status.value in {"applied", "failed"} else \
-                EFFECT_STATUS.get(receipt.reason, 409)
-            body = {"process_id": process_id, "attempt_id": process.attempt_id,
-                    "effect": json.loads(current.to_json()), "receipt": receipt_dict(receipt)}
+                receipt = await svc.reconcile(effect_id)
+            latest = svc.load(effect_id)
+            settled = receipt.applied or latest.status.value in ("applied", "failed")
+            status = 200 if settled else (503 if receipt.reason in _UNAVAILABLE_REASONS else 409)
+            body: dict[str, Any] = {
+                "process_id": process_id,
+                "attempt_id": proc.attempt_id,
+                "effect": json.loads(latest.to_json()),
+                "receipt": receipt_dict(receipt),
+            }
             if status >= 400:
                 body["error"] = {"code": receipt.reason, "details": {}}
             return status, body
 
     async def intervene(self, process_id: str, data: dict[str, Any]) -> dict[str, Any]:
         self.inspect(process_id)
-        process = self.kernel.processes[process_id]
-        if data.get("attempt_id") != process.attempt_id or process.state in TERMINAL:
+        proc = self.kernel.processes[process_id]
+        if data.get("attempt_id") != proc.attempt_id or proc.state in TERMINAL:
             raise APIError(409, "stale_intervention")
-        kind, content = data.get("kind"), data.get("content")
-        actor, reason = data.get("actor"), data.get("reason")
-        if kind not in {"instruction", "signal"} or any(not isinstance(v, str) or not v.strip()
-                                                        for v in (content, actor, reason)):
+        kind = data.get("kind")
+        content = data.get("content")
+        actor = data.get("actor")
+        reason = data.get("reason")
+        if kind not in ("instruction", "signal") or any(
+            not isinstance(field, str) or not field.strip() for field in (content, actor, reason)
+        ):
             raise APIError(422, "invalid_intervention")
-        response = None
-        if kind == "signal":
-            response = await self.control(process_id, {"operation": "signal", "signal": content,
-                                                       "attempt_id": process.attempt_id})
-        event = Event(process_id, "process.intervention", {"kind": kind, "content": content,
-                      "actor": actor, "reason": reason, "attempt_id": process.attempt_id,
-                      "control": response}, parent_id=process.parent_id)
-        self.kernel.events.append(event)
-        return {"event_id": event.event_id, "recorded": True, "control": response}
+        control_result = (
+            await self.control(
+                process_id,
+                {"operation": "signal", "signal": content, "attempt_id": proc.attempt_id},
+            )
+            if kind == "signal"
+            else None
+        )
+        ev = Event(
+            process_id,
+            "process.intervention",
+            {
+                "kind": kind,
+                "content": content,
+                "actor": actor,
+                "reason": reason,
+                "attempt_id": proc.attempt_id,
+                "control": control_result,
+            },
+            parent_id=proc.parent_id,
+        )
+        self.kernel.events.append(ev)
+        return {"event_id": ev.event_id, "recorded": True, "control": control_result}
