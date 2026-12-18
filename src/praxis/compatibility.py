@@ -1,35 +1,53 @@
-"""Supported wire versions, independent of package and database versions."""
-
+import re
 from types import MappingProxyType
+import warnings
 
-VERSIONS = MappingProxyType({name: frozenset({1}) for name in (
-    "process_spec", "process_result", "event", "executor", "workspace", "capability", "contract", "effect", "effect_proposal", "plan", "worker")})
+_COMPONENTS = (
+    "process_spec",
+    "process_result",
+    "event",
+    "executor",
+    "workspace",
+    "capability",
+    "contract",
+    "effect",
+    "effect_proposal",
+    "plan",
+    "worker",
+)
+VERSIONS = MappingProxyType({comp: frozenset({1}) for comp in _COMPONENTS})
+_IDENT_RE = re.compile(r"[A-Za-z0-9_.:/-]{1,100}")
 
 
 class CompatibilityError(ValueError):
     code = "incompatible_version"
 
 
-def negotiate(component: str, offered: list[int] | tuple[int, ...]) -> int:
-    if component not in VERSIONS or not isinstance(offered, (list, tuple)) or not offered or any(type(v) is not int or v < 1 for v in offered):
-        raise CompatibilityError("invalid_version_offer")
-    shared = VERSIONS[component].intersection(offered)
-    if not shared:
-        raise CompatibilityError("incompatible_version")
-    return max(shared)
-
-
 class PraxisDeprecationWarning(FutureWarning):
-    """Visible to applications by default; filterable or promotable to errors."""
+    pass
+
+
+def negotiate(component: str, offered: list[int] | tuple[int, ...]) -> int:
+    supported = VERSIONS.get(component)
+    valid_offer = (
+        supported is not None
+        and isinstance(offered, (list, tuple))
+        and bool(offered)
+        and all(type(item) is int and item >= 1 for item in offered)
+    )
+    if not valid_offer or supported is None:
+        raise CompatibilityError("invalid_version_offer")
+    overlap = supported.intersection(offered)
+    if not overlap:
+        raise CompatibilityError("incompatible_version")
+    return max(overlap)
 
 
 def warn_deprecated(feature: str, *, replacement: str, removal: str) -> None:
-    import re
-    import warnings
-
-    # Public identifiers only: never interpolate request content or credentials.
-    if any(not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,100}", v)
-           for v in (feature, replacement, removal)):
+    if any(not isinstance(token, str) or _IDENT_RE.fullmatch(token) is None for token in (feature, replacement, removal)):
         raise ValueError("invalid_deprecation_notice")
-    warnings.warn(f"deprecated:{feature}; replacement:{replacement}; removal:{removal}",
-                  PraxisDeprecationWarning, stacklevel=2)
+    warnings.warn(
+        f"deprecated:{feature}; replacement:{replacement}; removal:{removal}",
+        PraxisDeprecationWarning,
+        stacklevel=2,
+    )

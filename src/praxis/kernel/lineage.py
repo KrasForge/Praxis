@@ -1,10 +1,16 @@
-"""Explicit causal lineage across runtime entities."""
-
+from dataclasses import dataclass
 import json
-from dataclasses import asdict, dataclass
+from typing import Any
 
+from praxis._shared import dump_json, ensure_v1
 from praxis.kernel.events import Event
 from praxis.kernel.process import Process
+
+_LINK_FIELDS = ("caused_by", "artifact_ids")
+
+
+def _is_nonempty_str(val: Any) -> bool:
+    return isinstance(val, str) and bool(val)
 
 
 @dataclass(frozen=True)
@@ -19,40 +25,47 @@ class Lineage:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if not all(isinstance(v, str) and v for v in (self.process_id, self.attempt_id)):
+        if not (_is_nonempty_str(self.process_id) and _is_nonempty_str(self.attempt_id)):
             raise ValueError("process and attempt lineage required")
-        for value in (self.invocation_id, self.validator_run_id, self.effect_id):
-            if value is not None and (not isinstance(value, str) or not value):
+        for opt_id in (self.invocation_id, self.validator_run_id, self.effect_id):
+            if opt_id is not None and not _is_nonempty_str(opt_id):
                 raise ValueError("invalid lineage identity")
-        for values in (self.caused_by, self.artifact_ids):
-            if not isinstance(values, tuple) or any(not isinstance(v, str) or not v for v in values):
+        for links in (self.caused_by, self.artifact_ids):
+            if not isinstance(links, tuple) or not all(_is_nonempty_str(el) for el in links):
                 raise ValueError("invalid lineage links")
-        if type(self.schema_version) is not int or self.schema_version != 1:
-            raise ValueError("unsupported lineage version")
+        ensure_v1(self.schema_version, "unsupported lineage version")
 
     def validate(self, process: Process, events: tuple[Event, ...]) -> None:
-        if process.process_id != self.process_id or self.attempt_id not in {entry.attempt_id for entry in process.history}:
+        known_attempts = {entry.attempt_id for entry in process.history}
+        if process.process_id != self.process_id or self.attempt_id not in known_attempts:
             raise ValueError("broken_process_attempt_lineage")
-        ids = {event.event_id for event in events}
-        if not set(self.caused_by) <= ids:
+        known_events = {ev.event_id for ev in events}
+        if not set(self.caused_by).issubset(known_events):
             raise ValueError("missing_causal_event")
-        if self.invocation_id is not None and not any(
-            event.type == "executor.invoked" and event.payload.get("invocation_id") == self.invocation_id
-            and event.process_id == self.process_id for event in events
-        ):
-            raise ValueError("missing_executor_invocation")
+        if self.invocation_id is not None:
+            matched = any(
+                ev.type == "executor.invoked"
+                and ev.process_id == self.process_id
+                and ev.payload.get("invocation_id") == self.invocation_id
+                for ev in events
+            )
+            if not matched:
+                raise ValueError("missing_executor_invocation")
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), sort_keys=True)
+        return dump_json(self)
 
     @classmethod
     def from_json(cls, raw: str) -> "Lineage":
         try:
-            data = json.loads(raw)
-            for name in ("caused_by", "artifact_ids"):
-                if not isinstance(data.get(name, []), list):
+            obj = json.loads(raw)
+            if not isinstance(obj, dict):
+                raise ValueError("lineage must be an object")
+            for key in _LINK_FIELDS:
+                raw_links = obj.get(key, [])
+                if not isinstance(raw_links, list):
                     raise ValueError("lineage links must be arrays")
-                data[name] = tuple(data.get(name, []))
-            return cls(**data)
+                obj[key] = tuple(raw_links)
+            return cls(**obj)
         except (ValueError, TypeError, KeyError) as exc:
             raise ValueError("invalid lineage") from exc

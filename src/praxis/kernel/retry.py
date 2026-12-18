@@ -1,7 +1,6 @@
-"""Bounded retry policy; replay authority remains a kernel decision."""
-
-import math
 from dataclasses import dataclass
+
+from praxis._shared import ensure_finite_num, ensure_int
 
 
 class RetryError(ValueError):
@@ -15,7 +14,5 @@ class RetryPolicy:
     retryable_reasons: frozenset[str] = frozenset({"executor_error", "executor_unavailable", "deadline_exceeded"})
 
     def __post_init__(self) -> None:
-        if type(self.max_attempts) is not int or self.max_attempts < 1:
-            raise ValueError("invalid attempt limit")
-        if type(self.backoff_seconds) not in (int, float) or not math.isfinite(self.backoff_seconds) or self.backoff_seconds < 0:
-            raise ValueError("invalid retry backoff")
+        ensure_int(self.max_attempts, "invalid attempt limit", minimum=1)
+        ensure_finite_num(self.backoff_seconds, "invalid retry backoff", minimum=0)

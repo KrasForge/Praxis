@@ -1,11 +1,11 @@
-"""Machine-checkable process acceptance contracts."""
-
+from dataclasses import dataclass, field
 import json
-from dataclasses import asdict, dataclass, field
-from pathlib import PurePosixPath
 from typing import Any
 
+from praxis._shared import dump_json, ensure_int, ensure_text, ensure_v1, is_rel_posix
 from praxis.kernel.events import _validate_json
+
+_COLLECTION_FIELDS = ("required_outputs", "invariants", "validators", "acceptance_checks", "quorum_checks")
 
 
 @dataclass(frozen=True)
@@ -16,8 +16,8 @@ class Check:
     parameters: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if any(not isinstance(v, str) or not v.strip() for v in (self.check_id, self.validator)):
-            raise ValueError("check identity and validator required")
+        ensure_text(self.check_id, "check identity and validator required")
+        ensure_text(self.validator, "check identity and validator required")
         if type(self.required) is not bool or not isinstance(self.parameters, dict):
             raise ValueError("invalid check configuration")
         _validate_json(self.parameters)
@@ -34,43 +34,44 @@ class Contract:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version != 1:
-            raise ValueError("unsupported contract version")
-        for path in self.required_outputs:
-            if not isinstance(path, str) or not path or "\x00" in path:
+        ensure_v1(self.schema_version, "unsupported contract version")
+        for out_path in self.required_outputs:
+            if not is_rel_posix(out_path):
                 raise ValueError("invalid required output")
-            parsed = PurePosixPath(path)
-            if parsed.is_absolute() or ".." in parsed.parts or str(parsed) != path or path == ".":
-                raise ValueError("outputs must be normalized workspace-relative paths")
-        checks = self.invariants + self.validators
-        if any(not isinstance(check, Check) for check in checks):
+        all_checks = (*self.invariants, *self.validators)
+        if not all(isinstance(chk, Check) for chk in all_checks):
             raise ValueError("invalid validator check")
-        ids = {check.check_id for check in checks}
-        if len(ids) != len(checks) or len(set(self.required_outputs)) != len(self.required_outputs):
+        known_ids = {chk.check_id for chk in all_checks}
+        if len(known_ids) != len(all_checks) or len(set(self.required_outputs)) != len(self.required_outputs):
             raise ValueError("duplicate contract identity")
-        if not set(self.acceptance_checks) <= ids:
+        if not set(self.acceptance_checks).issubset(known_ids):
             raise ValueError("unknown acceptance check")
-        if not set(self.quorum_checks) <= ids or len(set(self.quorum_checks)) != len(self.quorum_checks):
+        quorum_set = set(self.quorum_checks)
+        if not quorum_set.issubset(known_ids) or len(quorum_set) != len(self.quorum_checks):
             raise ValueError("invalid quorum eligibility")
-        if self.quorum is not None and (type(self.quorum) is not int or not 1 <= self.quorum <= len(self.quorum_checks)):
-            raise ValueError("invalid quorum threshold")
-        if self.quorum is None and self.quorum_checks:
-            raise ValueError("quorum threshold required")
+        if self.quorum is None:
+            if self.quorum_checks:
+                raise ValueError("quorum threshold required")
+        else:
+            ensure_int(self.quorum, "invalid quorum threshold", minimum=1, maximum=len(self.quorum_checks))
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), sort_keys=True, allow_nan=False)
+        return dump_json(self)
 
     @classmethod
     def from_json(cls, raw: str) -> "Contract":
         try:
-            data = json.loads(raw)
-            if not isinstance(data, dict):
+            obj = json.loads(raw)
+            if not isinstance(obj, dict):
                 raise ValueError("contract must be an object")
-            for name in ("required_outputs", "invariants", "validators", "acceptance_checks", "quorum_checks"):
-                values = data.get(name, [])
-                if not isinstance(values, list):
+            for field_name in _COLLECTION_FIELDS:
+                raw_items = obj.get(field_name, [])
+                if not isinstance(raw_items, list):
                     raise ValueError("contract collections must be arrays")
-                data[name] = tuple(Check(**value) for value in values) if name in ("invariants", "validators") else tuple(values)
-            return cls(**data)
+                if field_name in ("invariants", "validators"):
+                    obj[field_name] = tuple(Check(**entry) for entry in raw_items)
+                else:
+                    obj[field_name] = tuple(raw_items)
+            return cls(**obj)
         except (TypeError, ValueError, KeyError, RecursionError) as exc:
             raise ValueError("invalid contract") from exc
