@@ -129,8 +129,9 @@ class ControlPlane:
         self.start_process(proc.process_id)
         return {"process_id": proc.process_id, "state": proc.state.value, "duplicate": False}
 
-    def start_process(self, process_id: str) -> None:
+    def start_process(self, process_id: str) -> "asyncio.Future[Any]":
         self.kernel.start(process_id)
+        return self.kernel.tasks[process_id]
 
     def inspect(self, process_id: str) -> dict[str, Any]:
         proc = self.kernel.processes.get(process_id)
@@ -218,7 +219,8 @@ class ControlPlane:
             return {pid: asdict(ctrl) for pid, ctrl in results.items()}
         if operation == "retry":
             retry_policy = _parse_retry_policy(data.get("retry", {}))
-            attempt = await self.kernel.retry(process_id, retry_policy)
+            attempt = await self.kernel.retry(process_id, retry_policy, start=False)
+            self.start_process(process_id)
             return {"supported": True, "applied": True, "attempt_id": attempt}
         raise APIError(422, "unknown_control_operation")
 

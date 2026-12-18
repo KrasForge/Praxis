@@ -101,7 +101,9 @@ class Scheduler:
                     self.kernel.start(process_id)
                 else:
                     retry_cfg = RetryPolicy(max_attempts=max_attempts, retryable_reasons=frozenset({last_reason}))
-                    await self.kernel.retry(process_id, retry_cfg)
+                    await self.kernel.retry(process_id, retry_cfg, start=False)
+                    self.kernel.assignments[process_id] = executor_name
+                    self.kernel.start(process_id)
                 return await asyncio.shield(self.kernel.tasks[process_id]), False
             finally:
                 self.active[executor_name] -= 1

@@ -8,7 +8,7 @@ from praxis.executors.outcomes import Outcome, OutcomeStatus
 from praxis.executors.remote import RemoteExecutor
 from praxis.kernel.capabilities import Resource
 from praxis.kernel.events import Event
-from praxis.kernel.lifecycle import State
+from praxis.kernel.lifecycle import TERMINAL, State
 from praxis.kernel.process import Process
 from praxis.kernel.runtime import Kernel
 from praxis.remote.heartbeat import Heartbeats
@@ -135,12 +135,17 @@ class DistributedScheduler:
             self.kernel.assignments[process_id] = name
         except Exception:
             self.placement.finish(placement)
+            if proc.state in TERMINAL:
+                return self.kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
             outcome = Outcome(OutcomeStatus.UNAVAILABLE, "remote_placement_setup_failed", retryable=True)
             self.kernel.results[process_id] = outcome
             self.kernel._move(proc, State.FAILED)
             self.kernel.budgets.release(process_id)
             self.kernel.events.append(Event(process_id, "process.outcome", json.loads(outcome.to_json()), parent_id=proc.parent_id))
             return outcome
+        if proc.state is not State.PENDING:
+            self.placement.finish(placement)
+            return self.kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
         self.kernel.start(process_id)
         try:
             return await asyncio.shield(self.kernel.tasks[process_id])

@@ -633,6 +633,9 @@ class Kernel:
                 ),
             )
             self.tasks.pop(process_id, None)
+            # Per-attempt state from the failed attempt must not leak into the new one.
+            for table in (self.verification, self.assignments, self.results, self.handles, self.invocations):
+                table.pop(process_id, None)
             self.started[process_id] = asyncio.Event()
             if start:
                 self.start(process_id)

@@ -44,11 +44,24 @@ def _load_plan_from_snapshot(kernel: Kernel, process_id: str, snapshot_id: str) 
 
 
 class PlanMaterializer:
-    def __init__(self, kernel: Kernel, graphs: GraphStore, allowlist: Callable[[], Collection[AllowedGrant]]):
+    def __init__(
+        self,
+        kernel: Kernel,
+        graphs: GraphStore,
+        allowlist: Callable[[], Collection[AllowedGrant]],
+        start: "Callable[[str], asyncio.Future[Any]] | None" = None,
+    ):
         self.kernel = kernel
         self.graphs = graphs
         self.allowlist = allowlist
+        # Hosts inject their start_process so plan nodes reach remote placement too.
+        self.start: Callable[[str], asyncio.Future[Any]] = self._start_local if start is None else start
+        self.launched: dict[str, asyncio.Future[Any]] = {}
         self.background: set[asyncio.Task[None]] = set()
+
+    def _start_local(self, process_id: str) -> "asyncio.Future[Any]":
+        self.kernel.start(process_id)
+        return self.kernel.tasks[process_id]
 
     def verified_plan(self, process_id: str) -> Plan:
         process = self.kernel.processes.get(process_id)
@@ -140,20 +153,25 @@ class PlanMaterializer:
         states = {nid: self.kernel.processes[nid].state for nid in graph.nodes}
         started: list[str] = []
         for nid in graph.topological():
-            if nid in self.kernel.tasks or states[nid] is not State.PENDING:
+            if nid in self.kernel.tasks or nid in self.launched or states[nid] is not State.PENDING:
                 continue
             verdict = graph.resolve(nid, states)
             if verdict.state == "runnable":
-                self.kernel.start(nid)
-                self.kernel.tasks[nid].add_done_callback(self._done_cb(process_id))
+                launched = self.start(nid)
+                self.launched[nid] = launched
+                launched.add_done_callback(self._done_cb(process_id, nid))
                 started.append(nid)
             elif verdict.state == "failed":
                 await self.kernel.cancel(nid)
                 states[nid] = self.kernel.processes[nid].state
         return started
 
-    def _done_cb(self, pid: str) -> Any:
-        return lambda _t: self._enqueue_advance(pid)
+    def _done_cb(self, pid: str, nid: str) -> Any:
+        def done(_task: Any) -> None:
+            self.launched.pop(nid, None)
+            self._enqueue_advance(pid)
+
+        return done
 
     async def recover(self) -> None:
         roots = sorted({ev.process_id for ev in self.kernel.events if ev.type == "plan.materialized"})
