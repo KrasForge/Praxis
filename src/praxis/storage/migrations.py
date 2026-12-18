@@ -1,7 +1,5 @@
-"""Ordered transactional SQLite layout upgrades; no implicit-commit scripts."""
-
-import sqlite3
 from dataclasses import dataclass
+import sqlite3
 
 from praxis.storage.protocol import StoreError
 
@@ -12,38 +10,62 @@ class Migration:
     statements: tuple[str, ...]
 
 
-MIGRATIONS = (
-    Migration(1, (
-        "CREATE TABLE IF NOT EXISTS processes (id TEXT PRIMARY KEY, parent_id TEXT REFERENCES processes(id), body TEXT NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS events (cursor INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, process_id TEXT NOT NULL REFERENCES processes(id), body TEXT NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS checkpoints (process_id TEXT PRIMARY KEY REFERENCES processes(id), attempt_id TEXT NOT NULL, executor TEXT NOT NULL, protocol_version INTEGER NOT NULL, payload BLOB NOT NULL, snapshot_id TEXT NOT NULL)",
-    )),
-    Migration(2, (
-        "CREATE INDEX IF NOT EXISTS events_process_cursor ON events(process_id,cursor)",
-        "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-        "INSERT INTO schema_migrations(version) VALUES(1),(2)",
-    )),
+_V1_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS processes ("
+    "id TEXT PRIMARY KEY, "
+    "parent_id TEXT REFERENCES processes(id), "
+    "body TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS events ("
+    "cursor INTEGER PRIMARY KEY AUTOINCREMENT, "
+    "event_id TEXT NOT NULL UNIQUE, "
+    "process_id TEXT NOT NULL REFERENCES processes(id), "
+    "body TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS checkpoints ("
+    "process_id TEXT PRIMARY KEY REFERENCES processes(id), "
+    "attempt_id TEXT NOT NULL, "
+    "executor TEXT NOT NULL, "
+    "protocol_version INTEGER NOT NULL, "
+    "payload BLOB NOT NULL, "
+    "snapshot_id TEXT NOT NULL)",
 )
-CURRENT_VERSION = 2
+
+_V2_SCHEMA = (
+    "CREATE INDEX IF NOT EXISTS events_process_cursor ON events(process_id, cursor)",
+    "CREATE TABLE schema_migrations ("
+    "version INTEGER PRIMARY KEY, "
+    "applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+    "INSERT INTO schema_migrations(version) VALUES (1), (2)",
+)
+
+MIGRATIONS: tuple[Migration, ...] = (
+    Migration(version=1, statements=_V1_SCHEMA),
+    Migration(version=2, statements=_V2_SCHEMA),
+)
+CURRENT_VERSION = MIGRATIONS[-1].version
 
 
 def migrate(connection: sqlite3.Connection, migrations: tuple[Migration, ...] = MIGRATIONS) -> int:
-    if not migrations or any(type(m.version) is not int or m.version != index + 1 for index, m in enumerate(migrations)):
+    if not migrations:
         raise StoreError("invalid_migration_order")
+    for expected, step in enumerate(migrations, start=1):
+        if type(step.version) is not int or step.version != expected:
+            raise StoreError("invalid_migration_order")
     if connection.in_transaction:
         raise StoreError("migration_requires_idle_connection")
+
+    target = migrations[-1].version
     try:
         connection.execute("BEGIN IMMEDIATE")
-        current = connection.execute("PRAGMA user_version").fetchone()[0]
-        if current < 0 or current > migrations[-1].version:
+        row = connection.execute("PRAGMA user_version").fetchone()
+        current = row[0] if row is not None else 0
+        if current < 0 or current > target:
             raise StoreError("unsupported_store_version")
-        for migration in migrations:
-            if migration.version > current:
-                for statement in migration.statements:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={migration.version}")
+        for step in migrations[current:]:
+            for sql in step.statements:
+                connection.execute(sql)
+            connection.execute(f"PRAGMA user_version = {step.version}")
         connection.commit()
-        return migrations[-1].version
     except Exception:
         connection.rollback()
         raise StoreError("store_migration_failed") from None
+    return target
