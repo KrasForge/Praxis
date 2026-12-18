@@ -9,6 +9,7 @@ from praxis.executors._agents import (
     extract_sdk_options,
     verify_workspace,
 )
+from praxis.executors.environment import unsafe_keys
 from praxis.executors.fake import FakeExecutor
 from praxis.executors.features import ExecutorFeatures
 from praxis.executors.outcomes import Outcome, OutcomeStatus
@@ -44,6 +45,8 @@ class ClaudeExecutor(FakeExecutor):
         dup = check_duplicate(self.requests, request)
         if dup is not None:
             return dup
+        if unsafe_keys(request.spec.environment):
+            return ControlResult(True, False, "unsafe_environment")
         if not self.authority.authorize(request.process_id, Resource.EXECUTOR, "execute", "claude").allowed:
             return ControlResult(True, False, "claude_capability_denied")
         if self.isolated_worker is not True:

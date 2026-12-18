@@ -5,10 +5,12 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import tempfile
 from typing import Any
 
 from praxis._shared import ensure_int
 from praxis.executors.fake import FakeExecutor
+from praxis.executors.environment import unsafe_keys
 from praxis.executors.features import ExecutorFeatures
 from praxis.executors.isolation import LinuxIsolation
 from praxis.executors.outcomes import Outcome, OutcomeStatus
@@ -83,6 +85,33 @@ async def _terminate_watchdog(pgid: int, grace: float = _TERM_GRACE_SECS) -> Non
             return
 
 
+def _private_args_fd(blob: bytes) -> int:
+    """A readable fd holding ``blob``, positioned at its start and visible to no other process.
+
+    Prefers an anonymous memfd; Python builds without ``os.memfd_create`` (some portable
+    CPython builds) fall back to an unlinked temporary file.
+    """
+    memfd_create = getattr(os, "memfd_create", None)
+    fd: int | None = None
+    if memfd_create is not None:
+        try:
+            fd = int(memfd_create("praxis-bwrap-args", getattr(os, "MFD_CLOEXEC", 0)))
+        except OSError:
+            fd = None
+    if fd is None:
+        with tempfile.TemporaryFile() as handle:
+            fd = os.dup(handle.fileno())
+    try:
+        view = memoryview(blob)
+        while view:
+            view = view[os.write(fd, view):]
+        os.lseek(fd, 0, os.SEEK_SET)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
 class LocalProcessExecutor(FakeExecutor):
     def __init__(
         self, workspaces: LocalWorkspaces, *, secrets: SecretAccess | None = None,
@@ -113,6 +142,8 @@ class LocalProcessExecutor(FakeExecutor):
         return ExecutorFeatures("local", frozenset(supported))
 
     def _prepare(self, request: ExecutionRequest) -> tuple[list[str], Path, dict[str, str], bytes, float | None] | ControlResult:
+        if unsafe_keys(request.spec.environment):
+            return ControlResult(True, False, "unsafe_environment")
         ws_dir = self.workspaces.path_for(WorkspaceHandle(request.workspace_id, request.process_id, "local"), request.process_id)
         if request.workspace_path.resolve() != ws_dir:
             raise WorkspaceError("workspace grant mismatch")
@@ -144,10 +175,7 @@ class LocalProcessExecutor(FakeExecutor):
                 if isinstance(prep, ControlResult):
                     return prep
                 launch_argv, ws_dir, env, stdin_bytes, timeout = prep
-                proc = await asyncio.create_subprocess_exec(
-                    *launch_argv, cwd=ws_dir, env=env, stdin=asyncio.subprocess.PIPE,
-                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=(os.name == "posix"),
-                )
+                proc = await self._spawn(launch_argv, ws_dir, env)
             except AuthorizationError:
                 return ControlResult(True, False, "secret_capability_denied")
             except (OSError, ValueError):
@@ -156,6 +184,22 @@ class LocalProcessExecutor(FakeExecutor):
             self.processes[request.attempt_id] = proc
             self.tasks[request.attempt_id] = asyncio.create_task(self._run_attempt(request.attempt_id, proc, stdin_bytes, timeout))
             return ControlResult(True, True, "started")
+
+    async def _spawn(self, launch_argv: list[str], ws_dir: Path, env: dict[str, str]) -> asyncio.subprocess.Process:
+        common: dict[str, Any] = {
+            "cwd": ws_dir, "stdin": asyncio.subprocess.PIPE, "stdout": asyncio.subprocess.PIPE,
+            "stderr": asyncio.subprocess.PIPE, "start_new_session": os.name == "posix",
+        }
+        if self.isolation is None:
+            return await asyncio.create_subprocess_exec(*launch_argv, env=env, **common)
+        # bwrap starts with an empty host environment: the workload environment is applied
+        # inside the sandbox via --clearenv/--setenv read from a private memfd.
+        fd = _private_args_fd(self.isolation.environment_args(env))
+        try:
+            argv = [launch_argv[0], "--args", str(fd), *launch_argv[1:]]
+            return await asyncio.create_subprocess_exec(*argv, env={}, pass_fds=(fd,), **common)
+        finally:
+            os.close(fd)
 
     async def _drain_stream(self, attempt_id: str, proc: asyncio.subprocess.Process, stream: asyncio.StreamReader) -> bytes:
         captured = bytearray()
