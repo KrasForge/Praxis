@@ -7,6 +7,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import BaseHandler, HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
+from praxis import __version__
+from praxis.observability.spans import Span, client_span, current, finish
+
 
 class TransportError(OSError):
     def __init__(self, code: str, status: int | None = None):
@@ -67,10 +70,20 @@ class HTTPTransport:
     async def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         if not isinstance(path, str) or not path.startswith("/") or path.startswith("//") or urlsplit(path).scheme:
             raise TransportError("invalid_transport_path")
-        return await asyncio.to_thread(self._exchange, method, path, body)
+        # to_thread copies the context, so the call belongs to the request that caused it.
+        return await asyncio.to_thread(self._traced, method, path, body)
 
-    def _exchange(self, method: str, path: str, body: dict[str, Any] | None) -> dict[str, Any]:
-        req_headers = {**self.headers, "Content-Type": "application/json", "Accept": "application/json"}
+    def _traced(self, method: str, path: str, body: dict[str, Any] | None) -> dict[str, Any]:
+        origin = urlsplit(self.base_url)
+        with client_span(method, origin.hostname or "", origin.port) as span:
+            return self._exchange(method, path, body, span)
+
+    def _exchange(self, method: str, path: str, body: dict[str, Any] | None, span: Span | None = None) -> dict[str, Any]:
+        # Without a name of its own this is "Python-urllib", which firewalls (Noesis' too) refuse as a bot.
+        req_headers = {"User-Agent": f"praxis/{__version__}", **self.headers, "Content-Type": "application/json", "Accept": "application/json"}
+        context = current()
+        if context is not None:
+            req_headers["traceparent"] = context.traceparent
         handlers: list[BaseHandler] = [NoRedirect()]
         if self.ssl_context is not None:
             handlers.append(HTTPSHandler(context=self.ssl_context))
@@ -80,6 +93,7 @@ class HTTPTransport:
             req = Request(f"{self.base_url}{path}", data=payload, headers=req_headers, method=method)
             # Keep reading inside the SSL error handler because TLS 1.3 surfaces client-cert rejections on read.
             with opener.open(req, timeout=self.timeout) as resp:
+                finish(span, resp.status)
                 raw = resp.read(self.max_bytes + 1)
             if len(raw) > self.max_bytes:
                 raise TransportError("response_too_large")
@@ -91,6 +105,7 @@ class HTTPTransport:
             raise
         except HTTPError as exc:
             status = exc.code
+            finish(span, status)
             exc.close()
             raise TransportError("http_error", status) from None
         except (URLError, TimeoutError, ConnectionError, ssl.SSLError) as exc:

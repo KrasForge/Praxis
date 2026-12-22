@@ -381,6 +381,24 @@ describe the remote dispatch and are what an autoscaler needs:
 
 Scale on the sum of both. Scaling on the queue alone removes workers while they run.
 
+## Traces
+
+The host continues a W3C `traceparent` header and sends one on: a server span for each
+request, and a client span for each call to a worker, to Noesis or to a webhook that the
+request causes, including a dispatch that happens later. A header that is not exactly one
+valid version 00 `traceparent` is ignored, and a new trace starts. Health checks, metrics
+and heartbeats get a span only when their caller is tracing, and result polls never do.
+
+Spans are exported when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, for example to
+`http://collector:4318` (OTLP/HTTP with JSON; `OTEL_SERVICE_NAME` defaults to `praxis`).
+When the collector is down, spans are lost and nothing else happens. A span holds the
+method, the route pattern, the peer and the status code, and no identifiers or content.
+
+This context never reaches the journal, a spec, a dispatch or an idempotency key. It is
+separate from the trace IDs in the journal, which are derived from process IDs. Work that
+is queued again after a restart therefore starts without its caller's trace. Uploads of the
+`http_put` effect adapter have no span yet.
+
 ## Reloading without a restart
 
 `SIGHUP` re-reads the config file given to `serve`, or `PRAXIS_HOST_CONFIG` under
