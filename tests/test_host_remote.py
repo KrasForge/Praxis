@@ -253,3 +253,21 @@ def test_the_queue_is_first_in_first_out(tmp_path):
             await host.kernel.cancel(pid)
         host.close()
     asyncio.run(go())
+
+
+def test_the_endpoint_survives_the_cache_counters_techne_reports(tmp_path):
+    async def go():
+        host = build_host(queue_config(tmp_path, 30), environ={"PRAXIS_DISPATCH_TOKEN": DISPATCH})
+        _, body = await call(host.app, "POST", "/v1/processes", MODULO, SPEC, user="alice")
+        host.kernel.usage.record(body["process_id"], "attempt", "turn-1", {
+            "tokens": 10, "tool_calls": 1, "cache_read_input_tokens": 4000, "cache_creation_input_tokens": 20})
+        for _ in range(2):
+            status, metrics = await scrape(host.app, OPS)
+            assert status == 200
+            assert metrics["praxis_usage_cache_read_input_tokens_total"] == 4000
+            assert metrics["praxis_usage_cache_creation_input_tokens_total"] == 20
+            assert "praxis_dispatch_queue_pending" in metrics
+        await until(lambda: host.remote.waiting)
+        await host.kernel.cancel(body["process_id"])
+        host.close()
+    asyncio.run(go())

@@ -3,9 +3,9 @@ import math
 from types import MappingProxyType
 
 from praxis.executors.outcomes import OutcomeStatus
-from praxis.kernel.budgets import RESOURCES
 from praxis.kernel.effects import EffectKind, EffectStatus
 from praxis.kernel.lifecycle import State
+from praxis.kernel.usage import MEASURES
 
 METRICS_VERSION = 1
 
@@ -38,6 +38,7 @@ _STATIC_METRICS = (
     ("praxis_queue_depth", "gauge", "processes", ()),
     ("praxis_queue_wait_seconds", "histogram", "seconds", ("executor",)),
     ("praxis_execution_seconds", "histogram", "seconds", ("executor",)),
+    ("praxis_metrics_events_skipped_total", "counter", "events", ()),
     # Live values of a host's remote dispatch, set when the metrics are read (not journal projections).
     ("praxis_dispatch_queue_pending", "gauge", "processes", ()),
     ("praxis_dispatch_running", "gauge", "processes", ()),
@@ -47,7 +48,7 @@ _STATIC_METRICS = (
 CATALOG = MappingProxyType(
     {
         **{name: MetricDefinition(kind, unit, frozenset(keys)) for name, kind, unit, keys in _STATIC_METRICS},
-        **{f"praxis_usage_{res}_total": MetricDefinition("counter", res) for res in RESOURCES},
+        **{f"praxis_usage_{res}_total": MetricDefinition("counter", res) for res in sorted(MEASURES)},
     }
 )
 

@@ -36,6 +36,11 @@ cursor, and it does so incrementally. Repeated scrapes do not count an event
 twice, and a new runtime can rebuild the same metrics from its journal. This
 also includes the effect events that the effect service writes directly.
 
+An event that cannot be projected, for example from a newer version, is skipped,
+logged and counted in `praxis_metrics_events_skipped_total`. It may already have
+changed some series. The events after it still count. Usage has one counter for each
+measure that the ledger accepts, prompt cache counters included.
+
 `praxis_dispatch_queue_pending` and `praxis_dispatch_running` are not projections of
 events. `praxis.host` sets them from the live state of the remote dispatch when a
 client reads `GET /metrics`, so `snapshot()` alone does not contain them. In the
