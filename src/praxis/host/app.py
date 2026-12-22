@@ -38,6 +38,7 @@ from praxis.knowledge.noesis import NoesisContextProvider
 from praxis.knowledge.policy import PublicationService
 from praxis.knowledge.publication import NoesisExporter, NoesisMemoryExporter
 from praxis.observability.redaction import RedactionPolicy
+from praxis.observability.spans import ServerSpans, pattern
 from praxis.remote.asgi import WorkerApplication
 from praxis.storage.graphs import GraphStore
 from praxis.storage.sqlite import SQLiteStore
@@ -50,6 +51,11 @@ from praxis.workspaces.retention import RetentionPolicy, RetentionReport, sweep
 
 logger = logging.getLogger("praxis.host")
 PUBLISH_METADATA = "praxis_host"
+ROUTE_WORDS = frozenset({
+    "metrics", "v1", "health", "worker", "processes", "tree", "events", "control", "approvals", "interventions",
+    "publication", "plan", "materialize", "effects", "apply", "reconcile", "pending", "decision",
+})
+QUIET_PATHS = frozenset({"/metrics", "/v1/health", "/v1/worker"})
 PUBLICATION_STATUS = {"accepted": 200, "duplicate": 200, "rejected": 409, "unavailable": 503}
 
 
@@ -245,8 +251,12 @@ class HostApplication:
         self.workers: Application | WorkerApplication | None = None
         self.remote: RemoteRuntime | None = None
         self._sighup = False
+        self.spans = ServerSpans(self.handle, pattern(ROUTE_WORDS), QUIET_PATHS)
 
     async def __call__(self, scope: dict[str, Any], receive: Receive, send: Send) -> None:
+        await self.spans(scope, receive, send)
+
+    async def handle(self, scope: dict[str, Any], receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
             await self.lifespan(receive, send)
         elif scope["type"] == "http" and self.limiter is not None:

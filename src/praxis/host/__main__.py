@@ -11,6 +11,7 @@ from typing import Any
 
 from praxis.host.auth import new_token
 from praxis.host.config import HostConfigError, load_host_config
+from praxis.observability import spans
 from praxis.observability.redaction import RedactingLogFilter, RedactionPolicy
 
 
@@ -97,6 +98,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ControllerLocked as exc:
         print(exc, file=sys.stderr)
         return 2
+    spans.configure("praxis")
     srv = config.server
     settings = _uvicorn_config(uvicorn, host.app, srv, lifespan="on", proxy_headers=srv.tls_terminated_upstream)
     settings.load()
