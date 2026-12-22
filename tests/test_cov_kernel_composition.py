@@ -735,15 +735,10 @@ def test_scheduler_validation_stale_entry_and_deadline_paths(tmp_path):
         with pytest.raises(ValueError, match="explicit unique executor candidates required"):
             PlacementPolicy(("ok", "ok"))
 
-        now = datetime.now(timezone.utc)
-        wait_deadline = now + timedelta(milliseconds=40)
-        fallback_deadline = now + timedelta(milliseconds=60)
-
-        blocker = ScriptedExecutor(name="blocker", wait_until=wait_deadline)
+        blocker = ScriptedExecutor(name="blocker")
         fail_slow = ScriptedExecutor(
             [Outcome(OutcomeStatus.UNAVAILABLE, "offline")],
             name="fail_slow",
-            wait_until=fallback_deadline,
         )
         down1 = FakeExecutor(Outcome(OutcomeStatus.UNAVAILABLE, "down1"))
         down2 = FakeExecutor(Outcome(OutcomeStatus.UNAVAILABLE, "down2"))
@@ -788,6 +783,8 @@ def test_scheduler_validation_stale_entry_and_deadline_paths(tmp_path):
         assert kernel.processes[on_time.process_id].state == State.COMPLETED
 
         # 4. Deadline valid at pop time, but expires while waiting for a slot (PENDING -> FAILED).
+        # The clock starts here, not before the steps above: a slow machine may take longer for those.
+        wait_deadline = blocker._wait_until = datetime.now(timezone.utc) + timedelta(milliseconds=300)
         p_block = kernel.create(ProcessSpec("block", "blocker", priority=10))
         p_late = kernel.create(ProcessSpec("late", "ok", priority=1, deadline=wait_deadline.isoformat()))
         scheduler.enqueue(p_block.process_id)
@@ -798,6 +795,7 @@ def test_scheduler_validation_stale_entry_and_deadline_paths(tmp_path):
         assert kernel.processes[p_late.process_id].state == State.FAILED
 
         # 5. Deadline expires during fallback from fail_slow -> ok, calling _fail when state is FAILED.
+        fallback_deadline = fail_slow._wait_until = datetime.now(timezone.utc) + timedelta(milliseconds=300)
         p_fallback = kernel.create(ProcessSpec("fb", "fail_slow", deadline=fallback_deadline.isoformat()))
         scheduler.enqueue(p_fallback.process_id, PlacementPolicy(("fail_slow", "ok")))
         outcomes_fb = await scheduler.drain()

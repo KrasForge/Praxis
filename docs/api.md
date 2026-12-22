@@ -23,6 +23,7 @@ purpose.
 | POST /v1/processes/{id}/plan/materialize | Turn the verified plan of a completed planning process into processes and a graph, once |
 | POST /v1/processes/{id}/effects/{effect_id}/apply | Apply an approved effect. The body has `attempt_id` and `version` |
 | POST /v1/processes/{id}/effects/{effect_id}/reconcile | Resolve an uncertain effect through its adapter lookup. The body has `attempt_id` |
+| GET /metrics | Prometheus text of the [metrics](metrics.md). Only `praxis.host` serves it |
 | GET /v1/health | Read a snapshot of the queue, executors, workers, blocks and budget pressure |
 
 A submission returns 202, or 200 for a duplicate. Validation returns 422. A

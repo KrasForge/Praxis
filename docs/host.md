@@ -72,7 +72,7 @@ identity. Other clients sending the header are rejected.
 | `control` | `control`, `interventions` |
 | `approve` | `approvals` (list and decide), and `plan/materialize` |
 | `publish` | `POST /v1/processes/{id}/publication`, effect `apply` and `reconcile`, and auto-publication opt-in |
-| `health` | `GET /v1/health` |
+| `health` | `GET /v1/health` and `GET /metrics` |
 | `admin` | every role, on every process |
 
 Process-scoped routes also check ownership. The owner is the actor who submitted the
@@ -174,13 +174,20 @@ dispatch, events and results. A process whose `executor` is listed under
 `[remote] executors` is placed on a live worker that advertises that name; its
 workspace is sent as a bundle and the results come back for verification on the
 host. If no live worker can take it, the process fails with `no_compatible_worker`
-(retryable) instead of waiting.
+(retryable) instead of waiting, unless `queue_seconds` is set.
+
+With `queue_seconds` the process stays `pending` until a worker has room for it, first in
+first out per executor, at most that long. This is what lets workers scale from zero: the
+queue is what an autoscaler looks at (see [Metrics](#metrics)). The wait is journaled as
+`scheduler.queued`, then `scheduler.placed` or `scheduler.blocked`. A process that was
+still waiting when the host stopped is queued again on the next start, with a fresh wait.
 
 ```toml
 [remote]
 executors = ["remote"]                     # must not repeat a local executor name
 dispatch_token_env = "PRAXIS_DISPATCH_TOKEN"   # >= 32 characters; the host's bearer to workers
 heartbeat_ttl_seconds = 30
+queue_seconds = 900                        # wait for a free worker; default 0, at most 86400
 
 [[remote.workers]]
 id = "worker-1"
@@ -362,6 +369,35 @@ workspaces, so the report is safe beside a running host. Use `--apply` only
 while the host is stopped. A running host applies the policy through
 `interval_hours`, inside its own controller. The rules are in
 [operations](operations.md#retention). A change to `[retention]` needs a restart.
+
+## Metrics
+
+`GET /metrics` returns the [metrics catalog](metrics.md) as Prometheus text. It needs a
+client with the `health` role, and a client certificate like every other route. Two gauges
+describe the remote dispatch and are what an autoscaler needs:
+
+- `praxis_dispatch_queue_pending`: processes waiting for a worker (`queue_seconds`).
+- `praxis_dispatch_running`: processes placed on a worker, whose result is not back yet.
+
+Scale on the sum of both. Scaling on the queue alone removes workers while they run.
+
+## Traces
+
+The host continues a W3C `traceparent` header and sends one on: a server span for each
+request, and a client span for each call to a worker, to Noesis or to a webhook that the
+request causes, including a dispatch that happens later. A header that is not exactly one
+valid version 00 `traceparent` is ignored, and a new trace starts. Health checks, metrics
+and heartbeats get a span only when their caller is tracing, and result polls never do.
+
+Spans are exported when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, for example to
+`http://collector:4318` (OTLP/HTTP with JSON; `OTEL_SERVICE_NAME` defaults to `praxis`).
+When the collector is down, spans are lost and nothing else happens. A span holds the
+method, the route pattern, the peer and the status code, and no identifiers or content.
+
+This context never reaches the journal, a spec, a dispatch or an idempotency key. It is
+separate from the trace IDs in the journal, which are derived from process IDs. Work that
+is queued again after a restart therefore starts without its caller's trace. Uploads of the
+`http_put` effect adapter have no span yet.
 
 ## Reloading without a restart
 

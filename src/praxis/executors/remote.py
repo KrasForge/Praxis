@@ -11,6 +11,7 @@ from praxis.kernel.allocation import BudgetExceeded
 from praxis.kernel.capabilities import Capability
 from praxis.kernel.events import Event
 from praxis.kernel.lineage import Lineage
+from praxis.observability.spans import untraced
 from praxis.observability.tracing import TraceContext, process_context
 from praxis.remote.bundle import WorkspaceBundle
 from praxis.remote.dispatch import Dispatch
@@ -150,7 +151,8 @@ class RemoteExecutor(FakeExecutor):
             while True:
                 if not self.generation_current():
                     return Outcome(OutcomeStatus.PARTIAL, "remote_generation_fenced")
-                reply = await self._rpc(operation="poll", execution_id=disp.execution_id, after=self.cursors.get(attempt_id, 0))
+                with untraced():  # twenty times a second
+                    reply = await self._rpc(operation="poll", execution_id=disp.execution_id, after=self.cursors.get(attempt_id, 0))
                 if (reply.get("execution_id"), reply.get("process_id"), reply.get("attempt_id"), reply.get("generation")) != (
                     disp.execution_id, disp.process_id, attempt_id, self.worker.generation
                 ):
