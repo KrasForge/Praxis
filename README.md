@@ -242,7 +242,7 @@ src/praxis/
   executors/       adapter protocol, local/shell/remote, Codex/Claude/DeepSeek, isolation
   workspaces/      private staging, snapshots, canonical transactions
   storage/         SQLite store, journal, migrations, graph store, integrity
-  validators/      verification protocol, policy evaluation, command validator
+  validators/      verification protocol, policy evaluation, command and remote validators
   evaluators/      candidate scoring and winner selection
   api/             ASGI application, control-plane service, auth hooks
   client/          typed v1 HTTP client

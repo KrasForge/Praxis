@@ -18,6 +18,7 @@ EFFECT_POLICIES = frozenset({"auto", "human", "deny"})
 APPROVER = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}(/([A-Za-z0-9][A-Za-z0-9._@+-]{0,127}|\*))?")
 EXECUTORS = frozenset({"fake", "local"})
 PUBLICATION_MODES = frozenset({"off", "manual", "auto"})
+BUILTIN_VALIDATORS = frozenset({"plan", "noesis-bundle"})
 CLIENT_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 ENV_NAME = re.compile(r"[A-Z_][A-Z0-9_]*")
@@ -119,6 +120,21 @@ class EffectAdapterConfig:
 
 
 @dataclass(frozen=True)
+class RemoteValidatorConfig:
+    """A service that judges snapshots; contracts name it like a built-in validator."""
+
+    name: str
+    base_url: str
+    path: str
+    token_env: str | None = None
+    token_file: str | None = None
+    ca_file: str | None = None
+    client_certfile: str | None = None
+    client_keyfile: str | None = None
+    timeout_seconds: float = 30.0
+
+
+@dataclass(frozen=True)
 class EffectPolicyRule:
     kind: str
     target: str
@@ -169,6 +185,7 @@ class HostConfig:
     planning: PlanningConfig = PlanningConfig()
     decision_signers: tuple[DecisionSigner, ...] = ()
     remote: RemoteConfig | None = None
+    validators: tuple[RemoteValidatorConfig, ...] = ()
 
     def effect_rule(self, kind: str, target: str) -> EffectPolicyRule | None:
         return max((r for r in self.effect_policy if r.matches(kind, target)), key=lambda r: r.specificity, default=None)
@@ -201,7 +218,7 @@ def load_host_config(path: Path) -> HostConfig:
 def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
     _closed("root", data, {
         "data_dir", "executors", "server", "clients", "noesis", "limits", "retention",
-        "effects", "effect_policy", "planning", "decision_signers", "remote",
+        "effects", "effect_policy", "planning", "decision_signers", "remote", "validators",
     })
     data_dir = _path("data_dir", data.get("data_dir"))
     if data_dir is None:
@@ -220,6 +237,7 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
         _planning(data.get("planning", {})),
         _decision_signers(data.get("decision_signers", [])),
         _remote(data.get("remote"), executors),
+        _validators(data.get("validators", [])),
     )
 
 
@@ -412,6 +430,36 @@ def _effects(data: Any) -> tuple[EffectAdapterConfig, ...]:
         entries.append(EffectAdapterConfig(kind, item["adapter"], **vals))
     if len({e.kind for e in entries}) != len(entries):
         raise HostConfigError("effects", "one adapter per effect kind")
+    return tuple(entries)
+
+
+def _validators(data: Any) -> tuple[RemoteValidatorConfig, ...]:
+    if not isinstance(data, list):
+        raise HostConfigError("validators", "expected array of tables")
+    entries: list[RemoteValidatorConfig] = []
+    for i, item in enumerate(data):
+        f = f"validators[{i}]"
+        _closed(f, item, {
+            "name", "base_url", "path", "token_env", "token_file", "ca_file", "client_certfile", "client_keyfile", "timeout_seconds",
+        })
+        name = item.get("name")
+        if not isinstance(name, str) or not CLIENT_ID.fullmatch(name):
+            raise HostConfigError(f + ".name", "expected lowercase name")
+        if name in BUILTIN_VALIDATORS or any(e.name == name for e in entries):
+            raise HostConfigError(f + ".name", "already in use")
+        base_url, scheme = _http_origin(f + ".base_url", item.get("base_url"), "non-loopback validator requires https")
+        token_env = _opt_env(f + ".token_env", item.get("token_env"))
+        token_file = _path(f + ".token_file", item.get("token_file"))
+        if (token_env is None) == (token_file is None):
+            raise HostConfigError(f + ".token_env", "configure exactly one of token_env or token_file")
+        ca_file, cert, key = _client_tls(f, item, scheme)
+        # Whoever answers can approve work, so off this machine both sides show a certificate.
+        if not is_loopback(urlsplit(base_url).hostname or "") and (cert is None or ca_file is None):
+            raise HostConfigError(f + ".client_certfile", "non-loopback validator requires ca_file and a client certificate")
+        entries.append(RemoteValidatorConfig(
+            name, base_url, _abs_path(f + ".path", item.get("path")), token_env, token_file, ca_file, cert, key,
+            _num_range(f + ".timeout_seconds", item.get("timeout_seconds", 30.0), 0, 300, strict_low=True),
+        ))
     return tuple(entries)
 
 
