@@ -1,0 +1,39 @@
+# Builds the image on pull requests. On main, Oikos' publish workflow also pushes, signs and
+# describes it (SBOM); the cluster admits only images published that way.
+name: Image
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions: {}
+jobs:
+  image:
+    permissions: {contents: read, packages: write, id-token: write}
+    uses: KrasForge/Oikos/.github/workflows/publish-image.yml@roadmap/supply
+    with:
+      image: praxis
+      file: deploy/oci/Dockerfile
+      # Both servers start from the image; the host accepts only clients with a certificate.
+      test: |
+        dir=$(mktemp -d); chmod 755 "$dir"; cd "$dir"
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=test-ca -keyout ca.key -out ca.pem 2>/dev/null
+        for name in server client; do
+          openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=$name" -keyout "$name.key" -out "$name.csr" 2>/dev/null
+          openssl x509 -req -in "$name.csr" -CA ca.pem -CAkey ca.key -days 1 -extfile <(echo subjectAltName=DNS:localhost) -out "$name.pem" 2>/dev/null
+        done
+        {
+          printf 'data_dir = "/data"\nexecutors = ["fake"]\n[server]\nhost = "0.0.0.0"\nport = 8443\n'
+          printf 'tls_certfile = "/etc/praxis/server.pem"\ntls_keyfile = "/etc/praxis/server.key"\ntls_client_ca = "/etc/praxis/ca.pem"\n'
+          docker run --rm "$IMAGE" python -m praxis.host token --client test 2>token.txt | sed 's/^roles = .*/roles = ["health"]/'
+        } > host.toml
+        chmod 644 ./*
+        safe=(--read-only --tmpfs /tmp --tmpfs /data:uid=10002,gid=10002 --cap-drop ALL --security-opt no-new-privileges)
+        docker run --rm "${safe[@]}" -v "$dir:/etc/praxis:ro" "$IMAGE" python -m praxis.host check --config /etc/praxis/host.toml
+        docker run -d --name host "${safe[@]}" -v "$dir:/etc/praxis:ro" -p 8443:8443 "$IMAGE" python -m praxis.host serve --config /etc/praxis/host.toml
+        docker run -d --name api "${safe[@]}" -e PRAXIS_API_TOKEN=0123456789abcdef0123456789abcdef -p 8000:8000 "$IMAGE"
+        trap 'docker logs host; docker logs api' ERR
+        retry=(curl -fsS --retry 20 --retry-all-errors --retry-delay 1)
+        "${retry[@]}" -H "Authorization: Bearer 0123456789abcdef0123456789abcdef" http://localhost:8000/v1/health; echo
+        auth="Authorization: Bearer $(tail -1 token.txt | tr -d ' ')"
+        "${retry[@]}" --cacert ca.pem --cert client.pem --key client.key -H "$auth" https://localhost:8443/v1/health; echo
+        if curl -fsS --cacert ca.pem -H "$auth" https://localhost:8443/v1/health; then echo "accepted a client without certificate"; exit 1; fi
