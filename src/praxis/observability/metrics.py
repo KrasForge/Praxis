@@ -3,9 +3,9 @@ import math
 from types import MappingProxyType
 
 from praxis.executors.outcomes import OutcomeStatus
-from praxis.kernel.budgets import RESOURCES
 from praxis.kernel.effects import EffectKind, EffectStatus
 from praxis.kernel.lifecycle import State
+from praxis.kernel.usage import MEASURES
 
 METRICS_VERSION = 1
 
@@ -38,13 +38,17 @@ _STATIC_METRICS = (
     ("praxis_queue_depth", "gauge", "processes", ()),
     ("praxis_queue_wait_seconds", "histogram", "seconds", ("executor",)),
     ("praxis_execution_seconds", "histogram", "seconds", ("executor",)),
+    ("praxis_metrics_events_skipped_total", "counter", "events", ()),
+    # Live values of a host's remote dispatch, set when the metrics are read (not journal projections).
+    ("praxis_dispatch_queue_pending", "gauge", "processes", ()),
+    ("praxis_dispatch_running", "gauge", "processes", ()),
     ("praxis_effects_total", "counter", "transitions", ("effect_kind", "effect_status")),
 )
 
 CATALOG = MappingProxyType(
     {
         **{name: MetricDefinition(kind, unit, frozenset(keys)) for name, kind, unit, keys in _STATIC_METRICS},
-        **{f"praxis_usage_{res}_total": MetricDefinition("counter", res) for res in RESOURCES},
+        **{f"praxis_usage_{res}_total": MetricDefinition("counter", res) for res in sorted(MEASURES)},
     }
 )
 
@@ -80,6 +84,24 @@ class Metrics:
             min(existing.minimum, value),
             max(existing.maximum, value),
         )
+
+    def render(self) -> str:
+        """Prometheus text exposition 0.0.4. A histogram aggregate has no buckets, so it is a summary."""
+        lines: list[str] = []
+        for name, defn in CATALOG.items():
+            entries = sorted((pairs, agg) for (series, pairs), agg in self.series.items() if series == name)
+            if not entries:
+                continue
+            histogram = defn.kind == "histogram"
+            lines.append(f"# TYPE {name} {'summary' if histogram else defn.kind}")
+            for pairs, agg in entries:
+                # Label values come from the closed allowlist above, so none needs escaping.
+                labels = "{" + ",".join(f'{key}="{val}"' for key, val in pairs) + "}" if pairs else ""
+                if histogram:
+                    lines += [f"{name}_sum{labels} {agg.total}", f"{name}_count{labels} {agg.count}"]
+                else:
+                    lines.append(f"{name}{labels} {agg.total}")
+        return "\n".join(lines) + "\n"
 
     def value(self, name: str, **labels: str) -> float:
         entry = self.series.get((name, tuple(sorted(labels.items()))))

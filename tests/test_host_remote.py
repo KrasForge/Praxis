@@ -1,6 +1,7 @@
 """Issue #297: praxis.host places processes on registered remote workers."""
 
 import asyncio
+from dataclasses import replace
 import hashlib
 import json
 import sys
@@ -127,6 +128,8 @@ def test_remote_configuration_is_validated(tmp_path):
         host_config(tmp_path, executors=["fake"])                      # collides with a local executor
     with pytest.raises(HostConfigError):
         host_config(tmp_path, workers=[{"id": "w", "url": "http://10.0.0.5:9443", "token_sha256": "0" * 64}])
+    with pytest.raises(HostConfigError):
+        host_config(tmp_path, queue_seconds=-1)
     with pytest.raises(RemoteConfigError):
         worker_config(tmp_path, executors={"remote": "shell"})
     with pytest.raises(RemoteConfigError):
@@ -135,3 +138,136 @@ def test_remote_configuration_is_validated(tmp_path):
         HostWorker(worker_config(tmp_path), {"PRAXIS_WORKER_TOKEN": "short"})
     with pytest.raises(RemoteConfigError):
         build_host(host_config(tmp_path), environ={})                   # no dispatch token
+
+
+OPS = "ops-token-for-monitoring"
+
+
+async def scrape(app, token):
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+    await app({"type": "http", "method": "GET", "path": "/metrics",
+               "headers": [(b"authorization", b"Bearer " + token.encode())]}, None, send)
+    lines = sent[1]["body"].decode().splitlines()
+    return sent[0]["status"], {line.rpartition(" ")[0]: float(line.rpartition(" ")[2])
+                               for line in lines if sent[0]["status"] == 200 and not line.startswith("#")}
+
+
+def queue_config(tmp_path, seconds):
+    base = host_config(tmp_path, queue_seconds=seconds)
+    ops = replace(base.clients[0], id="ops", token_sha256=(token_digest(OPS),), roles=frozenset({"health"}), delegate=False)
+    return replace(base, clients=(*base.clients, ops))
+
+
+def types(host, pid):
+    return [e.event.type for e in host.store.read_events(pid)]
+
+
+async def until(condition):
+    for _ in range(400):
+        if condition():
+            return
+        await asyncio.sleep(0.025)
+    raise AssertionError("condition not reached")
+
+
+def test_a_process_waits_for_a_worker_and_the_gauges_show_it(tmp_path):
+    async def go():
+        holder = {}
+        lazy = type("Lazy", (), {"request": lambda self, *a: holder["node"].request(*a)})()
+        host = build_host(queue_config(tmp_path, 30), environ={"PRAXIS_DISPATCH_TOKEN": DISPATCH},
+                          remote_transports={"worker-1": lazy})
+        _, body = await call(host.app, "POST", "/v1/processes", MODULO, SPEC, user="alice")
+        pid = body["process_id"]
+        await until(lambda: host.remote.waiting)
+        assert (await scrape(host.app, MODULO))[0] == 403          # no health role
+        assert (await scrape(host.app, "unknown"))[0] == 401
+        status, metrics = await scrape(host.app, OPS)
+        assert status == 200
+        assert (metrics["praxis_dispatch_queue_pending"], metrics["praxis_dispatch_running"]) == (1, 0)
+        assert metrics["praxis_queue_depth"] == 1
+
+        worker = HostWorker(worker_config(tmp_path), {"PRAXIS_WORKER_TOKEN": REGISTRATION},
+                            registry=ASGIJSON(host.app, REGISTRATION))
+        await worker.register()
+        holder["node"] = ASGIJSON(worker.app(), DISPATCH)
+        await worker.heartbeat()
+        outcome = await asyncio.wait_for(host.remote.tasks[pid], 30)
+        assert outcome.status.value == "completed", outcome
+        metrics = (await scrape(host.app, OPS))[1]
+        assert (metrics["praxis_dispatch_queue_pending"], metrics["praxis_queue_depth"]) == (0, 0)
+        assert metrics['praxis_queue_wait_seconds_count{executor="remote"}'] == 1
+        await worker.stop()
+        host.close()
+    asyncio.run(go())
+
+
+def test_waiting_ends_after_queue_seconds_or_with_a_cancel(tmp_path, monkeypatch):
+    monkeypatch.setattr("praxis.host.remote.QUEUE_POLL_SECONDS", 0.01)
+
+    async def go(seconds, cancel):
+        host = build_host(queue_config(tmp_path / str(seconds), seconds), environ={"PRAXIS_DISPATCH_TOKEN": DISPATCH})
+        _, body = await call(host.app, "POST", "/v1/processes", MODULO, SPEC, user="alice")
+        pid, task = body["process_id"], host.remote.tasks[body["process_id"]]
+        await until(lambda: host.remote.waiting)
+        if cancel:
+            await host.kernel.cancel(pid)
+        outcome = await asyncio.wait_for(task, 10)
+        assert "scheduler.blocked" in types(host, pid) and not host.remote.waiting
+        host.close()
+        return outcome.status.value, outcome.reason
+    assert asyncio.run(go(0.05, False)) == ("unavailable", "no_compatible_worker")
+    assert asyncio.run(go(30, True)) == ("cancelled", "cancelled")
+
+
+def test_a_queued_process_is_queued_again_after_a_restart(tmp_path):
+    async def go():
+        host = build_host(queue_config(tmp_path, 30), environ={"PRAXIS_DISPATCH_TOKEN": DISPATCH})
+        _, body = await call(host.app, "POST", "/v1/processes", MODULO, SPEC, user="alice")
+        pid, task = body["process_id"], host.remote.tasks[body["process_id"]]
+        await until(lambda: host.remote.waiting)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        host.close()
+
+        again = build_host(queue_config(tmp_path, 30), environ={"PRAXIS_DISPATCH_TOKEN": DISPATCH})
+        await again.remote.resume()
+        await until(lambda: pid in again.remote.waiting)
+        assert again.remote.start(pid, "remote") is again.remote.tasks[pid]     # never runs twice
+        assert (await scrape(again.app, OPS))[1]["praxis_dispatch_queue_pending"] == 1
+        await again.kernel.cancel(pid)
+        await again.remote.tasks[pid]
+        again.close()
+    asyncio.run(go())
+
+
+def test_the_queue_is_first_in_first_out(tmp_path):
+    async def go():
+        host = build_host(queue_config(tmp_path, 30), environ={"PRAXIS_DISPATCH_TOKEN": DISPATCH})
+        pids = [(await call(host.app, "POST", "/v1/processes", MODULO, SPEC, user="alice"))[1]["process_id"] for _ in range(3)]
+        await until(lambda: len(host.remote.waiting) == 3)
+        assert list(host.remote.waiting) == pids
+        for pid in pids:
+            await host.kernel.cancel(pid)
+        host.close()
+    asyncio.run(go())
+
+
+def test_the_endpoint_survives_the_cache_counters_techne_reports(tmp_path):
+    async def go():
+        host = build_host(queue_config(tmp_path, 30), environ={"PRAXIS_DISPATCH_TOKEN": DISPATCH})
+        _, body = await call(host.app, "POST", "/v1/processes", MODULO, SPEC, user="alice")
+        host.kernel.usage.record(body["process_id"], "attempt", "turn-1", {
+            "tokens": 10, "tool_calls": 1, "cache_read_input_tokens": 4000, "cache_creation_input_tokens": 20})
+        for _ in range(2):
+            status, metrics = await scrape(host.app, OPS)
+            assert status == 200
+            assert metrics["praxis_usage_cache_read_input_tokens_total"] == 4000
+            assert metrics["praxis_usage_cache_creation_input_tokens_total"] == 20
+            assert "praxis_dispatch_queue_pending" in metrics
+        await until(lambda: host.remote.waiting)
+        await host.kernel.cancel(body["process_id"])
+        host.close()
+    asyncio.run(go())

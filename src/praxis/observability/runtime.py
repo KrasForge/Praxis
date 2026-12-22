@@ -2,11 +2,15 @@ from collections import Counter
 from collections.abc import Callable
 from datetime import datetime
 import json
+import logging
 from typing import Any
 
 from praxis.kernel.events import Event
 from praxis.observability.metrics import LABEL_VALUES, METRICS_VERSION, Metrics
 from praxis.storage.protocol import StoredEvent
+
+
+logger = logging.getLogger("praxis.metrics")
 
 
 def _failure_bucket(outcome: dict[str, Any]) -> str:
@@ -44,8 +48,14 @@ class RuntimeMetrics:
         for record in self.events(self.cursor):
             if record.cursor <= self.cursor:
                 continue
-            self._project(record.event)
+            # Move on first: an event that cannot be projected now never can be, and must not
+            # hide every event after it from every later scrape.
             self.cursor = record.cursor
+            try:
+                self._project(record.event)
+            except Exception as exc:
+                self.collector.emit("praxis_metrics_events_skipped_total", 1)
+                logger.warning("metrics skipped event %d (%s): %s", record.cursor, record.event.type, type(exc).__name__)
         return self.collector
 
     def _executor_label(self, pid: str) -> str:
