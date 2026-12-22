@@ -1,5 +1,7 @@
-# Praxis published API (single-operator, FakeExecutor profile — no host code execution).
-FROM python:3.12-slim
+# Praxis in two ways:
+#   default   the single-operator API with the FakeExecutor (no host code execution), port 8000
+#   host      `python -m praxis.host serve --config FILE`: clients, roles, mutual TLS (docs/host.md)
+FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -27,7 +29,8 @@ RUN groupadd --gid 10002 praxis \
     && mkdir -p /data && chown -R praxis:praxis /app /data
 USER praxis
 
-EXPOSE 8000
+# 8443: the host's TLS port in examples/host.toml.
+EXPOSE 8000 8443
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=5 \
   CMD curl -fsS -H "Authorization: Bearer ${PRAXIS_API_TOKEN}" http://localhost:8000/v1/health || exit 1
