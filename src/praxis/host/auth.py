@@ -11,7 +11,7 @@ from praxis.storage.protocol import ProcessStore
 ON_BEHALF_OF = "x-praxis-on-behalf-of"
 PRINCIPAL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@+-]{0,127}")
 ACTION_ROLES = {
-    "health": "health", "submit": "submit", "inspect": "read", "tree": "read", "events": "read",
+    "health": "health", "metrics": "health", "submit": "submit", "inspect": "read", "tree": "read", "events": "read",
     "control": "control", "interventions": "control", "approvals": "approve", "publication": "publish",
     "effects": "publish", "plan": "approve",
 }

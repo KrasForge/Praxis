@@ -33,6 +33,7 @@ from praxis.workspaces.local import LocalWorkspaces
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 ENV = re.compile(r"[A-Z_][A-Z0-9_]*")
+QUEUE_POLL_SECONDS = 0.25
 WORKER_KINDS = frozenset({"fake", "local"})
 
 
@@ -56,6 +57,7 @@ class RemoteConfig:
     dispatch_token_env: str
     workers: tuple[RemoteWorkerConfig, ...]
     heartbeat_ttl_seconds: float = 30.0
+    queue_seconds: float = 0.0
 
     def worker(self, worker_id: str) -> RemoteWorkerConfig | None:
         return next((w for w in self.workers if w.id == worker_id), None)
@@ -81,8 +83,8 @@ def _url(field_name: str, value: Any) -> str:
 
 
 def parse_remote(data: Any, local_executors: frozenset[str]) -> RemoteConfig:
-    if not isinstance(data, Mapping) or set(data) - {"executors", "dispatch_token_env", "workers", "heartbeat_ttl_seconds"}:
-        raise RemoteConfigError("remote: expected executors, dispatch_token_env, workers, heartbeat_ttl_seconds")
+    if not isinstance(data, Mapping) or set(data) - {"executors", "dispatch_token_env", "workers", "heartbeat_ttl_seconds", "queue_seconds"}:
+        raise RemoteConfigError("remote: expected executors, dispatch_token_env, workers, heartbeat_ttl_seconds, queue_seconds")
     names = data.get("executors")
     if (not isinstance(names, list) or not names or len(set(names)) != len(names)
             or not all(isinstance(n, str) and NAME.fullmatch(n) for n in names)):
@@ -95,6 +97,9 @@ def parse_remote(data: Any, local_executors: frozenset[str]) -> RemoteConfig:
     ttl = data.get("heartbeat_ttl_seconds", 30.0)
     if type(ttl) not in (int, float) or not 1 <= ttl <= 3600:
         raise RemoteConfigError("remote.heartbeat_ttl_seconds: expected 1..3600")
+    queue = data.get("queue_seconds", 0.0)
+    if type(queue) not in (int, float) or not 0 <= queue <= 86400:
+        raise RemoteConfigError("remote.queue_seconds: expected 0..86400")
     raw = data.get("workers")
     if not isinstance(raw, list) or not raw:
         raise RemoteConfigError("remote.workers: expected at least one worker")
@@ -117,7 +122,7 @@ def parse_remote(data: Any, local_executors: frozenset[str]) -> RemoteConfig:
         workers.append(RemoteWorkerConfig(entry["id"], url, entry["token_sha256"], **tls))
     if len({w.id for w in workers}) != len(workers):
         raise RemoteConfigError("remote.workers: duplicate worker id")
-    return RemoteConfig(frozenset(names), token_env, tuple(workers), float(ttl))
+    return RemoteConfig(frozenset(names), token_env, tuple(workers), float(ttl), float(queue))
 
 
 def _digest(credential: str) -> str | None:
@@ -135,8 +140,69 @@ class RemoteRuntime:
     scheduler: DistributedScheduler
     app: WorkerApplication
     tasks: dict[str, asyncio.Task[Any]] = field(default_factory=dict)
+    waiting: dict[str, str] = field(default_factory=dict)  # process id -> executor, oldest first
+
+    @property
+    def running(self) -> int:
+        """Processes placed on a worker, whose result is not back yet."""
+        return len(self.tasks.keys() - self.waiting.keys())
+
+    async def resume(self) -> None:
+        """Queue again what was waiting when the host stopped: nothing was dispatched for it yet."""
+        kernel, queued = self.scheduler.kernel, dict[str, None]()
+        for ev in kernel.events:
+            if ev.type == "scheduler.queued":
+                queued[ev.process_id] = None
+            elif ev.type in ("scheduler.placed", "scheduler.blocked"):
+                queued.pop(ev.process_id, None)
+        for pid in queued:
+            proc = kernel.processes.get(pid)
+            if proc is not None and proc.state is State.PENDING and proc.spec.executor in self.config.executors and pid not in self.tasks:
+                self.start(pid, proc.spec.executor)
+
+    async def wait_for_worker(self, process_id: str, policy: WorkerPlacementPolicy) -> None:
+        """Hold a process until a worker has room for it, at most ``queue_seconds``, first in first out.
+
+        Returning without a worker is not an error here: placement then reports it as always.
+        """
+        placement, kernel = self.scheduler.placement, self.scheduler.kernel
+        proc = kernel.processes[process_id]
+
+        def ready() -> bool:
+            head = next((pid for pid, name in self.waiting.items() if name == policy.executor), process_id)
+            return head == process_id and placement.placeable(policy)
+
+        if self.config.queue_seconds <= 0 or ready():
+            return
+        loop = asyncio.get_running_loop()
+        began = loop.time()
+        kernel.events.append(Event(process_id, "scheduler.queued", parent_id=proc.parent_id))
+        self.waiting[process_id] = policy.executor
+        event = "scheduler.blocked"
+        payload: dict[str, Any] = {"reason": "placement_error"}
+        try:
+            while proc.state is State.PENDING and not ready():
+                if loop.time() - began >= self.config.queue_seconds:
+                    payload = {"reason": "no_compatible_worker"}
+                    return
+                await asyncio.sleep(QUEUE_POLL_SECONDS)
+            if proc.state is State.PENDING:
+                event, payload = "scheduler.placed", {
+                    "executor": f"remote:{policy.executor}", "wait_seconds": loop.time() - began, "attempt_id": proc.attempt_id,
+                }
+            else:
+                payload = {"reason": "cancelled"}
+        except asyncio.CancelledError:
+            event = ""  # the host is stopping: the journal keeps it queued for resume()
+            raise
+        finally:
+            self.waiting.pop(process_id, None)
+            if event:
+                kernel.events.append(Event(process_id, event, payload, parent_id=proc.parent_id))
 
     def start(self, process_id: str, executor: str) -> "asyncio.Task[Any]":
+        if process_id in self.tasks:
+            return self.tasks[process_id]
         task = asyncio.get_running_loop().create_task(self.run(process_id, executor))
         self.tasks[process_id] = task
         task.add_done_callback(lambda done: self._forget(process_id, done))
@@ -151,8 +217,10 @@ class RemoteRuntime:
         proc = kernel.processes[process_id]
         if proc.state in TERMINAL:
             return kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
+        policy = WorkerPlacementPolicy(executor)
         try:
-            return await self.scheduler.run(process_id, WorkerPlacementPolicy(executor))
+            await self.wait_for_worker(process_id, policy)
+            return await self.scheduler.run(process_id, policy)
         except WorkerError as exc:
             if proc.state in TERMINAL:
                 # Cancelled while waiting for placement; the cancellation already settled it.

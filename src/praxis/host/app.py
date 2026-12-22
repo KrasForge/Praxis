@@ -243,6 +243,7 @@ class HostApplication:
         self.retention_task: asyncio.Task[None] | None = None
         self.background: set[asyncio.Task[None]] = set()
         self.workers: Application | WorkerApplication | None = None
+        self.remote: RemoteRuntime | None = None
         self._sighup = False
 
     async def __call__(self, scope: dict[str, Any], receive: Receive, send: Send) -> None:
@@ -259,6 +260,8 @@ class HostApplication:
             await self.workers(scope, receive, send)
         elif len(parts) == 4 and parts[:2] == ["v1", "processes"] and parts[3] == "publication":
             await self.publication(scope, parts[2], receive, send)
+        elif parts == ["metrics"]:
+            await self.metrics(scope, send)
         else:
             await self.app(scope, receive, send)
 
@@ -325,6 +328,28 @@ class HostApplication:
         self.background.discard(task)
         if not task.cancelled() and task.exception() is not None:
             logger.error("abandoned request failed", exc_info=task.exception())
+
+    async def metrics(self, scope: dict[str, Any], send: Send) -> None:
+        """Prometheus text for a client with the ``health`` role. The catalog has no identifying labels."""
+        actor = self.actor(scope)
+        error = (
+            APIError(401, "authentication_required") if actor is None
+            else APIError(403, "action_denied") if not self.security.authorize(actor, "metrics", None)
+            else APIError(405, "method_not_allowed") if scope["method"] != "GET"
+            else None
+        )
+        if error is not None:
+            await self.respond(send, error.status, error.to_dict())
+            return
+        collector = self.security.kernel.metrics.refresh()
+        if self.remote is not None:
+            collector.emit("praxis_dispatch_queue_pending", len(self.remote.waiting))
+            collector.emit("praxis_dispatch_running", self.remote.running)
+        raw = collector.render().encode()
+        await send({"type": "http.response.start", "status": 200, "headers": [
+            (b"content-type", b"text/plain; version=0.0.4; charset=utf-8"), (b"content-length", str(len(raw)).encode()),
+        ]})
+        await send({"type": "http.response.body", "body": raw})
 
     async def respond(self, send: Send, status: int, response: dict[str, Any], rejection: Rejection | None = None) -> None:
         raw = json.dumps(self.app.redaction.clean(response), allow_nan=False).encode()
@@ -756,7 +781,8 @@ def _build_host(
     )
     host.live, host.lock, host.remote = live, lock, remote
     if remote is not None:
-        app.workers = remote.app
+        app.workers, app.remote = remote.app, remote
+        app.recovery.append(remote.resume)
     app.recovery.append(planning.recover)
     if config_path is not None:
         app.reloader = host.reload_from_signal

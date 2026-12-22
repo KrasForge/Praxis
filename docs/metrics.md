@@ -36,6 +36,11 @@ cursor, and it does so incrementally. Repeated scrapes do not count an event
 twice, and a new runtime can rebuild the same metrics from its journal. This
 also includes the effect events that the effect service writes directly.
 
+`praxis_dispatch_queue_pending` and `praxis_dispatch_running` are not projections of
+events. `praxis.host` sets them from the live state of the remote dispatch when a
+client reads `GET /metrics`, so `snapshot()` alone does not contain them. In the
+Prometheus text, a histogram is a summary with a count and a sum.
+
 The duration of an execution spans the invocation through the record of the
 outcome, and it includes the overhead of verification. Usage stays a separate
 ledger of resources, and it includes the corrections from a recovery.

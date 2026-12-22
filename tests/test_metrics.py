@@ -58,3 +58,17 @@ def test_runtime_metrics_replay_and_retry_accounting(tmp_path):
         rebuilt = RuntimeMetrics(lambda after: store.read_events(after=after), lambda pid: kernel.processes[pid].spec.executor)
         assert rebuilt.snapshot() == before
     asyncio.run(exercise())
+
+
+def test_prometheus_text_has_types_labels_and_no_empty_series():
+    metrics = Metrics()
+    metrics.emit("praxis_dispatch_queue_pending", 3)
+    metrics.emit("praxis_execution_seconds", 0.5, executor="local")
+    metrics.emit("praxis_execution_seconds", 1.5, executor="local")
+    assert metrics.render() == (
+        "# TYPE praxis_execution_seconds summary\n"
+        'praxis_execution_seconds_sum{executor="local"} 2.0\n'
+        'praxis_execution_seconds_count{executor="local"} 2\n'
+        "# TYPE praxis_dispatch_queue_pending gauge\n"
+        "praxis_dispatch_queue_pending 3\n"
+    )

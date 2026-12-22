@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 import json
+import sqlite3
 from typing import Any
 
 from praxis.executors.outcomes import Outcome, OutcomeStatus
@@ -45,6 +46,37 @@ class WorkerPlacement:
                 "(process_id TEXT, attempt_id TEXT, worker_id TEXT, generation INTEGER, state TEXT, body TEXT, PRIMARY KEY(process_id,attempt_id))"
             )
 
+    def _candidates(
+        self, conn: sqlite3.Connection, policy: WorkerPlacementPolicy
+    ) -> tuple[list[tuple[tuple[int, bool, int, str], Worker]], dict[str, str]]:
+        eligible: list[tuple[tuple[int, bool, int, str], Worker]] = []
+        rejected: dict[str, str] = {}
+        for wid, caps in self.heartbeats.available().items():
+            if policy.allowed_workers is not None and wid not in policy.allowed_workers:
+                rejected[wid] = "policy_excluded"
+                continue
+            if policy.workspace not in caps.workspaces or not any(
+                e.name == policy.executor and e.matches(policy.required_features) for e in caps.executors
+            ):
+                rejected[wid] = "incompatible_capabilities"
+                continue
+            worker = self.heartbeats.registry.load(wid)
+            active = conn.execute(
+                "SELECT COUNT(*) FROM worker_assignments WHERE worker_id=? AND generation=? AND state IN ('reserved','orphaned')",
+                (wid, worker.generation),
+            ).fetchone()[0]
+            if active >= caps.capacity:
+                rejected[wid] = "capacity_exhausted"
+                continue
+            pref = policy.preferred_workers.index(wid) if wid in policy.preferred_workers else len(policy.preferred_workers)
+            eligible.append(((pref, caps.locality != policy.locality, active, wid), worker))
+        return eligible, rejected
+
+    def placeable(self, policy: WorkerPlacementPolicy) -> bool:
+        """Whether ``reserve`` would find a worker now. Reserves and records nothing."""
+        with self.store._transaction() as conn:
+            return bool(self._candidates(conn, policy)[0])
+
     def reserve(self, process: Process, policy: WorkerPlacementPolicy) -> Placement:
         if process.state != State.PENDING:
             raise WorkerError("placement_requires_pending_process")
@@ -55,27 +87,7 @@ class WorkerPlacement:
                 (process.process_id, process.attempt_id),
             ).fetchone():
                 raise WorkerError("attempt_already_placed")
-            eligible: list[tuple[tuple[int, bool, int, str], Worker]] = []
-            rejected: dict[str, str] = {}
-            for wid, caps in self.heartbeats.available().items():
-                if policy.allowed_workers is not None and wid not in policy.allowed_workers:
-                    rejected[wid] = "policy_excluded"
-                    continue
-                if policy.workspace not in caps.workspaces or not any(
-                    e.name == policy.executor and e.matches(policy.required_features) for e in caps.executors
-                ):
-                    rejected[wid] = "incompatible_capabilities"
-                    continue
-                worker = self.heartbeats.registry.load(wid)
-                active = conn.execute(
-                    "SELECT COUNT(*) FROM worker_assignments WHERE worker_id=? AND generation=? AND state IN ('reserved','orphaned')",
-                    (wid, worker.generation),
-                ).fetchone()[0]
-                if active >= caps.capacity:
-                    rejected[wid] = "capacity_exhausted"
-                    continue
-                pref = policy.preferred_workers.index(wid) if wid in policy.preferred_workers else len(policy.preferred_workers)
-                eligible.append(((pref, caps.locality != policy.locality, active, wid), worker))
+            eligible, rejected = self._candidates(conn, policy)
             if not eligible:
                 raise WorkerError("no_compatible_worker")
             worker = min(eligible, key=lambda item: item[0])[1]
