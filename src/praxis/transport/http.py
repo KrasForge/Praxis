@@ -7,6 +7,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import BaseHandler, HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
+from praxis import __version__
 from praxis.observability.spans import Span, client_span, current, finish
 
 
@@ -78,7 +79,8 @@ class HTTPTransport:
             return self._exchange(method, path, body, span)
 
     def _exchange(self, method: str, path: str, body: dict[str, Any] | None, span: Span | None = None) -> dict[str, Any]:
-        req_headers = {**self.headers, "Content-Type": "application/json", "Accept": "application/json"}
+        # Without a name of its own this is "Python-urllib", which firewalls (Noesis' too) refuse as a bot.
+        req_headers = {"User-Agent": f"praxis/{__version__}", **self.headers, "Content-Type": "application/json", "Accept": "application/json"}
         context = current()
         if context is not None:
             req_headers["traceparent"] = context.traceparent

@@ -170,7 +170,7 @@ def test_the_transport_forwards_its_own_span_and_only_inside_a_request(server, c
     asyncio.run(go())
     outside, inside, failing = ({k.lower(): v for k, v in headers.items()} for _, headers, _ in server.requests)
     good, bad, parent = collected
-    assert "traceparent" not in outside
+    assert "traceparent" not in outside and outside["user-agent"].startswith("praxis/")
     assert inside["traceparent"] == good.context.traceparent and good.parent_id == parent.context.span_id
     assert good.attributes["http.response.status_code"] == 200 and not good.error
     assert failing["traceparent"] == bad.context.traceparent and bad.error and bad.attributes["http.response.status_code"] == 503
