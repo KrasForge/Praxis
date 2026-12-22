@@ -21,7 +21,7 @@ from praxis.executors.local import LocalProcessExecutor
 from praxis.executors.protocol import Executor
 from praxis.host import decisions
 from praxis.host.auth import HostSecurity
-from praxis.host.config import HostConfig, HostConfigError, NoesisConfig, load_host_config
+from praxis.host.config import HostConfig, HostConfigError, NoesisConfig, RemoteValidatorConfig, load_host_config
 from praxis.host.effects import HostEffects, build_adapters
 from praxis.host.limits import Limiter, Rejection
 from praxis.host.publisher import TARGET, PublicationWorker, Publisher, result_payload
@@ -46,6 +46,7 @@ from praxis.transport.http import HTTPTransport, JSONTransport
 from praxis.validators.command import CommandValidator
 from praxis.validators.noesis import NoesisBundleValidator
 from praxis.validators.plan import AllowedGrant, PlanValidator
+from praxis.validators.remote import RemoteValidator
 from praxis.workspaces.local import LocalWorkspaces
 from praxis.workspaces.retention import RetentionPolicy, RetentionReport, sweep
 
@@ -451,7 +452,7 @@ def restart_key(config: HostConfig) -> tuple[Any, ...]:
     return (
         config.data_dir, config.executors, config.server.host, config.server.port, config.server.tls,
         config.server.tls_client_ca is not None, config.server.tls_terminated_upstream, config.limits,
-        config.retention, config.effects, config.remote,
+        config.retention, config.effects, config.remote, config.validators,
         None if noesis is None else (
             noesis.base_url, noesis.ingest_path, noesis.publication, noesis.memory_path, noesis.receipt_key_env,
         ),
@@ -498,7 +499,7 @@ class Host:
         if restart_key(config) != restart_key(self.config):
             raise HostConfigError(
                 "reload",
-                "data_dir, executors, bind, TLS mode, limits, retention, effect adapters, remote workers and "
+                "data_dir, executors, bind, TLS mode, limits, retention, effect adapters, validators, remote workers and "
                 "Noesis origin/publication/memory/receipt-key changes require a restart",
             )
         changes: list[str] = []
@@ -643,6 +644,28 @@ def noesis_ssl_context(config: NoesisConfig) -> ssl.SSLContext | None:
     return client_ssl_context(config.ca_file, config.client_certfile, config.client_keyfile)
 
 
+class ValidatorTransport:
+    """Reads the credential and the certificates for every call, so renewed files count at once."""
+
+    def __init__(self, config: RemoteValidatorConfig, environ: Mapping[str, str], redaction: RedactionPolicy):
+        self.config, self.environ, self.redaction = config, environ, redaction
+        self.build()
+
+    def build(self) -> HTTPTransport:
+        entry = self.config
+        token = read_secret_token(entry.token_env, entry.token_file, self.environ, f"credential of validator {entry.name}")
+        assert token is not None  # the configuration requires one of the two
+        self.redaction.register(token)
+        tls = entry.base_url.startswith("https")
+        return HTTPTransport(
+            entry.base_url, headers={"Authorization": f"Bearer {token}"}, timeout=entry.timeout_seconds,
+            ssl_context=client_ssl_context(entry.ca_file, entry.client_certfile, entry.client_keyfile) if tls else None,
+        )
+
+    async def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        return await self.build().request(method, path, body)
+
+
 def noesis_http_transport(config: NoesisConfig, token: str) -> HTTPTransport:
     return HTTPTransport(
         config.base_url, headers={"Authorization": "Bearer " + token},
@@ -740,6 +763,7 @@ def _build_host(
         validators={
             "plan": PlanValidator(lambda: frozenset(registry) | remote_names, lambda pid: kernel.budgets.limits.get(pid), lambda: allowlist(live["config"])),
             "noesis-bundle": NoesisBundleValidator(CommandValidator(authority)),
+            **{entry.name: RemoteValidator(ValidatorTransport(entry, env, redaction), entry.path) for entry in config.validators},
         },
     )
     kernel.recover_records()

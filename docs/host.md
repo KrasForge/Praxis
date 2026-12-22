@@ -49,6 +49,7 @@ is closed: unknown keys and unsafe combinations are rejected at load time.
 | `[limits]` | Optional admission limits; see [Limits and deadlines](#limits-and-deadlines) |
 | `[[effects]]` | Effect adapters, one per kind; see [Effects and approvals](#effects-and-approvals) |
 | `[[effect_policy]]` | Approval rules for proposed effects; deny by default |
+| `[[validators]]` | Services that judge snapshots; see [Remote validators](#remote-validators) |
 | `planning.grant_allowlist` | The most a plan may request for a node: `resource`, `actions`, `scope`. Never `*` |
 
 A non-loopback bind without local TLS is refused unless
@@ -215,6 +216,41 @@ port = 9443
 A worker that restarts registers a new generation; dispatches of the old generation
 are refused, so a result is never accepted twice. Workers keep their own journal in
 `data_dir/worker.db`.
+
+## Remote validators
+
+A contract can name a validator that runs in another service, for example Morphe,
+which checks that fabrication files have a signed receipt:
+
+```toml
+[[validators]]
+name = "morphe"                            # what a contract's check names as `validator`
+base_url = "https://morphe.example:8250"
+path = "/v1/validate"
+token_file = "/run/secrets/morphe-token"   # or token_env
+ca_file = "/etc/praxis/ca.pem"
+client_certfile = "/etc/praxis/tls.crt"
+client_keyfile = "/etc/praxis/tls.key"
+timeout_seconds = 30
+```
+
+Beyond the loopback interface `https`, `ca_file` and a client certificate are
+required. The token and the certificates are read for every call, so renewed files
+count without a reload.
+
+The host sends `POST <path>` with `praxis.validation-request` v1: `process_id`,
+`attempt_id`, `snapshot_id`, `check` (`check_id`, `parameters`) and `files` (`path`,
+`sha256`, `content_base64`; at most 32 MiB in all). The answer is
+`praxis.validation-result` v1. It repeats the three identities and `check_id`, and has
+`status` (`pass` or `fail`), `reason` and optionally `stdout`.
+
+| What happens | Status of the check |
+| --- | --- |
+| `pass` or `fail`, and the answer fits the request | the same |
+| No connection, timeout, HTTP 5xx or 429 | `unavailable`: a later attempt may succeed |
+| Any other HTTP status, a redirect, an answer that does not fit, a snapshot that is too large | `error` |
+
+Only `pass` is a pass. Praxis does not ask again by itself.
 
 ## Plans
 
@@ -415,7 +451,7 @@ another ASGI server. It applies:
 Everything is read and validated before anything changes, so an invalid file, an
 unreadable certificate or an empty credential leaves the running configuration in
 place. The result is logged either way. Changes to `data_dir`, `executors`, the bind
-address, the TLS mode, `[limits]`, `[retention]`, `[[effects]]` or the Noesis
+address, the TLS mode, `[limits]`, `[retention]`, `[[effects]]`, `[[validators]]` or the Noesis
 origin and publication mode are refused and need a restart.
 
 To rotate a client token without an outage:

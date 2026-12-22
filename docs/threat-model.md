@@ -50,7 +50,9 @@ replace that containment during execution.
 A candidate workspace and a staged effect stay isolated until Praxis
 selects a winner. A validator runs in a disposable copy. A native validator
 command needs the same confinement as an executor. A validator and a rubric are
-trusted policy: a validator that an attacker controls can approve bad content.
+trusted policy: a validator that an attacker controls can approve bad content. This
+holds for a [remote validator](host.md#remote-validators) too, which also receives
+every file of the snapshot.
 
 **TM-5.** Praxis stages an external effect and the policy authorizes it. To
 apply an effect, Praxis needs current authority and a current state of approval.
