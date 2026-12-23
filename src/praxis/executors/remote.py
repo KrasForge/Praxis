@@ -238,6 +238,15 @@ class RemoteExecutor(FakeExecutor):
         except TransportError:
             pass
 
+    async def report_verdict(self, attempt_id: str, approved: bool) -> None:
+        """Tell the worker whether the kernel approved its result. Only for a worker with the ``verdict`` feature."""
+        disp = self.dispatches[attempt_id]
+        with untraced():
+            await self._rpc(
+                operation="verdict", execution_id=disp.execution_id, attempt_id=attempt_id,
+                generation=self.worker.generation, approved=approved,
+            )
+
     async def cancel(self, attempt_id: str) -> ControlResult:
         if "cancel" not in self.control_features:
             return ControlResult(False, False, "cancel_unavailable")

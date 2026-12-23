@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 import json
@@ -15,6 +16,8 @@ from praxis.kernel.runtime import Kernel
 from praxis.remote.heartbeat import Heartbeats
 from praxis.remote.workers import Worker, WorkerError
 from praxis.transport.http import JSONTransport
+
+_VERDICT_TIMEOUT_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -160,7 +163,7 @@ class DistributedScheduler:
             return self.kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
         self.kernel.start(process_id)
         try:
-            return await asyncio.shield(self.kernel.tasks[process_id])
+            outcome = await asyncio.shield(self.kernel.tasks[process_id])
         finally:
             self.placement.finish(placement, uncertain=proc.attempt_id not in executor.results)
             task = self.kernel.tasks.get(process_id)
@@ -169,3 +172,9 @@ class DistributedScheduler:
                 self.kernel.executors.pop(name, None)
                 if self.assignments.get(process_id) is placement:
                     del self.assignments[process_id]
+        if "verdict" in caps.features and placement.attempt_id in executor.results:
+            approved = self.kernel.processes[process_id].state is State.COMPLETED
+            # For the worker's own statistics: a lost verdict changes nothing here.
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(executor.report_verdict(placement.attempt_id, approved), _VERDICT_TIMEOUT_S)
+        return outcome
