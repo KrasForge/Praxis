@@ -14,6 +14,7 @@ _COMPONENTS = (
     "effect_proposal",
     "plan",
     "worker",
+    "workflow",
 )
 VERSIONS = MappingProxyType({
     **{comp: frozenset({1}) for comp in _COMPONENTS},

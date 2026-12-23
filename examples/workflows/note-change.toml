@@ -1,0 +1,44 @@
+# Wait for a while, ask a person, and then propose a change to a note as an effect.
+# The host needs an "artifact_publish" adapter and a rule in [[effect_policy]] for "notes/*".
+workflow_api = "v1"
+name = "note-change"
+version = "1.0.0"
+description = "Drafts a new text for a note. A person approves the draft before it is proposed."
+
+[inputs.note_id]
+type = "string"
+pattern = "[0-9]{1,18}"
+
+[inputs.text]
+type = "string"
+max_length = 20000
+
+[[nodes]]
+id = "draft"
+objective = "Write the draft"
+delay_seconds = 1
+inputs = ["text"]
+argv = ["/usr/bin/python3", "-c", """
+import json, sys
+open("draft.md", "w").write(json.load(sys.stdin)["text"].strip() + "\\n")
+"""]
+contract = { required_outputs = ["draft.md"] }
+
+[[nodes]]
+id = "propose"
+objective = "Propose the change to the note"
+needs = ["draft"]
+receives = [{ from = "draft", path = "draft.md", as = "note.md" }]
+approval = { prompt = "Replace the text of the note with this draft?", expires_seconds = 86400 }
+inputs = ["note_id"]
+argv = ["/usr/bin/python3", "-c", """
+import json, os, sys
+os.makedirs(".praxis/effects")
+with open(".praxis/effects/note.json", "w") as out:
+    json.dump({
+        "schema": "praxis.effect-proposal", "schema_version": 1, "kind": "artifact_publish",
+        "target": "notes/" + json.load(sys.stdin)["note_id"],
+        "payload": {"artifact_path": "note.md", "media_type": "text/markdown"},
+    }, out)
+"""]
+contract = { required_outputs = ["note.md"] }

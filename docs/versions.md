@@ -18,6 +18,7 @@ storage. These numbers are independent.
 | Plan (`praxis.plan`) | schema_version | 1 | 1 |
 | Worker | registration/dispatch protocol_version | 1 | 1 |
 | Process graph (`praxis.process-graph`) | schema_version | 2 | – |
+| Workflow file (`workflow.toml`) | workflow_api | v1 | – |
 | Receipt (`praxis.receipt`) | schema_version | 2 | 2 |
 
 `praxis.compatibility.VERSIONS` is the matrix that a machine can read.
@@ -47,6 +48,10 @@ support. It can also use the common negotiated schema. Version 2 exists only for
 the process graph, the receipt and the effect. Their JSON Schemas are in
 [`schemas/`](../schemas). `python scripts/schemas.py` writes them from the code.
 There is no converter.
+
+The fields `receives`, `when` and `hold` of a graph node came after the first release of
+version 2. Without them a document means what it meant before. A host that does not know them
+refuses the document, so do not send them to an older host.
 
 A vendor control belongs under `metadata.codex`, `metadata.claude` or
 `metadata.deepseek`, and its adapter checks the permitted keys. A host

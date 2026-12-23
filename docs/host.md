@@ -75,8 +75,8 @@ identity. Other clients sending the header are rejected.
 
 | Role | Allows |
 | --- | --- |
-| `submit` | `POST /v1/processes`, `POST /v1/graphs` |
-| `read` | inspect, `tree`, `events` (also across processes), graphs, receipts and the receipt key |
+| `submit` | `POST /v1/processes`, `POST /v1/graphs`, installing, running and removing workflows |
+| `read` | inspect, `tree`, `events` (also across processes), graphs, workflows, receipts and the receipt key |
 | `control` | `control`, `interventions` |
 | `approve` | `approvals` (list and decide), and `plan/materialize` |
 | `publish` | `POST /v1/processes/{id}/publication`, effect `apply`, `reconcile` and `compensate`, and auto-publication opt-in |
@@ -396,6 +396,55 @@ cpu_sec = 600
 
 Approved output is published to `data_dir/canonical/<graph_id>/<node_id>`. A dependent starts
 only after its prerequisite was approved.
+
+Three optional fields of a node say more about its start
+([ADR 0018](adr/0018-workflow-files-and-gates.md)):
+
+| Field | Meaning |
+| --- | --- |
+| `receives` | `[{"from": "build", "path": "out/app", "as": "in/app"}]`: files of direct prerequisites that lie in the workspace at the start. The contract of the prerequisite must require them. They are also part of what the node publishes |
+| `when` | `{"from": "check", "path": "result.json", "field": "a.b", "equals": true}`: start only if this value is in the JSON output. Otherwise, and if it cannot be read, the node is cancelled |
+| `hold` | `{"delay_seconds": 60}`, or `{"approval": {"prompt": "…", "approvers": ["modulo/alice"], "expires_seconds": 3600}}` |
+
+A wait starts when everything else allows the node to run, and it outlives a restart.
+`GET /v1/gates` lists the gates that the caller may decide. `POST
+/v1/graphs/{id}/gates/{node}` with `approved`, `reason` and the `digest` from that list
+decides one, once. Without `approvers`, whoever may read the run and has the role `approve`
+decides. A gate that is refused or lapses cancels its node. A skipped node cannot be retried,
+because that would go past its condition or gate.
+
+## Workflows
+
+A `workflow.toml` ([schema](../schemas/praxis.workflow-v1.json),
+[examples](../examples/workflows)) is a graph for people to write, with inputs that change
+from run to run. It compiles to a version 2 graph; the same file and inputs always give the
+same document. `praxis workflow lint` and `compile` need no host. With `--config`, `lint`
+also compares the authority with the ceiling of that host.
+
+An input reaches a node that lists it in `inputs`: as one JSON object on standard input, or
+under its name for an executor without `argv`. That is data and never a command. To put an
+input into `argv` or `authority`, write `{ input = "name" }` there and declare
+`use = ["argument"]` or `use = ["authority"]`. Such a string needs `choices` or a `pattern`.
+It is always one whole argument, never the program, and never starts with `-`.
+
+A pattern is a row of characters and classes with counts, without groups, and with at most
+three open counts, so that no value can keep the host busy.
+
+`POST /v1/workflows` installs a file for the caller. An owner, a name and a version stand
+for one content for ever; another content needs another version. A run names the digest, too.
+
+What a workflow can express:
+
+| Need | How |
+| --- | --- |
+| Branch, filter | A script that writes JSON, then `when` ([triage.toml](../examples/workflows/triage.toml)) |
+| Join after a branch | `needs` with `requirement = "terminal"`, and `receives` from both branches |
+| Wait for a time | `delay_seconds` |
+| Wait for a person | `approval` ([note-change.toml](../examples/workflows/note-change.toml)) |
+| Script | `argv` in the sandbox, with its data on standard input |
+| WebAssembly | `wasmtime` in the sandbox ([wasm.toml](../examples/workflows/wasm.toml)). The host must have it below `/usr`; Praxis brings no runtime of its own |
+| Change a note | An effect proposal of kind `artifact_publish`, decided by the policy for effects |
+| Loop over items | Not supported in the file. A script loops, or a [plan](#plans) makes the nodes |
 
 ## Transport security
 

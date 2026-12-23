@@ -27,3 +27,4 @@ the decision.
 | [0014](0014-sandbox-limits-and-brokered-egress.md) | The sandbox has hard limits, and one checked way out | Accepted |
 | [0015](0015-compensation.md) | An applied effect can be taken back once | Accepted |
 | [0016](0016-signed-receipts.md) | A finished process has a signed receipt | Accepted |
+| [0018](0018-workflow-files-and-gates.md) | Workflow files compile to graphs, and a node can wait for a value, a time or a person | Accepted |

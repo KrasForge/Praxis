@@ -54,6 +54,7 @@ from praxis.validators.noesis import NoesisBundleValidator
 from praxis.validators.plan import AllowedGrant, PlanValidator
 from praxis.validators.protocol import Validator
 from praxis.validators.remote import RemoteValidator
+from praxis.workflows.store import WorkflowService
 from praxis.workspaces.local import LocalWorkspaces
 from praxis.workspaces.retention import RetentionPolicy, RetentionReport, sweep
 
@@ -62,7 +63,7 @@ PUBLISH_METADATA = "praxis_host"
 ROUTE_WORDS = frozenset({
     "metrics", "v1", "health", "worker", "processes", "tree", "events", "control", "approvals", "interventions",
     "publication", "plan", "materialize", "effects", "apply", "reconcile", "pending", "decision",
-    "compensate", "graphs", "receipt", "receipt-key",
+    "compensate", "graphs", "gates", "workflows", "runs", "receipt", "receipt-key",
 })
 QUIET_PATHS = frozenset({"/metrics", "/v1/health", "/v1/worker"})
 PUBLICATION_STATUS = {"accepted": 200, "duplicate": 200, "rejected": 409, "unavailable": 503}
@@ -317,7 +318,9 @@ class HostApplication:
             await self.route(scope, receive, send)
             return
         parts = scope.get("path", "").strip("/").split("/")
-        submit = scope["method"] == "POST" and parts in (["v1", "processes"], ["v1", "graphs"])
+        submit = scope["method"] == "POST" and (
+            parts in (["v1", "processes"], ["v1", "graphs"]) or (parts[:2] == ["v1", "workflows"] and parts[4:] == ["runs"])
+        )
         stream = scope["method"] == "GET" and (
             (len(parts) == 4 and parts[:2] == ["v1", "processes"] and parts[3] == "events")
             or parts in (["v1", "effects", "events"], ["v1", "events"])
@@ -900,6 +903,7 @@ def _build_host(
         kernel, planning.graphs, root / "canonical", lambda: live["config"].authority,
         remote_executors=lambda: remote_names, start=control.start_process,
     )
+    control.workflows = WorkflowService(store, lambda: live["config"].authority)
     control.graphs, control.receipts = graphs, ReceiptSigner.at(root / "receipt.key")
     if remote is not None:
         control.health.workers = remote.heartbeats

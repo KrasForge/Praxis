@@ -49,6 +49,9 @@ first result with `duplicate` set.
 Use `client.compensate_effect(pid, attempt_id, effect_id, version, reason=...)` to undo an
 applied, reversible effect, and `client.approve_effect(...)` to approve a pending one.
 
+`client.install_workflow(source)`, `client.run_workflow(name, version, digest, inputs)`,
+`client.gates()` and `client.decide_gate(...)` belong to [workflows](host.md#workflows).
+
 Use `client.submit_graph(document, idempotency_key=...)` and `client.graph(graph_id)` for a
 version 2 graph, `client.receipt(pid)` and `client.receipt_key()` for the signed receipt, and
 `client.all_events(after=cursor)` for the events of every process that you may see.

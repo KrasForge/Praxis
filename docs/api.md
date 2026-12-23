@@ -28,7 +28,12 @@ purpose.
 | GET /v1/receipt-key | Read the public key that checks the receipts |
 | GET /v1/events | Stream the events of every process the caller may see as SSE; resume with `after` or `Last-Event-ID` |
 | POST /v1/graphs | Submit a version 2 graph. The scope of Idempotency-Key is the actor ([ADR 0012](adr/0012-authority-grants-and-graph-documents.md)) |
-| GET /v1/graphs/{id} | Read the nodes of a graph and their states |
+| GET /v1/graphs/{id} | Read the nodes of a graph, their states and what they wait for |
+| GET /v1/gates | The gates that wait for a decision of the caller |
+| POST /v1/graphs/{id}/gates/{node} | Decide a gate: `approved`, `digest`, `reason` |
+| GET, POST /v1/workflows | List the workflows of the caller, or install one from `source` |
+| GET, DELETE /v1/workflows/{name}/{version} | Read or remove one. Runs that exist go on |
+| POST /v1/workflows/{name}/{version}/runs | Run it with `digest` and `inputs`. Answers like `POST /v1/graphs` |
 | GET /metrics | Prometheus text of the [metrics](metrics.md). Only `praxis.host` serves it |
 | GET /v1/health | Read a snapshot of the queue, executors, workers, blocks and budget pressure |
 

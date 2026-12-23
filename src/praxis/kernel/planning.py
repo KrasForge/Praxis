@@ -148,6 +148,10 @@ class PlanMaterializer:
         except Exception:
             pass
 
+    def admits(self, process_id: str, node: str, states: dict[str, State]) -> bool | None:
+        """Whether a runnable node starts now (True), never (False) or later (None)."""
+        return True
+
     async def advance(self, process_id: str) -> list[str]:
         graph = self.graph_of(process_id)
         if graph is None:
@@ -158,7 +162,11 @@ class PlanMaterializer:
             if nid in self.kernel.tasks or nid in self.launched or states[nid] is not State.PENDING:
                 continue
             verdict = graph.resolve(nid, states)
-            if verdict.state == "runnable":
+            go = self.admits(process_id, nid, states) if verdict.state == "runnable" else None
+            if go is False:
+                await self.kernel.cancel(nid)
+                states[nid] = self.kernel.processes[nid].state
+            elif go:
                 launched = self.start(nid)
                 self.launched[nid] = launched
                 launched.add_done_callback(self._done_cb(process_id, nid))

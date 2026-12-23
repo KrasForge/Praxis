@@ -203,6 +203,39 @@ class Client:
 
         return await self._call("GET", f"/v1/graphs/{quote(graph_id, safe='')}", parse=parse)
 
+    async def install_workflow(self, source: str, *, digest: str | None = None) -> dict[str, Any]:
+        def parse(d: dict[str, Any]) -> dict[str, Any]:
+            for key in ("name", "version", "digest"):
+                _field(d, key, str)
+            return d
+
+        body = {"source": source, **({} if digest is None else {"digest": digest})}
+        return await self._call("POST", "/v1/workflows", body, parse=parse)
+
+    async def workflows(self) -> list[dict[str, Any]]:
+        return await self._call("GET", "/v1/workflows", parse=lambda d: _field(d, "workflows", list))
+
+    async def run_workflow(
+        self, name: str, version: str, digest: str, inputs: dict[str, Any], *, idempotency_key: str | None = None
+    ) -> dict[str, Any]:
+        def parse(d: dict[str, Any]) -> dict[str, Any]:
+            _field(d, "graph_id", str)
+            _field(d, "nodes", dict)
+            return d
+
+        path = f"/v1/workflows/{quote(name, safe='')}/{quote(version, safe='')}/runs"
+        hdrs = None if idempotency_key is None else {"Idempotency-Key": idempotency_key}
+        return await self._call("POST", path, {"digest": digest, "inputs": inputs}, hdrs, parse=parse)
+
+    async def gates(self) -> list[dict[str, Any]]:
+        return await self._call("GET", "/v1/gates", parse=lambda d: _field(d, "gates", list))
+
+    async def decide_gate(self, graph_id: str, node: str, digest: str, *, approved: bool, reason: str) -> dict[str, Any]:
+        path = f"/v1/graphs/{quote(graph_id, safe='')}/gates/{quote(node, safe='')}"
+        return await self._call(
+            "POST", path, {"approved": approved, "digest": digest, "reason": reason}, parse=lambda d: d,
+        )
+
     async def receipt(self, process_id: str) -> dict[str, Any]:
         """The signed receipt. ``praxis.kernel.receipts.verify`` checks it against a public key you trust."""
         return await self._call("GET", f"{process_path(process_id)}/receipt", process_id=process_id, parse=dict)

@@ -18,6 +18,8 @@ from praxis.kernel.lifecycle import TERMINAL
 from praxis.executors.outcomes import OutcomeStatus
 from praxis.kernel.spec import ProcessSpec
 from praxis.validators.policy import VerificationReport
+from praxis.kernel.budgets import RESOURCES
+from praxis.workflows import document as workflow_document
 
 DIRECTORY = Path(__file__).resolve().parents[1] / "schemas"
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
@@ -55,6 +57,30 @@ def document(name: str, title: str, body: Schema) -> Schema:
     return {"$schema": DIALECT, "$id": f"https://github.com/KrasForge/Praxis/schemas/{name}", "title": title, **body}
 
 
+def seconds() -> Schema:
+    return {"type": "integer", "minimum": 1, "maximum": graph_document.MAX_HOLD_SECONDS}
+
+
+def reading() -> dict[str, Schema]:
+    """What a node takes from the output of another one, and the person it waits for."""
+    node_id: Schema = {"type": "string", "pattern": f"^(?:{graph_document.NODE_ID.pattern})$"}
+    receive = {"from": node_id, "path": TEXT, "as": TEXT}
+    when = {
+        "from": node_id, "path": TEXT, "field": {"type": "string", "pattern": f"^(?:{graph_document.FIELD.pattern})$"},
+        "equals": {"type": ["string", "integer", "boolean"]},
+    }
+    gate = {
+        "prompt": {**TEXT, "maxLength": graph_document.MAX_PROMPT},
+        "approvers": {"type": "array", "items": {"type": "string", "pattern": f"^(?:{graph_document.APPROVER.pattern})$"}},
+        "expires_seconds": seconds(),
+    }
+    assert set(receive) == graph_document.RECEIVE and set(when) == graph_document.WHEN and set(gate) == graph_document.GATE
+    return {
+        "receives": {"type": "array", "maxItems": graph_document.MAX_RECEIVES, "items": closed(receive, {"from", "path"})},
+        "when": closed(when), "approval": closed(gate, {"prompt"}),
+    }
+
+
 def process_graph() -> Schema:
     spec = of(ProcessSpec, {
         "objective": TEXT, "executor": TEXT, "inputs": {"type": "object"},
@@ -70,6 +96,10 @@ def process_graph() -> Schema:
     })
     node_id: Schema = {"type": "string", "pattern": f"^(?:{graph_document.NODE_ID.pattern})$"}
     node = {"node_id": node_id, "spec": spec, "authority": authority, "delegated_by": nullable(node_id)}
+    parts = reading()
+    node.update(receives=parts["receives"], when=nullable(parts["when"]), hold=nullable({
+        "oneOf": [closed({"delay_seconds": seconds()}), closed({"approval": parts["approval"]})],
+    }))
     edge = {
         "prerequisite": node_id, "dependent": node_id, "requirement": enum(Requirement), "on_failure": enum(DependencyFailure),
     }
@@ -80,6 +110,44 @@ def process_graph() -> Schema:
     }
     assert set(top) == graph_document.TOP and set(node) == graph_document.NODE and set(edge) == graph_document.DEPENDENCY
     return document("praxis.process-graph-v2.json", "Praxis process graph, version 2", closed(top, {"schema", "schema_version", "nodes"}))
+
+
+def workflow() -> Schema:
+    doc = workflow_document
+    parts = reading()
+    node_id: Schema = {"type": "string", "pattern": f"^(?:{graph_document.NODE_ID.pattern})$"}
+    value: Schema = {"anyOf": [{"type": "string"}, closed({"input": TEXT})]}
+    entry = {
+        "type": {"enum": sorted(doc.TYPES)}, "description": TEXT, "default": {}, "choices": {"type": "array", "minItems": 1},
+        "pattern": {"type": "string"}, "max_length": {"type": "integer", "minimum": 1, "maximum": doc.MAX_INPUT_BYTES},
+        "minimum": {"type": "number"}, "maximum": {"type": "number"}, "use": {"type": "array", "items": {"enum": sorted(doc.USES)}},
+    }
+    need = {"node": node_id, "requirement": enum(Requirement), "on_failure": enum(DependencyFailure)}
+    authority = closed({
+        **{name: {"type": "array", "maxItems": _MAX_ENTRIES, "items": value} for name in _SETS},
+        **{name: {"type": "integer", "minimum": 1, "maximum": 2**31 - 1} for name in _LIMITS},
+    }, set())
+    node = {
+        "id": node_id, "objective": TEXT, "executor": TEXT, "argv": {"type": "array", "minItems": 1, "items": value},
+        "inputs": STRINGS, "with": {"type": "object"}, "environment": {"type": "object", "additionalProperties": {"type": "string"}},
+        "metadata": {"type": "object"}, "contract": {"type": "object", "minProperties": 1},
+        "budget": closed({name: NATURAL for name in RESOURCES}, set()), "authority": authority,
+        "needs": {"type": "array", "items": {"anyOf": [node_id, closed(need, {"node"})]}},
+        "receives": parts["receives"], "when": parts["when"], "delay_seconds": seconds(), "approval": parts["approval"],
+    }
+    top = {
+        "workflow_api": {"const": doc.API}, "name": {"type": "string", "pattern": f"^(?:{doc.NAME.pattern})$"},
+        "version": {"type": "string", "pattern": f"^(?:{doc.VERSION_RE.pattern})$"}, "description": TEXT,
+        "inputs": {
+            "type": "object", "maxProperties": doc.MAX_INPUTS, "propertyNames": {"pattern": f"^(?:{doc.INPUT_NAME.pattern})$"},
+            "additionalProperties": closed(entry, {"type"}),
+        },
+        "nodes": {
+            "type": "array", "minItems": 1, "maxItems": graph_document.MAX_NODES, "items": closed(node, {"id", "objective", "contract"}),
+        },
+    }
+    assert set(top) == doc.TOP and set(node) == doc.NODE and set(entry) == doc.INPUT and set(need) == doc.NEED
+    return document("praxis.workflow-v1.json", "Praxis workflow file, version 1", closed(top, {"workflow_api", "name", "version", "nodes"}))
 
 
 def receipt() -> Schema:
@@ -116,7 +184,7 @@ def effect() -> Schema:
 
 def rendered() -> dict[str, str]:
     return {
-        doc["$id"].rpartition("/")[2]: json.dumps(doc, indent=2) + "\n" for doc in (process_graph(), receipt(), effect())
+        doc["$id"].rpartition("/")[2]: json.dumps(doc, indent=2) + "\n" for doc in (process_graph(), workflow(), receipt(), effect())
     }
 
 

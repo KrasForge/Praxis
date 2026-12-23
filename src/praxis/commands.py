@@ -56,7 +56,25 @@ def add_commands(sub: Any) -> None:
     doctor = sub.add_parser("doctor", help="check what this machine offers for isolation and, if given, a store")
     doctor.add_argument("--data-dir", type=Path, help="also check the runtime database in this directory")
     doctor.set_defaults(run=_doctor)
-    for command in (submit, events, inspect):
+    workflow = sub.add_parser("workflow", help="check, compile, install or run a workflow.toml")
+    actions = workflow.add_subparsers(dest="action", metavar="action", required=True)
+    lint = actions.add_parser("lint", help="check workflow files; needs no host")
+    lint.add_argument("files", type=Path, nargs="+")
+    lint.add_argument("--config", type=Path, help="host configuration whose [authority] is the ceiling")
+    lint.add_argument("--json", action="store_true", help="print one JSON object per file")
+    lint.set_defaults(run=_workflow_lint)
+    build = actions.add_parser("compile", help="print the version 2 graph for these inputs; needs no host")
+    build.set_defaults(run=_workflow_compile)
+    install = actions.add_parser("install", help="install a workflow on a host")
+    install.add_argument("file", type=Path)
+    install.set_defaults(run=_workflow_install)
+    start = actions.add_parser("run", help="run the installed version of this file on a host")
+    start.add_argument("--key", help="idempotency key: the same key never starts the work twice")
+    start.set_defaults(run=_workflow_run)
+    for command in (build, start):
+        command.add_argument("file", type=Path)
+        command.add_argument("--inputs", type=Path, help="JSON object with the inputs, or - for standard input")
+    for command in (submit, events, inspect, install, start):
         command.add_argument("--url", default=os.environ.get("PRAXIS_URL"), help="origin of the host (or PRAXIS_URL)")
         command.add_argument("--token-file", type=Path, help="file with the client token (or PRAXIS_TOKEN)")
         command.add_argument("--ca-file", help="CA that signed the certificate of the host")
@@ -179,6 +197,60 @@ def _submit(args: argparse.Namespace) -> int:
     else:
         done = client.submit(ProcessSpec.from_json(json.dumps(document)), idempotency_key=args.key)
         _print({"process_id": done.process_id, "state": done.state.value, "duplicate": done.duplicate})
+    return 0
+
+
+def _workflow(path: Path) -> Any:
+    from praxis.workflows.document import WorkflowError, parse_workflow
+
+    try:
+        return parse_workflow(path.read_bytes())
+    except WorkflowError as exc:
+        raise CommandError(f"{path}: {exc}") from None
+
+
+def _workflow_lint(args: argparse.Namespace) -> int:
+    from praxis.host.config import load_host_config
+    from praxis.workflows.document import WorkflowError, parse_workflow
+
+    ceiling = None if args.config is None else load_host_config(args.config).authority
+    failed = False
+    for path in args.files:
+        found: dict[str, Any] = {"file": str(path), "ok": True}
+        try:
+            workflow = parse_workflow(path.read_bytes())
+            workflow.check(ceiling)
+            found.update(name=workflow.name, version=workflow.version, digest=workflow.digest)
+        except WorkflowError as exc:
+            found.update(ok=False, code=exc.code, path=exc.path)
+            failed = True
+        if args.json:
+            print(json.dumps(found, sort_keys=True))
+        else:
+            print(f"ok       {path}" if found["ok"] else f"problem  {path}: {found['code']}: {found['path']}")
+    return 1 if failed else 0
+
+
+def _workflow_compile(args: argparse.Namespace) -> int:
+    from praxis.workflows.document import WorkflowError
+
+    try:
+        _print(_workflow(args.file).compile({} if args.inputs is None else _document(args.inputs)))
+    except WorkflowError as exc:
+        raise CommandError(f"{args.file}: {exc}") from None
+    return 0
+
+
+def _workflow_install(args: argparse.Namespace) -> int:
+    workflow = _workflow(args.file)
+    _print(_client(args).install_workflow(args.file.read_text(encoding="utf-8"), digest=workflow.digest))
+    return 0
+
+
+def _workflow_run(args: argparse.Namespace) -> int:
+    workflow = _workflow(args.file)
+    inputs = {} if args.inputs is None else _document(args.inputs)
+    _print(_client(args).run_workflow(workflow.name, workflow.version, workflow.digest, inputs, idempotency_key=args.key))
     return 0
 
 
