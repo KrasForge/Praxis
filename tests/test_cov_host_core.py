@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from delivering import DELIVERS, DeliveringExecutor
 from praxis.effects.artifact import ArtifactPublishAdapter
 from praxis.effects.git import GitCommitAdapter
 from praxis.effects.webhook import WebhookMessageAdapter
@@ -665,7 +666,7 @@ def test_publication_worker_validates_max_attempts_superseded_in_progress_and_lo
     async def exercise():
         store = SQLiteStore(tmp_path / "runtime.db")
         try:
-            kernel = Kernel(store, LocalWorkspaces(tmp_path / "ws"), {"fake": FakeExecutor()})
+            kernel = Kernel(store, LocalWorkspaces(tmp_path / "ws"), {"fake": DeliveringExecutor()})
             authority = kernel.authority
             stub = _NoesisStub()
             service = PublicationService(store, authority, NoesisExporter(stub))
@@ -680,7 +681,7 @@ def test_publication_worker_validates_max_attempts_superseded_in_progress_and_lo
             worker = PublicationWorker(publisher, interval=0.005, clock=lambda: now[0], max_attempts=2)
 
             async def run_completed(objective: str):
-                p = kernel.create(ProcessSpec(objective, "fake"))
+                p = kernel.create(ProcessSpec(objective, "fake", contract=DELIVERS))
                 authority.issue(p.process_id, Resource.EXECUTOR, frozenset({"execute"}), "fake")
                 authority.issue(p.process_id, Resource.WORKSPACE, frozenset({"create", "snapshot", "destroy"}), p.process_id)
                 publisher.grant(p.process_id)

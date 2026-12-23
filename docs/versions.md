@@ -1,4 +1,4 @@
-# v1 version matrix
+# Version matrix
 
 A package version describes a release. A wire schema version describes the
 semantics of a document. The SQLite `user_version` describes the layout of the
@@ -13,10 +13,12 @@ storage. These numbers are independent.
 | Workspace | provider protocol_version | 1 | 1 |
 | Capability | schema_version | 1 | 1 |
 | Contract | schema_version | 1 | 1 |
-| Effect | schema_version | 1 | 1 |
+| Effect | schema_version | 1, 2 | 1; 2 once it is compensated |
 | Effect proposal (`praxis.effect-proposal`) | schema_version | 1 | 1 |
 | Plan (`praxis.plan`) | schema_version | 1 | 1 |
 | Worker | registration/dispatch protocol_version | 1 | 1 |
+| Process graph (`praxis.process-graph`) | schema_version | 2 | – |
+| Receipt (`praxis.receipt`) | schema_version | 2 | 2 |
 
 `praxis.compatibility.VERSIONS` is the matrix that a machine can read.
 `negotiate(component, offered)` chooses the highest common version that Praxis
@@ -41,8 +43,10 @@ A top-level schema is closed: an unknown field fails validation. An optional
 field that has a specified default supports an older v1 document. Praxis does
 not promise to read arbitrary newer fields. A sender that targets a known older
 reader has two options. It can omit the optional fields that the reader does not
-support. It can also use the common negotiated schema. Praxis claims no v2
-reader and no converter today.
+support. It can also use the common negotiated schema. Version 2 exists only for
+the process graph, the receipt and the effect. Their JSON Schemas are in
+[`schemas/`](../schemas). `python scripts/schemas.py` writes them from the code.
+There is no converter.
 
 A vendor control belongs under `metadata.codex`, `metadata.claude` or
 `metadata.deepseek`, and its adapter checks the permitted keys. A host
@@ -117,13 +121,18 @@ by removing its version fields.
 
 SQLite layout 1 contains the processes, the ordered events and the checkpoints.
 Layout 2 adds an index to look up an event, and a history of migrations. The
-JSON of the processes and events, and the cursors, do not change.
+JSON of the processes and events, and the cursors, do not change. Layout 3 adds the
+generations of a process ([ADR 0013](adr/0013-generations-and-worker-leases.md)).
 
-SQLiteStore upgrades the supported layouts 0 (empty) and 1 to layout 2, under
+SQLiteStore upgrades the supported layouts 0 (empty), 1 and 2 to layout 3, under
 one `BEGIN IMMEDIATE` transaction. If a statement fails, the rollback covers the
 data, the DDL and the `user_version` together. Praxis rejects an unknown future
 layout, and it attempts no downgrade. An optional table of a subsystem stays
 owned by its service, and these migrations keep it.
+
+Before an upgrade SQLiteStore copies the old layout to
+`<database>.layout<N>-<time>.bak`, readable by the owner only, and checks the copy. An
+older release can open it. Without the copy there is no upgrade.
 
 Back up the complete quiesced runtime before you upgrade. Keep the old package
 and the backup until the upgraded runtime passes inspection and qualification.

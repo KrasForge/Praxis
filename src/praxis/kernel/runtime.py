@@ -10,7 +10,7 @@ from typing import Any, Protocol
 from praxis._shared import check_nonneg_metrics, fresh_uuid, sha256_hex
 from praxis.compatibility import negotiate
 from praxis.executors.outcomes import Outcome, OutcomeStatus
-from praxis.executors.protocol import CommitGuard, ControlResult, ExecutionRequest, Executor
+from praxis.executors.protocol import CommitGuard, ControlResult, ExecutionRequest, Executor, GenerationSource
 from praxis.kernel.allocation import BudgetExceeded, BudgetManager
 from praxis.kernel.authority import Authority, AuthorizationError
 from praxis.kernel.budgets import RESOURCES, ResourceBudget
@@ -18,10 +18,11 @@ from praxis.kernel.capabilities import Capability, Resource
 from praxis.kernel.contracts import Contract
 from praxis.kernel.effects import Effect
 from praxis.kernel.events import Event
+from praxis.kernel.grants import AuthorityGrant, path_covers
 from praxis.kernel.lifecycle import TERMINAL, State
 from praxis.kernel.lineage import Lineage
 from praxis.kernel.process import Process, ProcessRecords
-from praxis.kernel.proposals import ProposalError, proposals_from_files
+from praxis.kernel.proposals import ProposalError, proposals_from_files, published
 from praxis.kernel.results import ProcessResult
 from praxis.kernel.retry import RetryError, RetryPolicy
 from praxis.kernel.spec import ProcessSpec
@@ -32,12 +33,15 @@ from praxis.knowledge.memory import MemoryProposalError
 from praxis.knowledge.memory import proposals_from_files as memory_proposals
 from praxis.observability.runtime import RuntimeMetrics
 from praxis.observability.tracing import TraceContext, process_context
+from praxis.storage.generations import GenerationLedger
 from praxis.storage.journal import EventJournal
-from praxis.storage.protocol import ProcessStore, StoredEvent
-from praxis.validators.policy import VerificationReport, evaluate
+from praxis.storage.protocol import ProcessStore, StoreConflict, StoredEvent
+from praxis.storage.sqlite import SQLiteStore
+from praxis.validators.policy import VerificationReport, evaluate, retryable_failure
 from praxis.validators.protocol import CheckResult, CheckStatus, ValidationInput, Validator
 from praxis.workspaces.local import LocalWorkspaces
 from praxis.workspaces.protocol import Snapshot, WorkspaceError, WorkspaceHandle
+from praxis.workspaces.quarantine import quarantine_output
 from praxis.workspaces.transaction import CanonicalDirectory, WorkspaceTransaction, staged_transactions
 
 _CONTEXT_TIMEOUT = 15
@@ -79,6 +83,17 @@ def _extract_snapshot_files(blobs_dir: Path, snapshot: Snapshot) -> tuple[tuple[
             raise ValueError("corrupt verification snapshot")
         extracted.append((rel_path, blob.split(b"\n", 1)[1]))
     return tuple(extracted)
+
+
+def _staged_outside(grant: AuthorityGrant, before: Snapshot | None, after: Snapshot) -> list[str]:
+    """Paths the output added, changed or removed although ``fs_stage_write`` does not cover them."""
+    old, new = dict(() if before is None else before.files), dict(after.files)
+    changed = {p for p in old.keys() | new.keys() if old.get(p) != new.get(p) and published(p)}
+    return sorted(
+        p for p in changed
+        if not grant.may_stage(p.rstrip("/"))
+        and not (p.endswith("/") and any(path_covers(p.rstrip("/"), scope) for scope in grant.fs_stage_write))
+    )
 
 
 def _subtree_process_ids(processes: Mapping[str, Process], root_id: str) -> set[str]:
@@ -146,6 +161,10 @@ class Kernel:
         self.verification: dict[str, VerificationReport] = {}
         self.canonical_targets: dict[str, CanonicalDirectory] = {}
         self.deferred_commits: set[str] = set()
+        self.grants: dict[str, AuthorityGrant] = {}
+        self.generations = GenerationLedger(records) if isinstance(records, SQLiteStore) else None
+        self.generation: dict[str, int] = {}
+        self.lost_canonical: set[str] = set()
         self.staged_transactions: dict[str, WorkspaceTransaction] = {}
         self.abandoned_transactions: dict[str, str] = {}
         self.memory_proposed: dict[str, tuple[dict[str, Any], ...] | MemoryProposalError] = {}
@@ -212,11 +231,14 @@ class Kernel:
         canonical: CanonicalDirectory | None = None,
         submission_key: str | None = None,
         submission_actor: str | None = None,
+        grant: AuthorityGrant | None = None,
     ) -> Process:
         if parent_id is not None and self.processes[parent_id].state in TERMINAL:
             raise ValueError("terminal parent cannot spawn")
         if spec.capabilities:
             raise ValueError("capability issuance is not configured")
+        if canonical is not None and not Contract.from_json(json.dumps(spec.contract)).decides:
+            raise ValueError("contract_required")
 
         process = Process(ProcessSpec.from_json(spec.to_json()), parent_id=parent_id)
         pid = process.process_id
@@ -227,6 +249,10 @@ class Kernel:
             meta["submission_key"] = submission_key
         if submission_actor is not None:
             meta["actor"] = submission_actor
+        if canonical is not None:
+            meta["canonical_root"] = str(canonical.root)
+        if grant is not None:
+            meta["grant"] = grant.to_dict()
         self._persist(process, Event(pid, "process.created", meta, parent_id=parent_id))
 
         self.authority.configure_process(pid, parent_id)
@@ -234,9 +260,26 @@ class Kernel:
         self.processes[pid] = process
         if canonical is not None:
             self.canonical_targets[pid] = canonical
+        if grant is not None:
+            self.grants[pid] = grant
         self.started[pid] = asyncio.Event()
         self.locks[pid] = asyncio.Lock()
         return process
+
+    def forget(self, process_ids: Iterable[str]) -> None:
+        """Drop processes whose creation the store rolled back. They must never have been started."""
+        gone = set(process_ids)
+        if any(pid in self.tasks for pid in gone):
+            raise ValueError("process already started")
+        for table in (
+            self.processes, self.canonical_targets, self.grants, self.started, self.locks, self.authority.parents,
+            self.usage.parents, self.usage._children, self.budgets.parents, self.budgets._children, self.budgets.limits,
+        ):
+            for pid in gone:
+                table.pop(pid, None)
+        self.budgets.active -= gone
+        self.authority.grants = {cid: cap for cid, cap in self.authority.grants.items() if cap.recipient not in gone}
+        self.events[:] = [ev for ev in self.events if ev.process_id not in gone]
 
     def start(self, process_id: str) -> None:
         process = self.processes[process_id]
@@ -253,6 +296,8 @@ class Kernel:
         if executor is None:
             return Outcome(OutcomeStatus.UNAVAILABLE, "executor_not_found")
         pid = process.process_id
+        if pid in self.lost_canonical:
+            return Outcome(OutcomeStatus.FAILED, "canonical_unavailable")
         wall_left = self.budgets.remaining(pid, "wall_milliseconds")
         if wall_left == 0:
             return Outcome(OutcomeStatus.BUDGET_EXHAUSTED, "wall_budget_exhausted")
@@ -289,6 +334,10 @@ class Kernel:
         self.invocations[pid] = (inv_id, inv_ev.event_id)
         req_lineage = Lineage(pid, process.attempt_id, (inv_ev.event_id,), invocation_id=inv_id)
         request = replace(base_req, parent_id=process.parent_id, trace_json=trace.to_json(), lineage_json=req_lineage.to_json())
+        if pid in self.grants:
+            request = replace(request, grant_json=self.grants[pid].to_json())
+        if self.generations is not None and not isinstance(executor, GenerationSource):
+            self.generation[pid] = self.generations.issue(pid, process.attempt_id, self.executor_name(process))
 
         ctrl = await executor.start(request)
         self.started[pid].set()
@@ -304,6 +353,29 @@ class Kernel:
             await executor.cancel(process.attempt_id)
             return Outcome(OutcomeStatus.BUDGET_EXHAUSTED, "wall_budget_exhausted")
 
+    def _fenced(self, process: Process, executor: Executor | None) -> bool:
+        """Whether someone else was given this process after the work that is now to be committed."""
+        if isinstance(executor, CommitGuard) and not executor.commit_allowed(process.attempt_id):
+            return True
+        if self.generations is None or executor is None:
+            return False
+        held = (
+            executor.generation_of(process.attempt_id) if isinstance(executor, GenerationSource)
+            else self.generation.get(process.process_id)
+        )
+        current = self.generations.current(process.process_id)
+        return current is None or (current.generation, current.attempt_id) != (held, process.attempt_id)
+
+    def _quarantine(self, process: Process, handle: WorkspaceHandle, report: VerificationReport, reason: str) -> None:
+        try:
+            quarantine_output(self.workspaces, handle, process.attempt_id, report, reason)
+        except (OSError, ValueError):
+            self._emit(process, "workspace.quarantine_failed", {"attempt_id": process.attempt_id})
+            return
+        self._emit(process, "workspace.quarantined", {
+            "attempt_id": process.attempt_id, "snapshot_id": report.snapshot_id, "reason": reason,
+        })
+
     async def _verify_and_transact(
         self, process: Process, executor: Executor | None, outcome: Outcome, handle: WorkspaceHandle | None, tx: WorkspaceTransaction | None
     ) -> tuple[Outcome, bool]:
@@ -314,9 +386,26 @@ class Kernel:
             if outcome.status is OutcomeStatus.COMPLETED and handle is not None:
                 report = await self._verify(process, handle)
                 approved = report.approved
-                if approved and isinstance(executor, CommitGuard) and not executor.commit_allowed(process.attempt_id):
+                contract = Contract.from_json(json.dumps(process.spec.contract))
+                grant = self.grants.get(pid)
+                if not approved:
+                    retryable = retryable_failure(contract, report)
+                    self._quarantine(process, handle, report, "retryable_failed" if retryable else "rejected")
+                    if retryable:
+                        outcome = Outcome(OutcomeStatus.UNAVAILABLE, "retryable_failed", outcome.stdout, outcome.stderr, retryable=True)
+                elif self._fenced(process, executor):
                     approved = False
                     outcome = Outcome(OutcomeStatus.PARTIAL, "remote_generation_fenced")
+                    self.metrics.collector.emit("praxis_stale_generation_rejections_total", 1)
+                elif tx is not None and not contract.decides:
+                    approved = False
+                    outcome = Outcome(OutcomeStatus.FAILED, "contract_required")
+                elif grant is not None and (outside := _staged_outside(
+                    grant, None if tx is None else tx.baseline, self.workspaces.load_snapshot(handle.workspace_id, report.snapshot_id)
+                )):
+                    approved = False
+                    outcome = Outcome(OutcomeStatus.FAILED, "stage_write_denied", stderr="\n".join(outside[:20]))
+                    self._quarantine(process, handle, report, "stage_write_denied")
                 if approved and tx is not None:
                     if pid in self.deferred_commits:
                         self.staged_transactions[pid] = tx
@@ -392,6 +481,11 @@ class Kernel:
         except Exception:
             outcome, verified = Outcome(OutcomeStatus.FAILED, "verification_or_commit_error"), False
 
+        if self.generations is not None and pid in self.generation:
+            try:
+                self.generations.settle(pid, self.generation[pid])
+            except StoreConflict:
+                pass  # someone else holds the process by now; the fence above already refused this result
         self.results[pid] = outcome
         try:
             self._emit(process, "process.outcome", json.loads(outcome.to_json()))
@@ -504,6 +598,12 @@ class Kernel:
             self.memory_proposed[pid] = memory_proposals(files)
         except MemoryProposalError as exc:
             self.memory_proposed[pid] = exc
+        if not Contract.from_json(json.dumps(process.spec.contract)).decides:
+            # Nothing was verified, so nothing may leave the workspace (PRAXIS-INV-01).
+            if self.proposed[pid] and not isinstance(self.proposed[pid], ProposalError):
+                self.proposed[pid] = ProposalError(".praxis/effects/", "contract_required")
+            if self.memory_proposed[pid] and not isinstance(self.memory_proposed[pid], MemoryProposalError):
+                self.memory_proposed[pid] = MemoryProposalError(".praxis/memory/", "contract_required")
 
     async def _verify(self, process: Process, handle: WorkspaceHandle) -> VerificationReport:
         pid = process.process_id
@@ -553,6 +653,10 @@ class Kernel:
                 "missing_outputs": list(report.missing_outputs),
                 "required_failures": list(report.required_failures),
                 "advisory_failures": list(report.advisory_failures),
+                "artifacts": [
+                    {"path": path, "sha256": sha256_hex(content), "bytes": len(content)}
+                    for path, content in files if path in contract.required_outputs
+                ],
             },
         )
         return report
@@ -665,6 +769,15 @@ class Kernel:
         kind = ev.type
         if kind == "candidate.isolated":
             self.deferred_commits.add(ev.process_id)
+        elif kind == "process.created":
+            if isinstance(ev.payload.get("grant"), dict):
+                self.grants[ev.process_id] = AuthorityGrant.from_dict(ev.payload["grant"])
+            root = ev.payload.get("canonical_root")
+            if isinstance(root, str) and self.processes[ev.process_id].state is not State.COMPLETED:
+                try:
+                    self.canonical_targets[ev.process_id] = CanonicalDirectory.open(Path(root))
+                except (OSError, WorkspaceError):
+                    self.lost_canonical.add(ev.process_id)  # never made anew: that would hide the loss
         elif kind == "candidate.released":
             self.deferred_commits.discard(ev.process_id)
         elif kind in ("capability.issued", "capability.delegated"):
@@ -773,10 +886,22 @@ class Kernel:
         for ev in list(self.events):
             self._replay_journal_event(ev)
 
+        self._recover_commits()
         pending, abandoned = staged_transactions(self.events)
         self.abandoned_transactions = abandoned
         for pid, record in pending.items():
             self._restore_staged_transaction(pid, record)
+
+    def _recover_commits(self) -> None:
+        """Journal a publication that a crash separated from its event, so that it blocks a second one."""
+        known = {ev.event_id for ev in self.events}
+        for pid, canonical in self.canonical_targets.items():
+            try:
+                receipt = WorkspaceTransaction.receipt_of(canonical)
+            except (OSError, ValueError):
+                continue
+            if receipt is not None and receipt.process_id == pid and receipt.event_id not in known:
+                self.events.append(receipt)
 
     def report_usage(self, process_id: str, attempt_id: str, usage_id: str, values: dict[str, int]) -> None:
         process = self.processes[process_id]

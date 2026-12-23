@@ -49,6 +49,32 @@ submit_per_minute = 20
 max_streams = 4
 request_timeout_seconds = 30
 
+# Hard limits of each local process, and the most a submitted graph may ask for.
+[sandbox]
+cpu_seconds = 3600
+memory_mb = 16384
+open_files = 4096
+
+[authority]
+fs_stage_write = ["."]
+net_egress_fqdns = ["*.internal.example"]
+
+# Workers that fetch their work, on a port of their own. See docs/host.md#leases.
+[remote]
+leased_executors = ["pool"]
+lease_seconds = 30
+
+[[remote.workers]]
+id = "worker-1"
+token_sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
+
+[worker_server]
+host = "0.0.0.0"
+port = 9444
+tls_certfile = "/etc/praxis/tls/workers.pem"
+tls_keyfile = "/etc/praxis/tls/workers.key"
+tls_client_ca = "/etc/praxis/tls/workers-ca.pem"
+
 # Proposed effects: no matching rule means deny. See docs/host.md#effects-and-approvals.
 [[effect_policy]]
 kind = "message_send"

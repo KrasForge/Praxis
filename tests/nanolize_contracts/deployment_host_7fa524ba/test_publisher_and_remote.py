@@ -88,6 +88,17 @@ class ASGIJSONTransport:
         return data
 
 
+DELIVERS = {"required_outputs": ["output"]}
+
+
+class DeliveringExecutor(FakeExecutor):
+    """Only work with a contract that decides is published, so the fake has to deliver something."""
+
+    async def start(self, request: Any) -> Any:
+        (request.workspace_path / "output").write_text("answer")
+        return await super().start(request)
+
+
 def build_publisher_stack(
     tmp_path: Path,
     executor: FakeExecutor | None = None,
@@ -97,7 +108,7 @@ def build_publisher_stack(
     kernel = Kernel(
         store,
         LocalWorkspaces(tmp_path / "ws"),
-        {"fake": FakeExecutor() if executor is None else executor},
+        {"fake": DeliveringExecutor() if executor is None else executor},
         authority=authority,
     )
     transport = StubNoesisTransport()
@@ -110,7 +121,7 @@ def test_publisher_grant_request_replay_and_ineligible_process(tmp_path: Path) -
     async def exercise() -> None:
         store, kernel, _, publisher, transport = build_publisher_stack(tmp_path)
         try:
-            proc = kernel.create(ProcessSpec("answer", "fake"), submission_actor="modulo/alice")
+            proc = kernel.create(ProcessSpec("answer", "fake", contract=DELIVERS), submission_actor="modulo/alice")
             kernel.start(proc.process_id)
             await kernel.tasks[proc.process_id]
 
@@ -181,8 +192,8 @@ def test_publication_worker_backoff_dead_letter_restart_and_run_stop(tmp_path: P
             assert worker.scan() == 0
 
             # Two finished processes: one authorized, one unauthorized.
-            granted = kernel.create(ProcessSpec("publish-me", "fake"))
-            ungranted = kernel.create(ProcessSpec("skip-me", "fake"))
+            granted = kernel.create(ProcessSpec("publish-me", "fake", contract=DELIVERS))
+            ungranted = kernel.create(ProcessSpec("skip-me", "fake", contract=DELIVERS))
             publisher.grant(granted.process_id)
             for pid in (granted.process_id, ungranted.process_id):
                 kernel.start(pid)
@@ -237,7 +248,7 @@ def test_publication_worker_backoff_dead_letter_restart_and_run_stop(tmp_path: P
 
             # Background run() loop publishes a fresh process and terminates cleanly on stop().
             transport.fail = None
-            fresh = kernel.create(ProcessSpec("bg-publish", "fake"))
+            fresh = kernel.create(ProcessSpec("bg-publish", "fake", contract=DELIVERS))
             publisher.grant(fresh.process_id)
             kernel.start(fresh.process_id)
             await kernel.tasks[fresh.process_id]

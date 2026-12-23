@@ -29,6 +29,7 @@ duties of a host that keeps it true.
 | [Host](host.md) | The deployment host for Modulo and Noesis: client authentication, mutual TLS, context and publication triggers. |
 | [Metrics](metrics.md) | The stable metric catalog: the names, units, kinds and label allowlists. |
 | [Qualification](qualification.md) | The v1.3.0 release evidence, the reproducible gate and the deployment limits. |
+| [Laplace](../laplace/README.md) | The host, its workers and its journal in a simulated cluster with power losses and partitions. |
 | [Acceptance](acceptance.md) | The opt-in live checks against Codex, Claude, DeepSeek, Noesis and a deployed host, and their records. |
 
 ## Security

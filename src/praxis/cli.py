@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 from praxis import __version__
+from praxis.commands import add_commands, execute
 
 
 def _build_retention_parser() -> argparse.ArgumentParser:
@@ -73,8 +74,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="praxis",
         description="Praxis execution runtime",
-        epilog="commands: retention (bounded disk use; see praxis retention --help)",
     )
     parser.add_argument("--version", action="version", version=f"praxis {__version__}")
-    parser.parse_args(args)
-    return 0
+    commands = parser.add_subparsers(dest="command", metavar="command")
+    add_commands(commands)
+    commands.add_parser("retention", help="remove expired workspaces, snapshots and canonical revisions", add_help=False)
+    opts = parser.parse_args(args)
+    return 0 if opts.command is None else execute(opts)

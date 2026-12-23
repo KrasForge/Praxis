@@ -13,8 +13,9 @@ from praxis.kernel.lifecycle import TERMINAL
 from praxis.kernel.process import Process
 from praxis.storage.journal import EventJournal
 from praxis.storage.protocol import ProcessStore, StoreError
-from praxis.workspaces.local import LocalWorkspaces, _file_lock
+from praxis.workspaces.local import LocalWorkspaces, _file_lock, remove_tree
 from praxis.workspaces.protocol import WorkspaceError, WorkspaceHandle
+from praxis.workspaces.quarantine import quarantined
 from praxis.workspaces.transaction import CanonicalDirectory, staged_transactions
 
 _ACTIVE_EFFECT_EVENTS = frozenset({"effect.proposed", "effect.approved", "effect.applying"})
@@ -247,6 +248,16 @@ class _RetentionSweep:
                     rec_file.unlink()
             self.removed.append(RetentionItem("workspace", ws_id, "terminal_expired", owner, byte_count))
 
+    def prune_quarantine(self) -> None:
+        cutoff = self._cutoff()
+        for entry, owner in quarantined(self.workspaces):
+            if entry.stat().st_mtime > cutoff:
+                self.kept.append(RetentionItem("quarantine", entry.name, "within_retention", owner))
+                continue
+            self.removed.append(RetentionItem("quarantine", entry.name, "expired", owner, _disk_bytes(entry)))
+            if not self.dry_run:
+                remove_tree(entry)
+
     def prune_snapshots(self) -> None:
         cutoff = self._cutoff()
         has_old_live = any(
@@ -357,6 +368,7 @@ def sweep(
     runner = _RetentionSweep(store, workspaces, policy, clock, dry_run)
     if policy.workspace_days is not None:
         runner.prune_workspaces()
+        runner.prune_quarantine()
         runner.prune_snapshots()
     if policy.canonical_revisions is not None:
         for root in canonical:

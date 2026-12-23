@@ -53,6 +53,10 @@ is closed: unknown keys and unsafe combinations are rejected at load time.
 | `[[effects]]` | Effect adapters, one per kind; see [Effects and approvals](#effects-and-approvals) |
 | `[[effect_policy]]` | Approval rules for proposed effects; deny by default |
 | `[[validators]]` | Services that judge snapshots; see [Remote validators](#remote-validators) |
+| `[worker_server]` | A second listener for workers, with the keys of `[server]`; see [Leases](#leases) |
+| `remote.leased_executors`, `remote.lease_seconds` | Executors whose workers fetch their work; see [Leases](#leases) |
+| `[sandbox]` | `cpu_seconds`, `memory_mb`, `open_files` of each local process; see [Isolation](isolation.md#limits) |
+| `[authority]` | The most a submitted graph may ask for; see [Graphs](#graphs) |
 | `planning.grant_allowlist` | The most a plan may request for a node: `resource`, `actions`, `scope`. Never `*` |
 
 A non-loopback bind without local TLS is refused unless
@@ -71,11 +75,11 @@ identity. Other clients sending the header are rejected.
 
 | Role | Allows |
 | --- | --- |
-| `submit` | `POST /v1/processes` |
-| `read` | inspect, `tree`, `events` |
+| `submit` | `POST /v1/processes`, `POST /v1/graphs` |
+| `read` | inspect, `tree`, `events` (also across processes), graphs, receipts and the receipt key |
 | `control` | `control`, `interventions` |
 | `approve` | `approvals` (list and decide), and `plan/materialize` |
-| `publish` | `POST /v1/processes/{id}/publication`, effect `apply` and `reconcile`, and auto-publication opt-in |
+| `publish` | `POST /v1/processes/{id}/publication`, effect `apply`, `reconcile` and `compensate`, and auto-publication opt-in |
 | `health` | `GET /v1/health` and `GET /metrics` |
 | `admin` | every role, on every process |
 
@@ -141,6 +145,10 @@ idempotency keys make this safe. An effect left in `applying` is reported as
 `effect_uncertain` in `GET /v1/health` and on its process, and it is never
 applied again. Reconcile it with
 `POST /v1/processes/{id}/effects/{effect_id}/reconcile`.
+
+To undo an applied git commit, use `POST /v1/processes/{id}/effects/{effect_id}/compensate`
+with a `reason`. The caller needs the role `publish` and must be an approver of the rule;
+under an `auto` rule the role is enough, unless its `proofs` were missing and people decided. See [ADR 0015](adr/0015-compensation.md).
 
 ### Signed decisions
 
@@ -258,6 +266,47 @@ A worker that restarts registers a new generation; dispatches of the old generat
 are refused, so a result is never accepted twice. Workers keep their own journal in
 `data_dir/worker.db`.
 
+### Leases
+
+A worker that the host cannot reach fetches its work instead
+([ADR 0013](adr/0013-generations-and-worker-leases.md)):
+
+```toml
+[remote]
+leased_executors = ["pool"]
+lease_seconds = 30             # a worker that is silent this long loses the work
+
+[[remote.workers]]
+id = "worker-2"                # no url: the host never calls it
+token_sha256 = "..."
+
+[worker_server]                # optional: workers get their own port, certificate and client CA
+host = "0.0.0.0"
+port = 9444
+tls_certfile = "/etc/praxis/tls/workers.pem"
+tls_keyfile = "/etc/praxis/tls/workers.key"
+tls_client_ca = "/etc/praxis/tls/workers-ca.pem"
+```
+
+In `worker.toml`, set `lease = true` and leave out `[server]` and `dispatch_token_sha256`; the
+worker opens no port. When a lease runs out, the next worker gets the process under a higher
+generation, and a late result of the first is refused with 409 `stale_generation`. Work can
+therefore run twice, but only one result is accepted.
+
+With `[worker_server]`, `/v1/worker` is no longer on the first listener. Point the
+`registry_url` of every worker, dispatched ones included, to the new port. Until then the
+first listener answers 421 `worker_api_moved` with the port. Without `[worker_server]`
+nothing moves.
+
+### Limits and egress on a worker
+
+`[sandbox]` in `worker.toml` has the same keys as [on the host](isolation.md#limits) and
+limits the `local` executor of that worker. A process with a `network:connect` grant gets
+[the way out](isolation.md#the-way-out) there as well, if the host's `/v1/worker` lists the
+feature `egress`; an older host cannot journal the connections, so the sandbox stays closed.
+The grants are those of the dispatch: a revocation on the host reaches a running worker only
+as a cancellation. The host trusts the worker to report every connection.
+
 ## Remote validators
 
 A contract can name a validator that runs in another service, for example Morphe,
@@ -312,6 +361,41 @@ Requestable resources are `filesystem` (read, write), `network` (connect),
 `secret` (read) and `effect` (stage, apply). Materialization checks the
 allowlist again, so a grant removed by a reload is refused and recorded in the
 `plan.materialized` event. The allowlist reloads on `SIGHUP`.
+
+## Graphs
+
+`POST /v1/graphs` starts several processes with their dependencies at once
+([ADR 0012](adr/0012-authority-grants-and-graph-documents.md); the
+[schema](../schemas/praxis.process-graph-v2.json)):
+
+```json
+{
+  "schema": "praxis.process-graph", "schema_version": 2,
+  "nodes": [
+    {"node_id": "build", "authority": {"fs_stage_write": ["out"], "cpu_sec": 60},
+     "spec": {"objective": "build", "executor": "local", "inputs": {"argv": ["/usr/bin/make"]},
+              "contract": {"required_outputs": ["out/app"]}}},
+    {"node_id": "test", "authority": {},
+     "spec": {"objective": "test", "executor": "local", "inputs": {"argv": ["/usr/bin/make", "test"]},
+              "contract": {"required_outputs": ["report"]}}}
+  ],
+  "dependencies": [{"prerequisite": "build", "dependent": "test"}]
+}
+```
+
+No node may ask for more than the `[authority]` table grants. Without the table that is
+writing output anywhere in the workspace, and nothing else:
+
+```toml
+[authority]
+fs_stage_write = ["."]
+fs_read = ["/srv/data"]
+net_egress_fqdns = ["*.internal.example"]
+cpu_sec = 600
+```
+
+Approved output is published to `data_dir/canonical/<graph_id>/<node_id>`. A dependent starts
+only after its prerequisite was approved.
 
 ## Transport security
 
@@ -370,7 +454,7 @@ finished while the host was down are published on the next start, which gives yo
 the batch catch-up.
 
 The manual route answers `200` for `accepted`/`duplicate`, `409` for `rejected`
-(`publication_ineligible`, `publication_stale_result`, ...) or a non-terminal
+(`publication_ineligible`, `contract_required`, `publication_stale_result`, ...) or a non-terminal
 process, and `503` for `unavailable`. A publication left in progress by a crash is
 never retried automatically. Reconcile it with its deterministic `document_id` as
 described in [operations](operations.md#recovery).
@@ -488,12 +572,13 @@ another ASGI server. It applies:
   running process), CA and client certificate, swapped as one transport;
 - `noesis.context_domains`;
 - the Logos credential and certificates;
-- `[[effect_policy]]` and the `[planning]` allowlist.
+- `[[effect_policy]]`, the `[planning]` allowlist and the `[authority]` ceiling;
+- the certificate and client CAs of `[worker_server]`.
 
 Everything is read and validated before anything changes, so an invalid file, an
 unreadable certificate or an empty credential leaves the running configuration in
 place. The result is logged either way. Changes to `data_dir`, `executors`, the bind
-address, the TLS mode, `[limits]`, `[retention]`, `[[effects]]`, `[[validators]]` or the Noesis
+address, the TLS mode, `[limits]`, `[retention]`, `[sandbox]`, `[remote]`, `[[effects]]`, `[[validators]]` or the Noesis
 origin and publication mode are refused and need a restart.
 
 To rotate a client token without an outage:

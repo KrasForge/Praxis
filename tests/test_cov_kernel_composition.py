@@ -904,12 +904,14 @@ def test_speculation_validation_rollback_and_commit_guards(tmp_path):
 
             # 4. Canonical group where staged transaction handle is unavailable -> refused at commit.
             canonical = CanonicalDirectory(tmp_path / "canonical")
+            (canonical.path / "seed").write_text("baseline")
+            seeded = {"required_outputs": ["seed"]}
             canon_group = spec.fork(
                 parent.process_id,
                 "canon-compare",
                 (
-                    ProcessSpec("c1", "fake", budget={"wall_milliseconds": 2000}),
-                    ProcessSpec("c2", "fake", budget={"wall_milliseconds": 2000}),
+                    ProcessSpec("c1", "fake", contract=seeded, budget={"wall_milliseconds": 2000}),
+                    ProcessSpec("c2", "fake", contract=seeded, budget={"wall_milliseconds": 2000}),
                 ),
                 canonical=canonical,
             )

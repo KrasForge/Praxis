@@ -19,6 +19,7 @@ class Resource(str, Enum):
     WORKSPACE = "workspace"
     SECRET = "secret"
     EFFECT = "effect"
+    MCP = "mcp"
 
 
 ACTIONS = {
@@ -28,6 +29,7 @@ ACTIONS = {
     Resource.WORKSPACE: frozenset({"create", "inspect", "snapshot", "commit", "destroy"}),
     Resource.SECRET: frozenset({"read"}),
     Resource.EFFECT: frozenset({"stage", "apply", "approve"}),
+    Resource.MCP: frozenset({"call"}),
 }
 
 
@@ -61,6 +63,8 @@ def normalize_scope(resource: Resource, scope: str) -> str:
         return str(fs_path.resolve())
     if resource is Resource.NETWORK:
         return _normalize_network(scope)
+    if resource is Resource.MCP and scope.endswith("/*") and "*" not in scope[:-1]:
+        return scope
     if "*" in scope:
         raise ValueError("partial wildcard is unsupported")
     return scope
@@ -81,6 +85,8 @@ def scope_contains(resource: Resource, granted: str, requested: str) -> bool:
     if resource is Resource.NETWORK and norm_granted.startswith("*."):
         suffix = norm_granted[1:]
         return norm_requested == norm_granted or norm_requested.removeprefix("*.").endswith(suffix)
+    if resource is Resource.MCP and norm_granted.endswith("/*"):
+        return norm_requested.startswith(norm_granted[:-1])
     return norm_granted == norm_requested
 
 

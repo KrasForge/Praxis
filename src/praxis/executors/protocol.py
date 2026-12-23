@@ -23,6 +23,8 @@ class ExecutionRequest:
     trace_json: str | None = None
     # Attached by the kernel from active capabilities rather than user spec input.
     authority_json: str | None = None
+    # The grant of a version 2 graph node, for an executor on this host.
+    grant_json: str | None = None
 
     def __post_init__(self) -> None:
         ensure_v1(self.protocol_version, "unsupported executor protocol")
@@ -80,6 +82,13 @@ class Executor(Protocol):
     async def cancel(self, attempt_id: str) -> ControlResult: ...
 
     async def collect_result(self, attempt_id: str) -> Outcome: ...
+
+
+@runtime_checkable
+class GenerationSource(Protocol):
+    """An executor that hands out generations itself, because it can lease one attempt more than once."""
+
+    def generation_of(self, attempt_id: str) -> int | None: ...
 
 
 @runtime_checkable

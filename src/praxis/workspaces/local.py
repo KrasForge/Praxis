@@ -11,7 +11,7 @@ import tempfile
 from typing import Any
 from uuid import UUID
 
-from praxis._shared import fresh_uuid, sha256_hex
+from praxis._shared import fresh_uuid, fsync_dir, sha256_hex
 from praxis.workspaces.protocol import Snapshot, WorkspaceDiff, WorkspaceError, WorkspaceHandle, WorkspaceInfo
 
 _HEX = frozenset("0123456789abcdef")
@@ -77,6 +77,8 @@ def _write_immutable(dest: Path, data: bytes) -> None:
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())  # a name that is taken is never written again, so it must never hold half a file
         os.replace(tmp, dest)
     finally:
         Path(tmp).unlink(missing_ok=True)
@@ -181,6 +183,8 @@ class LocalWorkspaces:
             snaps.mkdir(exist_ok=True, mode=0o700)
             manifest, snap_id, entries = _scan_tree(ws_dir, blobs_dir=blobs)
             _write_immutable(snaps / snap_id, manifest)
+            for directory in (blobs, snaps, self.root):
+                fsync_dir(directory)
             return Snapshot(handle.workspace_id, snap_id, entries)
 
     def load_snapshot(self, workspace_id: str, snapshot_id: str) -> Snapshot:

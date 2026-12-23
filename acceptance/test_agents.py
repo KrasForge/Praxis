@@ -161,7 +161,8 @@ def claude(root: Path):
 def test_claude_verified_success(scanned, versions):
     kernel, store, canonical = claude(scanned)
     versions["claude-agent-sdk"] = package_version("claude-agent-sdk")
-    result = asyncio.run(run(kernel, canonical, spec("claude", NO_FILES, [], "PRAXIS_ACCEPTANCE_CLAUDE_MODEL")))
+    (canonical.path / "seed.txt").write_text("baseline")  # a process that publishes needs a contract that decides
+    result = asyncio.run(run(kernel, canonical, spec("claude", NO_FILES, ["seed.txt"], "PRAXIS_ACCEPTANCE_CLAUDE_MODEL")))
     assert result.state == State.COMPLETED and result.verification.approved
     assert "ok" in result.outcome.stdout.lower()
     store.close()

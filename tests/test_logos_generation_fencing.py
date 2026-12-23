@@ -77,7 +77,7 @@ async def replay(tmp_path, schedule):
     canonical = CanonicalDirectory(tmp_path / "canonical")
     authority = Authority(execution_defaults=frozenset({"fake"}))
     kernel = Kernel(store, LocalWorkspaces(tmp_path / "controller"), {}, authority=authority)
-    process = kernel.create(ProcessSpec("task", "fake"), canonical=canonical)
+    process = kernel.create(ProcessSpec("task", "fake", contract={"required_outputs": ["result"]}), canonical=canonical)
     authority.issue(process.process_id, Resource.WORKSPACE, frozenset({"commit"}), process.process_id)
     authority.issue(process.process_id, Resource.FILESYSTEM, frozenset({"read", "write"}), str(canonical.root))
     scheduler = DistributedScheduler(kernel, WorkerPlacement(heartbeats), Transport)

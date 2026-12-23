@@ -40,6 +40,10 @@ class ValidationInput:
             seen.add(rel_path)
 
 
+# A missing validator or grant stays missing: trying the same work again cannot help.
+_PERMANENT = frozenset({"validator_unavailable", "capability_denied"})
+
+
 @dataclass(frozen=True)
 class CheckResult:
     check_id: str
@@ -60,6 +64,10 @@ class CheckResult:
         ):
             raise ValueError("invalid check result")
         ensure_v1(self.schema_version, "unsupported check result version")
+
+    @property
+    def retryable(self) -> bool:
+        return self.status is CheckStatus.UNAVAILABLE and self.reason not in _PERMANENT
 
     def to_json(self) -> str:
         return dump_json(self)

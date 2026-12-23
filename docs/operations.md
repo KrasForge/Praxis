@@ -60,6 +60,14 @@ the directory, and `retention --apply` refuses to run while one does. The lock
 file holds no data: leave it out of backups and restores. See
 [ADR 0004](adr/0004-single-controller-ownership.md).
 
+## The command line
+
+`praxis init DIR` writes a host configuration and a token for this machine. `praxis run
+spec.json` runs one process here without a host; its exit code is 0 only for a completed
+process. `praxis submit`, `events` and `inspect` talk to a host at `--url` or `PRAXIS_URL`, with
+the token in `--token-file` or `PRAXIS_TOKEN`. `praxis inspect ID --receipt` prints the signed
+receipt. `praxis doctor` checks Python, the sandbox and, with `--data-dir`, the store.
+
 ## Upgrade and backup
 
 1. Stop new submissions and mutations. Drain the tasks, or terminate them
@@ -73,6 +81,7 @@ file holds no data: leave it out of backups and restores. See
    - The canonical revisions and the current pointer
    - The worker stores
    - The host configuration
+   - `receipt.key`, which signs the receipts: keep it like a credential
 
    Exclude the secret values, but keep the references to the provider. Restore
    the credentials separately. A backup is privileged data: restrict it and
@@ -81,7 +90,10 @@ file holds no data: leave it out of backups and restores. See
    Inspect the identities of the processes, events and checkpoints. Keep the old
    package and the snapshot available.
 4. Install the new locked release. SQLiteStore upgrades a supported layout
-   transactionally. Run the tests and the examples. Inspect the health, the
+   transactionally, and first writes the store as it was next to the database, as
+   `runtime.db.layout<N>-<time>.bak`. If that copy cannot be made, there is no
+   upgrade and the store does not open. The copy holds the database alone, so it
+   does not replace step 2. Delete it once you need no way back. Run the tests and the examples. Inspect the health, the
    processes, the effects and the records for recovery before you accept
    submissions again.
 5. If a migration fails, the earlier layout stays recoverable. To roll the
@@ -161,6 +173,7 @@ The retention sweep removes only the state that no recovery path can still use:
 | Item | Praxis removes it when | Praxis keeps it when |
 | --- | --- | --- |
 | Workspace | Its process has been terminal for `workspace_days` | The process is not terminal or is not in the store; the workspace holds a pending staged transaction; the process has an uncertain effect |
+| Quarantined output | It is older than `workspace_days` | It is younger |
 | Snapshot manifest | Nothing references it, and it is older than `workspace_days` | A pending staged transaction or a checkpoint references it |
 | Blob | No kept manifest references it, and it is older than `workspace_days` | A kept manifest references it |
 | Canonical revision | It is older than the newest `canonical_revisions` superseded revisions | It is current, or it is the baseline of a pending staged transaction |

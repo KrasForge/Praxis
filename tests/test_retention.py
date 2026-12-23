@@ -109,7 +109,7 @@ def test_keeps_active_unowned_uncertain_and_staged_workspaces(tmp_path):
         # A staged candidate that is still waiting for selection.
         parent = kernel.create(ProcessSpec("compare", "writer"))
         speculation = Speculation(kernel)
-        group = speculation.fork(parent.process_id, "answer", (ProcessSpec("v", "writer", inputs={"answer": "a"}),),
+        group = speculation.fork(parent.process_id, "answer", (ProcessSpec("v", "writer", inputs={"answer": "a"}, contract={"required_outputs": ["answer"]}),),
                                  canonical=canonical)
         candidate = group.candidates[0].process_id
         kernel.authority.issue(candidate, Resource.FILESYSTEM, frozenset({"read", "write"}), str(canonical.root))

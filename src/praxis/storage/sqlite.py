@@ -1,5 +1,9 @@
 from collections.abc import Iterator
+import contextlib
 from contextlib import contextmanager
+from datetime import datetime, timezone
+import logging
+import os
 from pathlib import Path
 import sqlite3
 from threading import RLock
@@ -9,8 +13,10 @@ from praxis.executors.protocol import Checkpoint
 from praxis.kernel.events import Event
 from praxis.kernel.process import Process
 from praxis.storage.integrity import _encode_event, _encode_process, validate_update
-from praxis.storage.migrations import migrate
+from praxis.storage.migrations import CURRENT_VERSION, migrate
 from praxis.storage.protocol import StoreConflict, StoreError, StoredCheckpoint, StoredEvent
+
+logger = logging.getLogger("praxis.storage")
 
 _UPSERT_PROCESS = (
     "INSERT INTO processes (id, parent_id, body) VALUES (?, ?, ?) "
@@ -54,6 +60,31 @@ def _decode_process(raw: str, expected_id: str | None = None) -> Process:
         raise StoreError("corrupt_process_record") from exc
 
 
+def _back_up_before_upgrade(connection: sqlite3.Connection, path: Path) -> Path | None:
+    """An older release cannot open an upgraded store, so the way back is a copy of the old one."""
+    layout = connection.execute("PRAGMA user_version").fetchone()[0]
+    if not 0 < layout < CURRENT_VERSION or str(path) == ":memory:":
+        return None
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    target = Path(f"{path}.layout{layout}-{stamp}.bak")
+    partial = target.with_suffix(".partial")
+    try:
+        os.close(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        with contextlib.closing(sqlite3.connect(partial)) as copy:
+            connection.backup(copy)
+            if copy.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+                raise StoreError("store_backup_failed")
+        with partial.open("rb") as handle:
+            os.fsync(handle.fileno())
+        partial.rename(target)
+    except (OSError, sqlite3.DatabaseError) as exc:
+        raise StoreError("store_backup_failed") from exc
+    finally:
+        partial.unlink(missing_ok=True)
+    logger.warning("store layout %d is upgraded to %d; the store as it was is %s", layout, CURRENT_VERSION, target)
+    return target
+
+
 class SQLiteStore:
     def __init__(self, path: Path):
         self.lock, self.closed = RLock(), False
@@ -63,6 +94,7 @@ class SQLiteStore:
             conn = sqlite3.connect(path, check_same_thread=False)
             for setting in ("foreign_keys=ON", "journal_mode=WAL", "synchronous=FULL"):
                 conn.execute(f"PRAGMA {setting}")
+            _back_up_before_upgrade(conn, path)
             migrate(conn)
         except (sqlite3.DatabaseError, StoreError) as exc:
             if conn is not None:

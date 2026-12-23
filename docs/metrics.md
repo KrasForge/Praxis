@@ -46,6 +46,10 @@ events. `praxis.host` sets them from the live state of the remote dispatch when 
 client reads `GET /metrics`, so `snapshot()` alone does not contain them. In the
 Prometheus text, a histogram is a summary with a count and a sum.
 
+`praxis_stale_generation_rejections_total` counts results and renewals that were refused because
+a newer generation holds the process. It counts from the start of the host, not from the journal,
+because a refusal writes no event.
+
 The duration of an execution spans the invocation through the record of the
 outcome, and it includes the overhead of verification. Usage stays a separate
 ledger of resources, and it includes the corrections from a recovery.

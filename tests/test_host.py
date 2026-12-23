@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from delivering import DELIVERS, DeliveringExecutor
 from praxis.host.app import build_host
 from praxis.host.auth import token_digest
 from praxis.host.config import HostConfigError, parse_host_config
@@ -142,8 +143,14 @@ def test_manual_publication_route(tmp_path):
         noesis = Noesis()
         host = build_host(config(tmp_path), noesis_transport=noesis)
         app = host.app
-        _, submitted = await call(app, "POST", "/v1/processes", MODULO, {"objective": "answer", "executor": "fake"},
-                                  as_user("alice"))
+        host.kernel.executors["fake"] = DeliveringExecutor()
+        # Nothing judged this one, so it is not published although it completed.
+        _, unjudged = await call(app, "POST", "/v1/processes", MODULO, {"objective": "answer", "executor": "fake"}, as_user("alice"))
+        await host.kernel.tasks[unjudged["process_id"]]
+        status, body = await call(app, "POST", f"/v1/processes/{unjudged['process_id']}/publication", MODULO, headers=as_user("alice"))
+        assert status == 409 and body["publication"]["reason"] == "contract_required" and not noesis.documents
+        _, submitted = await call(app, "POST", "/v1/processes", MODULO,
+                                  {"objective": "answer", "executor": "fake", "contract": DELIVERS}, as_user("alice"))
         pid = submitted["process_id"]
         route = f"/v1/processes/{pid}/publication"
         assert (await call(app, "POST", route, OTHER))[0] == 403
@@ -155,7 +162,7 @@ def test_manual_publication_route(tmp_path):
         status, again = await call(app, "POST", route, MODULO, headers=as_user("alice"))
         assert status == 200 and again["publication"]["status"] == "duplicate" and len(noesis.documents) == 1
         assert (await call(app, "GET", route, MODULO))[0] == 405
-        requested = [e for e in host.kernel.events if e.type == "host.publication_requested"]
+        requested = [e for e in host.kernel.events if e.type == "host.publication_requested" and e.process_id == pid]
         assert requested[0].payload["actor"] == "modulo/alice"
 
         # A failed process is never published, even when explicitly requested.
@@ -188,7 +195,8 @@ def test_auto_publication_worker_retries_and_survives_restart(tmp_path):
         now = [1000.0]
         host = build_host(config(tmp_path, "auto"), noesis_transport=noesis)
         host.worker._now = lambda: now[0]
-        spec = {"objective": "answer", "executor": "fake"}
+        host.kernel.executors["fake"] = DeliveringExecutor()
+        spec = {"objective": "answer", "executor": "fake", "contract": DELIVERS}
         _, opted = await call(host.app, "POST", "/v1/processes", MODULO,
                               {**spec, "metadata": {"praxis_host": {"publish": True}}}, as_user("alice"))
         _, silent = await call(host.app, "POST", "/v1/processes", MODULO, spec)

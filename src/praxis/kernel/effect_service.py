@@ -35,6 +35,12 @@ _SCHEMA_STATEMENTS = (
     "CREATE TABLE IF NOT EXISTS effect_receipts ("
     "effect_id TEXT PRIMARY KEY REFERENCES effects(id), "
     "body TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS effect_compensations ("
+    "effect_id TEXT PRIMARY KEY REFERENCES effects(id), "
+    "actor TEXT NOT NULL, "
+    "reason TEXT NOT NULL, "
+    "timestamp TEXT NOT NULL, "
+    "body TEXT)",
     "CREATE TABLE IF NOT EXISTS pending_approvals ("
     "effect_id TEXT PRIMARY KEY REFERENCES effects(id), "
     "version INTEGER)",
@@ -56,6 +62,13 @@ class EffectAdapter(Protocol):
 @runtime_checkable
 class ReconciliableEffectAdapter(EffectAdapter, Protocol):
     async def lookup(self, idempotency_key: str) -> EffectReceipt | None: ...
+
+
+@runtime_checkable
+class CompensatingEffectAdapter(ReconciliableEffectAdapter, Protocol):
+    async def compensate(self, effect: Effect, receipt: EffectReceipt) -> EffectReceipt: ...
+
+    async def lookup_compensation(self, idempotency_key: str) -> EffectReceipt | None: ...
 
 
 @runtime_checkable
@@ -90,7 +103,6 @@ def _request_fingerprint(effect: Effect) -> tuple[Any, ...]:
         effect.reversible,
         effect.authority,
         effect.idempotency_key,
-        effect.schema_version,
     )
 
 
@@ -166,6 +178,7 @@ class EffectService:
         conflict_code: str = "stale_effect_version",
         approval: tuple[str, str, str, str | None] | None = None,
         receipt: EffectReceipt | None = None,
+        compensation: tuple[str, str] | EffectReceipt | None = None,
     ) -> Effect:
         if type(expected_version) is not int or effect.version != expected_version:
             raise StoreConflict(conflict_code)
@@ -190,6 +203,17 @@ class EffectService:
                 conn.execute(
                     "INSERT INTO effect_receipts (effect_id, body) VALUES (?, ?)",
                     (effect.effect_id, json.dumps(asdict(receipt))),
+                )
+            if isinstance(compensation, EffectReceipt):
+                conn.execute(
+                    "UPDATE effect_compensations SET body = ? WHERE effect_id = ?",
+                    (json.dumps(asdict(compensation)), effect.effect_id),
+                )
+            elif compensation is not None:
+                # A refused attempt may be followed by another one, which replaces who asked and why.
+                conn.execute(
+                    "INSERT OR REPLACE INTO effect_compensations (effect_id, actor, reason, timestamp, body) VALUES (?, ?, ?, ?, NULL)",
+                    (effect.effect_id, *compensation, now()),
                 )
             self._record_event(conn, updated, None)
         return updated
@@ -284,10 +308,7 @@ class EffectService:
             deadline = parse_aware_iso(expires_at, "approval_expired")
             if deadline <= datetime.fromisoformat(now()):
                 raise ValueError("approval_expired")
-        if decider in self.authority.parents or self.approvers is None:
-            self.authority.require(decider, Resource.EFFECT, "approve", effect.target)
-        elif not self.approvers.may_decide(decider, effect):
-            raise PermissionError("approver_not_authorized")
+        self._require_decider(decider, effect)
         if approved:
             self.authority.require(
                 effect.process_id,
@@ -304,6 +325,12 @@ class EffectService:
             conflict_code="stale_approval",
             approval=(decider, "approved" if approved else "denied", reason, expires_at),
         )
+
+    def _require_decider(self, decider: str, effect: Effect) -> None:
+        if decider in self.authority.parents or self.approvers is None:
+            self.authority.require(decider, Resource.EFFECT, "approve", effect.target)
+        elif not self.approvers.may_decide(decider, effect):
+            raise PermissionError("approver_not_authorized")
 
     def reject_by_policy(self, effect_id: str, expected_version: int, *, actor: str, reason: str) -> Effect:
         """Record a configured denial. Denying never requires, or grants, approval authority."""
@@ -361,11 +388,11 @@ class EffectService:
     def in_flight(self) -> tuple[Effect, ...]:
         with self.store._transaction() as conn:
             rows = conn.execute(
-                "SELECT body FROM effects WHERE json_extract(body, '$.status') = ? ORDER BY id",
-                (EffectStatus.APPLYING.value,),
+                "SELECT body FROM effects WHERE json_extract(body, '$.status') IN (?, ?) ORDER BY id",
+                (EffectStatus.APPLYING.value, EffectStatus.COMPENSATING.value),
             ).fetchall()
         decoded = (Effect.from_json(raw) for (raw,) in rows)
-        return tuple(eff for eff in decoded if eff.status is EffectStatus.APPLYING)
+        return tuple(eff for eff in decoded if eff.status in (EffectStatus.APPLYING, EffectStatus.COMPENSATING))
 
     def pending(self) -> tuple[Effect, ...]:
         with self.store._transaction() as conn:
@@ -441,8 +468,63 @@ class EffectService:
             ).fetchone()
             return None if row is None else EffectReceipt(**json.loads(row[0]))
 
+    async def compensate(self, effect_id: str, expected_version: int, *, actor: str, reason: str) -> EffectReceipt:
+        """Undo an applied effect, at most once. Whoever may approve the effect may have it undone."""
+        effect = self.load(effect_id)
+        if not isinstance(actor, str) or not actor or not isinstance(reason, str) or not reason.strip():
+            raise ValueError("compensation actor and reason required")
+        self._require_decider(actor, effect)
+        if effect.status is EffectStatus.COMPENSATED:
+            done = self.compensation(effect_id)
+            return done if done is not None else EffectReceipt(False, "missing_compensation_receipt")
+        if effect.status is EffectStatus.COMPENSATING:
+            return EffectReceipt(False, "compensation_uncertain")
+        if effect.status is not EffectStatus.APPLIED or type(expected_version) is not int or effect.version != expected_version:
+            return EffectReceipt(False, "effect_not_applied_or_stale")
+        if not effect.reversible:
+            return EffectReceipt(False, "irreversible_effect")
+        verdict = self.authority.authorize(
+            effect.process_id, effect.authority.resource, effect.authority.action, effect.authority.scope,
+        )
+        if not verdict.allowed:
+            return EffectReceipt(False, verdict.reason)
+        adapter, applied = self.adapters.get(effect.kind), self.receipt(effect_id)
+        if not isinstance(adapter, CompensatingEffectAdapter):
+            return EffectReceipt(False, "compensation_unavailable")
+        if applied is None:
+            return EffectReceipt(False, "missing_application_receipt")
+        # Recorded before the adapter runs: after a crash the way on is reconcile(), never a second attempt.
+        in_flight = self._commit_transition(effect, expected_version, EffectStatus.COMPENSATING, compensation=(actor, reason))
+        try:
+            outcome = await adapter.compensate(in_flight, applied)
+        except Exception:
+            return EffectReceipt(False, "compensation_uncertain")
+        return self._settle_compensation(in_flight, outcome)
+
+    def _settle_compensation(self, effect: Effect, outcome: EffectReceipt) -> EffectReceipt:
+        target = EffectStatus.COMPENSATED if outcome.applied else EffectStatus.APPLIED
+        self._commit_transition(effect, effect.version, target, compensation=outcome)
+        return outcome
+
+    def compensation(self, effect_id: str) -> EffectReceipt | None:
+        with self.store._transaction() as conn:
+            row = conn.execute("SELECT body FROM effect_compensations WHERE effect_id = ?", (effect_id,)).fetchone()
+        return None if row is None or row[0] is None else EffectReceipt(**json.loads(row[0]))
+
+    async def _reconcile_compensation(self, effect: Effect) -> EffectReceipt:
+        adapter = self.adapters.get(effect.kind)
+        if not isinstance(adapter, CompensatingEffectAdapter):
+            return EffectReceipt(False, "reconciliation_unavailable")
+        try:
+            outcome = await adapter.lookup_compensation(effect.idempotency_key)
+        except Exception:
+            return EffectReceipt(False, "reconciliation_unavailable")
+        return EffectReceipt(False, "compensation_uncertain") if outcome is None else self._settle_compensation(effect, outcome)
+
     async def reconcile(self, effect_id: str) -> EffectReceipt:
         effect = self.load(effect_id)
+        if effect.status is EffectStatus.COMPENSATING:
+            return await self._reconcile_compensation(effect)
         saved = self.receipt(effect_id)
         if saved is not None:
             return saved

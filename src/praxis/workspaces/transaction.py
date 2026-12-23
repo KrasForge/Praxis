@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 from typing import Any
 
-from praxis._shared import fresh_uuid, fsync_dir, sha256_hex
+from praxis._shared import fresh_uuid, fsync_dir, make_dirs, sha256_hex
 from praxis.kernel.events import Event
 from praxis.kernel.proposals import RESERVED_PREFIX, published
 from praxis.validators.policy import VerificationReport
@@ -43,11 +43,12 @@ def _published_digest(snapshot: Snapshot) -> str:
     return sha256_hex(_encode_manifest(kept))
 
 
-def _fsync_files(directory: Path) -> None:
-    for item in directory.rglob("*"):
-        if item.is_file() and not item.is_symlink():
-            with item.open("rb") as fh:
-                os.fsync(fh.fileno())
+def _fsync_tree(directory: Path) -> None:
+    """The files and the names that lead to them."""
+    for item in (directory, *directory.rglob("*")):
+        if not item.is_symlink() and (item.is_file() or item.is_dir()):
+            fsync_dir(item)
+    fsync_dir(directory.parent)
 
 
 def _load_rollback_blobs(
@@ -93,17 +94,17 @@ def _clear_directory(target: Path) -> None:
 class CanonicalDirectory:
     def __init__(self, root: Path):
         self.root = root.resolve()
-        self.root.mkdir(parents=True, exist_ok=True)
         self.versions = self.root / "versions"
-        self.versions.mkdir(exist_ok=True)
+        make_dirs(self.versions)
         self.pointer = self.root / "current"
         with _file_lock(self.root / "lock", exclusive=True):
             if not self.pointer.is_symlink():
                 if self.pointer.exists():
                     raise WorkspaceError("canonical pointer must be a symlink")
                 rev = fresh_uuid()
-                (self.versions / rev / "tree").mkdir(parents=True)
+                make_dirs(self.versions / rev / "tree")
                 self.pointer.symlink_to(Path("versions") / rev / "tree")
+                fsync_dir(self.root)  # the journal is about to name this directory
 
     @classmethod
     def open(cls, root: Path) -> "CanonicalDirectory":
@@ -216,7 +217,7 @@ class WorkspaceTransaction:
                     },
                 )
                 (version_dir / "commit.json").write_text(event.to_json(), encoding="utf-8")
-                _fsync_files(version_dir)
+                _fsync_tree(version_dir)
                 staging_link.symlink_to(Path("versions") / revision / "tree")
                 os.replace(staging_link, self.canonical.pointer)
                 published_ok = True
@@ -230,7 +231,11 @@ class WorkspaceTransaction:
             return event
 
     def receipt(self) -> Event | None:
-        commit_file = self.canonical.path.parent / "commit.json"
+        return self.receipt_of(self.canonical)
+
+    @staticmethod
+    def receipt_of(canonical: CanonicalDirectory) -> Event | None:
+        commit_file = canonical.path.parent / "commit.json"
         if not commit_file.exists():
             return None
         return Event.from_json(commit_file.read_text(encoding="utf-8"))

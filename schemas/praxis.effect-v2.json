@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KrasForge/Praxis/schemas/praxis.effect-v2.json",
+  "title": "Praxis effect, version 2 (reads version 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "attempt_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "authority": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resource": {
+          "enum": [
+            "effect",
+            "executor",
+            "filesystem",
+            "mcp",
+            "network",
+            "secret",
+            "workspace"
+          ]
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "action",
+        "resource",
+        "scope"
+      ]
+    },
+    "effect_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "enum": [
+        "artifact_publish",
+        "external",
+        "file_write",
+        "git_commit",
+        "message_send"
+      ]
+    },
+    "payload": {
+      "type": "object"
+    },
+    "process_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reversible": {
+      "type": "boolean"
+    },
+    "schema_version": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "status": {
+      "enum": [
+        "applied",
+        "applying",
+        "approved",
+        "compensated",
+        "compensating",
+        "failed",
+        "proposed",
+        "rejected"
+      ]
+    },
+    "target": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "attempt_id",
+    "authority",
+    "effect_id",
+    "idempotency_key",
+    "kind",
+    "payload",
+    "process_id",
+    "reversible",
+    "schema_version",
+    "status",
+    "target",
+    "version"
+  ],
+  "if": {
+    "properties": {
+      "status": {
+        "enum": [
+          "compensated",
+          "compensating"
+        ]
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "schema_version": {
+        "const": 2
+      },
+      "reversible": {
+        "const": true
+      }
+    }
+  }
+}

@@ -50,7 +50,7 @@ async def staged_candidates(root: Path) -> tuple[Kernel, SQLiteStore, Speculatio
     canonical = CanonicalDirectory(root / "canonical")
     (canonical.path / "answer").write_text("baseline")
     parent = kernel.create(ProcessSpec("compare", "writer"))
-    specs = tuple(ProcessSpec("variant", "writer", inputs={"answer": value}) for value in ("first", "second"))
+    specs = tuple(ProcessSpec("variant", "writer", inputs={"answer": value}, contract={"required_outputs": ["answer"]}) for value in ("first", "second"))
     group = speculation.fork(parent.process_id, "answer", specs, canonical=canonical)
     for candidate in group.candidates:
         kernel.authority.issue(candidate.process_id, Resource.FILESYSTEM, frozenset({"read", "write"}),

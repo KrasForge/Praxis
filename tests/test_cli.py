@@ -7,7 +7,7 @@ import pytest
 @pytest.mark.parametrize("args,code,text", [
     (["--help"], 0, "Praxis execution runtime"),
     (["--version"], 0, "praxis 1.3.0"),
-    (["unknown"], 2, "unrecognized arguments"),
+    (["unknown"], 2, "invalid choice"),
 ])
 def test_cli(args, code, text):
     result = subprocess.run(

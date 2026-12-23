@@ -3,14 +3,14 @@ from dataclasses import asdict, dataclass
 import json
 import math
 import time
-from typing import Any
+from typing import Any, Protocol
 
 from praxis._shared import dump_json, ensure_int, utc_now
 from praxis.compatibility import negotiate
 from praxis.executors.features import ExecutorFeatures
 from praxis.remote.workers import WorkerError, WorkerRegistry
 
-_FEATURES = frozenset({"dispatch", "events", "results", "cancel", "reconnect", "checkpoint", "verdict"})
+_FEATURES = frozenset({"dispatch", "events", "results", "cancel", "reconnect", "checkpoint", "verdict", "lease", "egress"})
 
 
 @dataclass(frozen=True)
@@ -133,13 +133,21 @@ _REGISTRY_FIELDS: dict[str, frozenset[str]] = {
 }
 
 
+class LeaseRPC(Protocol):
+    async def rpc(self, data: dict[str, Any], credential: str) -> dict[str, Any]: ...
+
+
 class RegistryRPC:
-    def __init__(self, heartbeats: Heartbeats):
+    leases: LeaseRPC | None = None
+    lease_fields: dict[str, frozenset[str]] = {}
+
+    def __init__(self, heartbeats: Heartbeats, leases: LeaseRPC | None = None, lease_fields: dict[str, frozenset[str]] | None = None):
         self.heartbeats = heartbeats
+        self.leases, self.lease_fields = leases, lease_fields or {}
 
     async def rpc(self, data: dict[str, Any], credential: str) -> dict[str, Any]:
         op = data.get("operation")
-        allowed = _REGISTRY_FIELDS.get(op) if isinstance(op, str) else None
+        allowed = {**self.lease_fields, **_REGISTRY_FIELDS}.get(op) if isinstance(op, str) else None
         if allowed is not None and set(data) - allowed:
             raise ValueError("unknown_worker_field")
         if op == "register":
@@ -154,4 +162,6 @@ class RegistryRPC:
             caps = WorkerCapabilities.from_json(json.dumps(data["capabilities"]))
             self.heartbeats.heartbeat(data["worker_id"], data["generation"], data["sequence"], caps, credential)
             return {"accepted": True}
+        if self.leases is not None and op in self.lease_fields:
+            return await self.leases.rpc(data, credential)
         raise WorkerError("unsupported_registry_operation")

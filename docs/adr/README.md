@@ -21,3 +21,9 @@ the decision.
 | [0008](0008-fail-closed-hardening-for-1.3.md) | Fail-closed hardening at the environment, wire and visibility boundaries | Accepted |
 | [0009](0009-tell-a-worker-the-verdict.md) | Tell a worker the verdict on its result | Accepted |
 | [0010](0010-automatic-approval-needs-fresh-proofs.md) | An automatic approval can depend on proofs from Logos | Proposed |
+| [0011](0011-a-deciding-contract-and-quarantine.md) | Only a deciding contract publishes, and refused output is quarantined | Accepted |
+| [0012](0012-authority-grants-and-graph-documents.md) | Graphs are submitted as version 2 documents with bounded authority | Accepted |
+| [0013](0013-generations-and-worker-leases.md) | A generation decides who may hand in a result, and a worker may fetch its work | Accepted |
+| [0014](0014-sandbox-limits-and-brokered-egress.md) | The sandbox has hard limits, and one checked way out | Accepted |
+| [0015](0015-compensation.md) | An applied effect can be taken back once | Accepted |
+| [0016](0016-signed-receipts.md) | A finished process has a signed receipt | Accepted |

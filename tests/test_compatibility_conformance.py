@@ -39,9 +39,14 @@ MODELS = {
 @pytest.mark.parametrize("component", list(VERSIONS))
 @pytest.mark.parametrize("writer", [1, 2])
 def test_reader_writer_pairs(component, writer, tmp_path):
-    if writer != 1:
+    known = writer in VERSIONS[component]
+    if known:
+        assert negotiate(component, [writer]) == writer
+    else:
         with pytest.raises(CompatibilityError, match="incompatible"):
             negotiate(component, [writer])
+    if component in {"process_graph", "receipt"}:
+        return  # documents without a model: tests/test_host_v2.py refuses their other versions
     if component == "workspace":
         provider = LocalWorkspaces(tmp_path)
         provider.protocol_version = writer
@@ -53,7 +58,8 @@ def test_reader_writer_pairs(component, writer, tmp_path):
         return
     model = MODELS[component]
     field = "protocol_version" if component in {"executor", "worker"} else "schema_version"
-    if writer == 1:
+    if known:
+        model = replace(model, **{field: writer})
         assert type(model).from_json(model.to_json()) == model
     else:
         data = json.loads(model.to_json())

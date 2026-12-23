@@ -16,12 +16,15 @@ from praxis.api.asgi import Application, Receive, Send
 from praxis.api.auth import Actor
 from praxis.api.service import _UNAVAILABLE_REASONS, APIError, ControlPlane, receipt_dict
 from praxis.effects import require_reconcilable
+from praxis.executors.egress import EgressGrants
 from praxis.executors.fake import FakeExecutor
 from praxis.executors.local import LocalProcessExecutor
 from praxis.executors.protocol import Executor
 from praxis.host import decisions
 from praxis.host.auth import HostSecurity
-from praxis.host.config import HostConfig, HostConfigError, LogosConfig, NoesisConfig, RemoteValidatorConfig, load_host_config
+from praxis.host.config import (
+    HostConfig, HostConfigError, LogosConfig, NoesisConfig, RemoteValidatorConfig, ServerConfig, load_host_config,
+)
 from praxis.host.effects import HostEffects, build_adapters
 from praxis.host.limits import Limiter, Rejection
 from praxis.host.publisher import TARGET, PublicationWorker, Publisher, result_payload
@@ -30,8 +33,10 @@ from praxis.kernel.authority import Authority
 from praxis.kernel.capabilities import Resource
 from praxis.kernel.effect_service import EffectAdapter, EffectService
 from praxis.kernel.effects import Effect, EffectKind, EffectStatus
+from praxis.kernel.graph_service import GraphService
 from praxis.kernel.lifecycle import TERMINAL
 from praxis.kernel.planning import PlanMaterializer, PlanningError
+from praxis.kernel.receipts import ReceiptSigner
 from praxis.kernel.runtime import Kernel
 from praxis.knowledge.context import ContextProvider, ContextRequest, ContextResponse
 from praxis.knowledge.noesis import NoesisContextProvider
@@ -57,6 +62,7 @@ PUBLISH_METADATA = "praxis_host"
 ROUTE_WORDS = frozenset({
     "metrics", "v1", "health", "worker", "processes", "tree", "events", "control", "approvals", "interventions",
     "publication", "plan", "materialize", "effects", "apply", "reconcile", "pending", "decision",
+    "compensate", "graphs", "receipt", "receipt-key",
 })
 QUIET_PATHS = frozenset({"/metrics", "/v1/health", "/v1/worker"})
 PUBLICATION_STATUS = {"accepted": 200, "duplicate": 200, "rejected": 409, "unavailable": 503}
@@ -176,7 +182,7 @@ class HostControlPlane(ControlPlane):
                     "outcome": signed.fields["outcome"],
                 },
             }
-            final = current.status in {EffectStatus.APPLIED, EffectStatus.REJECTED, EffectStatus.FAILED}
+            final = current.status in {EffectStatus.APPLIED, EffectStatus.REJECTED, EffectStatus.FAILED, EffectStatus.COMPENSATED}
             if not final:
                 reason = "application_uncertain" if receipt is None else receipt.reason
                 status = 503 if reason in _UNAVAILABLE_REASONS else 409
@@ -192,16 +198,30 @@ class HostControlPlane(ControlPlane):
     def approval_expiry(self, effect: Effect) -> str | None:
         return None if self.policy is None else self.policy.expires_at(effect)
 
-    def may_see(self, actor: str | None, effect: Effect) -> bool:
-        # Fail closed: an anonymous caller, or an effect with no recorded owner, is visible
-        # only to administrators and configured approvers.
+    def compensation_actor(self, effect: Effect, actor: str) -> str:
+        """Where the policy approved without a human, it also lets a publisher undo the effect."""
+        rule = None if self.policy is None else self.policy.rule(effect)
+        if rule is None or rule.policy != "auto":
+            return actor
+        # Without its proofs an "auto" rule asked people; then they decide about undoing it, too.
+        by_policy = any(r.actor == effect.process_id and r.decision == "approved" for r in self._require_effects().approvals(effect.effect_id))
+        return effect.process_id if by_policy else actor
+
+    def may_read(self, actor: str | None, process_id: str) -> bool:
         if not isinstance(actor, str) or not actor:
             return False
         client = self.config.client(actor.split("/", 1)[0])
         if client is not None and "admin" in client.roles:
             return True
-        owner = None if self.owner is None else self.owner(effect.process_id)
-        if owner is not None and (actor == owner or ("/" not in actor and owner.startswith(actor + "/"))):
+        owner = None if self.owner is None else self.owner(process_id)
+        return bool(owner) and (actor == owner or ("/" not in actor and str(owner).startswith(actor + "/")))
+
+    def may_see(self, actor: str | None, effect: Effect) -> bool:
+        # Fail closed: an anonymous caller, or an effect with no recorded owner, is visible
+        # only to administrators and configured approvers.
+        if not isinstance(actor, str) or not actor:
+            return False
+        if self.may_read(actor, effect.process_id):
             return True
         return self.policy is not None and self.policy.may_decide(actor, effect)
 
@@ -252,6 +272,7 @@ class HostApplication:
         self.retention_task: asyncio.Task[None] | None = None
         self.background: set[asyncio.Task[None]] = set()
         self.workers: Application | WorkerApplication | None = None
+        self.workers_port: int | None = None  # where the worker API went, when it has a listener of its own
         self.remote: RemoteRuntime | None = None
         self._sighup = False
         self.spans = ServerSpans(self.handle, pattern(ROUTE_WORDS), QUIET_PATHS)
@@ -271,6 +292,9 @@ class HostApplication:
         parts = scope.get("path", "").strip("/").split("/") if scope["type"] == "http" else []
         if parts == ["v1", "worker"] and self.workers is not None:
             await self.workers(scope, receive, send)
+        elif parts == ["v1", "worker"] and self.workers_port is not None:
+            moved = APIError(421, "worker_api_moved", {"port": self.workers_port})
+            await self.respond(send, moved.status, moved.to_dict())
         elif len(parts) == 4 and parts[:2] == ["v1", "processes"] and parts[3] == "publication":
             await self.publication(scope, parts[2], receive, send)
         elif parts == ["metrics"]:
@@ -293,10 +317,10 @@ class HostApplication:
             await self.route(scope, receive, send)
             return
         parts = scope.get("path", "").strip("/").split("/")
-        submit = scope["method"] == "POST" and parts == ["v1", "processes"]
+        submit = scope["method"] == "POST" and parts in (["v1", "processes"], ["v1", "graphs"])
         stream = scope["method"] == "GET" and (
             (len(parts) == 4 and parts[:2] == ["v1", "processes"] and parts[3] == "events")
-            or parts == ["v1", "effects", "events"]
+            or parts in (["v1", "effects", "events"], ["v1", "events"])
         )
         rejection = limiter.admit(actor.identity, client.id, submit=submit)
         if rejection is None and stream:
@@ -454,12 +478,36 @@ def restart_key(config: HostConfig) -> tuple[Any, ...]:
     return (
         config.data_dir, config.executors, config.server.host, config.server.port, config.server.tls,
         config.server.tls_client_ca is not None, config.server.tls_terminated_upstream, config.limits,
-        config.retention, config.effects, config.remote, config.validators,
+        config.retention, config.effects, config.remote, config.validators, config.sandbox,
+        None if config.worker_server is None else (
+            config.worker_server.host, config.worker_server.port, config.worker_server.tls,
+            config.worker_server.tls_client_ca is not None, config.worker_server.tls_terminated_upstream,
+        ),
         None if noesis is None else (
             noesis.base_url, noesis.ingest_path, noesis.publication, noesis.memory_path, noesis.receipt_key_env,
         ),
         None if config.logos is None else (config.logos.base_url, config.logos.path),
     )
+
+
+@dataclass
+class Listener:
+    """The TLS state of a running listener. New handshakes get ``current``; open connections stay."""
+
+    context: ssl.SSLContext
+    connections: Callable[[], Iterable[asyncio.BaseTransport]]
+    current: ssl.SSLContext | None = None
+
+    def renew(self, server: ServerConfig, fresh: ssl.SSLContext) -> int:
+        assert server.tls_certfile is not None
+        self.context.load_cert_chain(server.tls_certfile, server.tls_keyfile)
+        self.current = fresh
+        self.context.sni_callback = self._select
+        return 0 if server.tls_client_ca is None else close_untrusted(self.connections(), fresh)
+
+    def _select(self, connection: ssl.SSLObject, name: str | None, context: ssl.SSLContext) -> None:
+        if self.current is not None:
+            connection.context = self.current
 
 
 @dataclass
@@ -485,6 +533,9 @@ class Host:
     lock: Any = None
     remote: RemoteRuntime | None = None
     live: dict[str, HostConfig] = field(default_factory=dict)
+    # Set when workers have a listener of their own; clients then find no worker API on theirs.
+    worker_app: WorkerApplication | None = None
+    worker_listener: Listener | None = None
     logos_transport: SwappableTransport | None = None
     rebuild_logos: bool = True
 
@@ -504,7 +555,7 @@ class Host:
         if restart_key(config) != restart_key(self.config):
             raise HostConfigError(
                 "reload",
-                "data_dir, executors, bind, TLS mode, limits, retention, effect adapters, validators, remote workers and "
+                "data_dir, executors, bind, TLS mode, limits, sandbox, retention, effect adapters, validators, remote workers and "
                 "Noesis origin/publication/memory/receipt-key and Logos origin changes require a restart",
             )
         changes: list[str] = []
@@ -515,6 +566,11 @@ class Host:
             token = noesis_token(config.noesis, self.environ)
             transport = noesis_http_transport(config.noesis, token)
         fresh = server_ssl_context(config) if self.server_ssl is not None and config.server.tls_certfile is not None else None
+        worker_server = config.worker_server
+        worker_fresh = (
+            listener_ssl_context(worker_server)
+            if self.worker_listener is not None and worker_server is not None and worker_server.tls else None
+        )
         if self.server_ssl is not None and fresh is not None and config.server.tls_certfile is not None:
             self.server_ssl.load_cert_chain(config.server.tls_certfile, config.server.tls_keyfile)
             self.current_ssl = fresh
@@ -524,6 +580,11 @@ class Host:
                 closed = close_untrusted(self.connections(), fresh)
                 if closed:
                     changes.append(f"closed {closed} connection(s) from removed client CAs")
+        if self.worker_listener is not None and worker_server is not None and worker_fresh is not None:
+            closed = self.worker_listener.renew(worker_server, worker_fresh)
+            changes.append("worker server certificate")
+            if closed:
+                changes.append(f"closed {closed} worker connection(s) from removed client CAs")
         if transport is not None and token is not None and self.noesis_transport is not None:
             self.redaction.register(token)
             self.noesis_transport.current = transport
@@ -542,6 +603,8 @@ class Host:
             changes.append("context domains")
         if config.planning != self.config.planning:
             changes.append("planning allowlist")
+        if config.authority != self.config.authority:
+            changes.append("authority ceiling")
         self.security.config = self.control.config = self.config = config
         self.live["config"] = config
         if self.control.policy is not None:
@@ -591,7 +654,10 @@ def controller_running(data_dir: Path) -> bool:
 
 
 def server_ssl_context(config: HostConfig) -> ssl.SSLContext:
-    srv = config.server
+    return listener_ssl_context(config.server)
+
+
+def listener_ssl_context(srv: ServerConfig) -> ssl.SSLContext:
     assert srv.tls_certfile is not None
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -752,17 +818,18 @@ def _build_host(
     logos: JSONTransport | None = None,
 ) -> Host:
     workspaces = LocalWorkspaces(root / "workspaces")
+    authority = Authority()
     registry: dict[str, Executor] = {}
     if "fake" in config.executors:
         registry["fake"] = FakeExecutor()
     if "local" in config.executors:
-        registry["local"] = LocalProcessExecutor(workspaces)
+        registry["local"] = LocalProcessExecutor(workspaces, limits=config.sandbox, egress=EgressGrants(authority))
     for name, ex in (executors or {}).items():
         if name in registry:
             raise ValueError(f"executor {name!r} is already configured")
         registry[name] = ex
-    remote_names = frozenset() if config.remote is None else config.remote.executors
-    authority = Authority(execution_defaults=frozenset(registry) | remote_names)
+    remote_names = frozenset() if config.remote is None else config.remote.names
+    authority.execution_defaults = frozenset(registry) | remote_names
     store = SQLiteStore(root / "runtime.db")
     redaction = RedactionPolicy() if redaction is None else redaction
     if config.remote is not None and (dispatch := env.get(config.remote.dispatch_token_env)):
@@ -829,6 +896,11 @@ def _build_host(
     remote = None if config.remote is None else build_remote(config.remote, kernel, store, env, remote_transports)
     control.remote = remote
     planning.start = control.start_process
+    graphs = GraphService(
+        kernel, planning.graphs, root / "canonical", lambda: live["config"].authority,
+        remote_executors=lambda: remote_names, start=control.start_process,
+    )
+    control.graphs, control.receipts = graphs, ReceiptSigner.at(root / "receipt.key")
     if remote is not None:
         control.health.workers = remote.heartbeats
     lim = config.limits
@@ -841,9 +913,15 @@ def _build_host(
     host.live, host.lock, host.remote = live, lock, remote
     host.logos_transport, host.rebuild_logos = proofs, logos is None
     if remote is not None:
-        app.workers, app.remote = remote.app, remote
+        app.remote = remote
+        if config.worker_server is None:
+            app.workers = remote.app
+        else:
+            host.worker_app = remote.app
+            app.workers_port = config.worker_server.port
         app.recovery.append(remote.resume)
     app.recovery.append(planning.recover)
+    app.recovery.append(graphs.recover)
     if config_path is not None:
         app.reloader = host.reload_from_signal
     if config.retention.enabled and config.retention.interval_hours is not None:

@@ -29,6 +29,7 @@ from praxis.kernel.spec import ProcessSpec
 from praxis.knowledge.context import ContextItem, ContextRequest, ContextResponse
 from praxis.knowledge.dependencies import ContextDependency
 from praxis.knowledge.memory import (
+    contract_hash,
     MAX_ASSERTIONS,
     MAX_BYTES,
     MAX_PROPOSALS,
@@ -343,7 +344,7 @@ def test_publication_service_guards_and_memory_idempotency(tmp_path):
     store = SQLiteStore(tmp_path / "pub.db")
     try:
         authority = Authority()
-        process = Process(ProcessSpec("research", "fake"))
+        process = Process(ProcessSpec("research", "fake", contract={"required_outputs": ["output"]}))
         process.move(State.RUNNING)
         process.move(State.COMPLETED)
         store.save(process, (Event(process.process_id, "process.created"),))
@@ -353,7 +354,7 @@ def test_publication_service_guards_and_memory_idempotency(tmp_path):
         doc = publication_document(result, (), {
             "process_id": result.process_id,
             "attempt_id": result.attempt_id,
-            "contract_hash": hashlib.sha256(b"{}").hexdigest(),
+            "contract_hash": contract_hash(process.spec.contract),
             "snapshot_digest": "snap-1",
             "evidence_locators": [],
         })

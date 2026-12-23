@@ -13,7 +13,7 @@ Praxis is a library and an ASGI service, not an application. Modulo owns the
 interface for people. Noesis owns knowledge. Adapters hold the code for each
 model; the kernel does not.
 
-- **Status:** v1.3.0, with v1 wire contracts and SQLite layout 2. The
+- **Status:** v1.3.0, with v1 wire contracts, version 2 graphs and receipts, and SQLite layout 3. The
   [qualification report](docs/qualification.md) gives the coverage and the
   deployment limits.
 - **Requires:** Python 3.11 to 3.14. Local sandboxed execution needs Linux and

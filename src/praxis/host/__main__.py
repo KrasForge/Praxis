@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 from collections.abc import Sequence
+import contextlib
 import importlib
 import logging
 import os
@@ -37,7 +38,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     except HostConfigError as exc:
         print(exc, file=sys.stderr)
         return 2
-    files = [config.server.tls_certfile, config.server.tls_keyfile, config.server.tls_client_ca]
+    files = [
+        name for s in (config.server, config.worker_server) if s is not None
+        for name in (s.tls_certfile, s.tls_keyfile, s.tls_client_ca)
+    ]
     if config.noesis is not None:
         files += [config.noesis.token_file, config.noesis.ca_file, config.noesis.client_certfile, config.noesis.client_keyfile]
     for e in config.effects:
@@ -90,7 +94,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ImportError:
         print("serve requires an ASGI server: uv run --with uvicorn python -m praxis.host serve ...", file=sys.stderr)
         return 2
-    from praxis.host.app import ControllerLocked, build_host
+    from praxis.host.app import ControllerLocked, Listener, build_host
     redaction = RedactionPolicy()
     _install_logging(redaction)
     try:
@@ -104,24 +108,56 @@ def main(argv: Sequence[str] | None = None) -> int:
     settings.load()
     host.server_ssl = settings.ssl
     inst = uvicorn.Server(settings)
-    host.connections = lambda: [getattr(c, "transport") for c in inst.server_state.connections if getattr(c, "transport", None) is not None]
+    host.connections = lambda: _transports(inst)
+    workers = None
+    if config.worker_server is not None:
+        listener = _uvicorn_config(uvicorn, host.worker_app, config.worker_server, lifespan="off")
+        listener.load()
+        workers = uvicorn.Server(listener)
+        if listener.ssl is not None:
+            host.worker_listener = Listener(listener.ssl, lambda: _transports(workers))
     try:
-        inst.run()
+        if workers is None:
+            inst.run()
+        else:
+            asyncio.run(_serve_both(inst, workers))
     finally:
         host.close()
     return 0
 
 
+def _transports(server: Any) -> list[Any]:
+    found = [getattr(c, "transport", None) for c in server.server_state.connections]
+    return [transport for transport in found if transport is not None]
+
+
+async def _serve_both(clients: Any, workers: Any) -> None:
+    """One process, two listeners. ``clients`` owns signals and recovery; ``workers`` opens after recovery."""
+    workers.capture_signals = contextlib.nullcontext
+    main_task = asyncio.create_task(clients.serve())
+    while not clients.started and not main_task.done():
+        await asyncio.sleep(0.05)
+    if main_task.done():
+        await main_task
+        return
+    side = asyncio.create_task(workers.serve())
+    done, _ = await asyncio.wait({main_task, side}, return_when=asyncio.FIRST_COMPLETED)
+    # Neither runs without the other: a host that lost its worker listener should be restarted.
+    clients.should_exit = workers.should_exit = True
+    await asyncio.gather(main_task, side)
+
+
 def run_worker(path: Path) -> int:
     from praxis.host.remote import HostWorker, RemoteConfigError, load_worker_config
+    uvicorn: Any = None
     try:
-        uvicorn = importlib.import_module("uvicorn")
+        config = load_worker_config(path)
+        if not config.lease:
+            uvicorn = importlib.import_module("uvicorn")
+        node = HostWorker(config, os.environ)
     except ImportError:
         print("worker requires an ASGI server: uv run --with uvicorn python -m praxis.host worker ...", file=sys.stderr)
         return 2
-    try:
-        config = load_worker_config(path)
-        node = HostWorker(config, os.environ)
     except RemoteConfigError as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -130,6 +166,12 @@ def run_worker(path: Path) -> int:
     async def serve() -> None:
         await node.register()
         node.start_heartbeats()
+        if config.lease:
+            try:
+                await node.run_leases()
+            finally:
+                await node.stop()
+            return
         settings = _uvicorn_config(uvicorn, node.app(), config.server, lifespan="off")
         try:
             await uvicorn.Server(settings).serve()

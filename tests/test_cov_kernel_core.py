@@ -972,6 +972,7 @@ def test_runtime_commit_guard_verification_errors_proposals_and_context(tmp_path
 
     async def exercise():
         ws = LocalWorkspaces(tmp_path / "ws")
+        decides = {"required_outputs": ["out.txt"]}  # proposals leave a process only when its contract decides
 
         # 1. CommitGuard denies commit -> PARTIAL / remote_generation_fenced
         auth = Authority(execution_defaults=frozenset({"fenced", "ok", "bad_prop", "bad_mem", "good_prop", "corrupt"}))
@@ -994,6 +995,7 @@ def test_runtime_commit_guard_verification_errors_proposals_and_context(tmp_path
                     ".praxis/memory/01.json": b"not-valid-json",
                 }),
                 "good_prop": GuardedExecutor(files={
+                "out.txt": b"data",
                     ".praxis/effects/01.json": json.dumps({
                         "schema": "praxis.effect-proposal",
                         "schema_version": 1,
@@ -1020,7 +1022,7 @@ def test_runtime_commit_guard_verification_errors_proposals_and_context(tmp_path
         canon_dir = tmp_path / "canonical"
         canon_dir.mkdir()
         canonical = CanonicalDirectory(canon_dir)
-        p_commit_err = kernel.create(ProcessSpec("commit-err", "ok"), canonical=canonical)
+        p_commit_err = kernel.create(ProcessSpec("commit-err", "ok", contract={"required_outputs": ["out.txt"]}), canonical=canonical)
         auth.issue(p_commit_err.process_id, Resource.FILESYSTEM, frozenset({"read"}), str(canon_dir))
         kernel.start(p_commit_err.process_id)
         out = await kernel.tasks[p_commit_err.process_id]
@@ -1089,7 +1091,7 @@ def test_runtime_commit_guard_verification_errors_proposals_and_context(tmp_path
         )
 
         # Valid effect proposal with proposal_sink=None -> journaled, proposals() returns it
-        p_good = kernel.create(ProcessSpec("good-prop", "good_prop"))
+        p_good = kernel.create(ProcessSpec("good-prop", "good_prop", contract=decides))
         kernel.start(p_good.process_id)
         await kernel.tasks[p_good.process_id]
         # Add an orphan/mismatched effects.proposed event to cover proposals() filtering branch
@@ -1118,6 +1120,7 @@ def test_runtime_commit_guard_verification_errors_proposals_and_context(tmp_path
             ProcessRecords(tmp_path / "rec2"),
             LocalWorkspaces(tmp_path / "ws2"),
             {"good_prop": GuardedExecutor(files={
+                "out.txt": b"data",
                 ".praxis/effects/01.json": json.dumps({
                     "schema": "praxis.effect-proposal",
                     "schema_version": 1,
@@ -1129,7 +1132,7 @@ def test_runtime_commit_guard_verification_errors_proposals_and_context(tmp_path
             authority=Authority(execution_defaults=frozenset({"good_prop"})),
             proposal_sink=FailingSink(),
         )
-        p_sink = kernel_sink.create(ProcessSpec("sink", "good_prop"))
+        p_sink = kernel_sink.create(ProcessSpec("sink", "good_prop", contract=decides))
         kernel_sink.start(p_sink.process_id)
         await kernel_sink.tasks[p_sink.process_id]
         assert any(e.type == "effects.staging_failed" for e in kernel_sink.events if e.process_id == p_sink.process_id)

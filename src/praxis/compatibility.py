@@ -15,7 +15,10 @@ _COMPONENTS = (
     "plan",
     "worker",
 )
-VERSIONS = MappingProxyType({comp: frozenset({1}) for comp in _COMPONENTS})
+VERSIONS = MappingProxyType({
+    **{comp: frozenset({1}) for comp in _COMPONENTS},
+    "effect": frozenset({1, 2}), "process_graph": frozenset({2}), "receipt": frozenset({2}),
+})
 _IDENT_RE = re.compile(r"[A-Za-z0-9_.:/-]{1,100}")
 
 

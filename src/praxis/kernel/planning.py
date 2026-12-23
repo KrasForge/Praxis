@@ -44,6 +44,8 @@ def _load_plan_from_snapshot(kernel: Kernel, process_id: str, snapshot_id: str) 
 
 
 class PlanMaterializer:
+    record_event = "plan.materialized"
+
     def __init__(
         self,
         kernel: Kernel,
@@ -79,7 +81,7 @@ class PlanMaterializer:
 
     def materialized(self, process_id: str) -> dict[str, Any] | None:
         for ev in reversed(self.kernel.events):
-            if ev.process_id == process_id and ev.type == "plan.materialized":
+            if ev.process_id == process_id and ev.type == self.record_event:
                 return dict(ev.payload)
         return None
 
@@ -174,6 +176,6 @@ class PlanMaterializer:
         return done
 
     async def recover(self) -> None:
-        roots = sorted({ev.process_id for ev in self.kernel.events if ev.type == "plan.materialized"})
+        roots = sorted({ev.process_id for ev in self.kernel.events if ev.type == self.record_event})
         for pid in roots:
             await self.advance(pid)

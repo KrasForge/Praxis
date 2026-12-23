@@ -165,6 +165,85 @@ class Client:
     async def reconcile_effect(self, process_id: str, attempt_id: str, effect_id: str) -> EffectApplication:
         return await self._effect_call(process_id, effect_id, "reconcile", {"attempt_id": attempt_id})
 
+    async def compensate_effect(
+        self, process_id: str, attempt_id: str, effect_id: str, version: int, *, reason: str
+    ) -> EffectApplication:
+        body = {"attempt_id": attempt_id, "version": version, "reason": reason}
+        return await self._effect_call(process_id, effect_id, "compensate", body)
+
+    async def approve_effect(
+        self, process_id: str, attempt_id: str, effect_id: str, version: int, *, reason: str, approved: bool = True
+    ) -> dict[str, Any]:
+        """Decide a pending effect; ``approved=False`` denies it. Returns the effect as decided."""
+        def parse(d: dict[str, Any]) -> dict[str, Any]:
+            effect = _field(d, "effect", dict)
+            if effect.get("effect_id") != effect_id:
+                raise ValueError
+            return effect
+
+        body = {"effect_id": effect_id, "version": version, "approved": approved, "attempt_id": attempt_id, "reason": reason}
+        return await self._call("POST", f"{process_path(process_id)}/approvals", body, parse=parse)
+
+    async def submit_graph(self, document: dict[str, Any], *, idempotency_key: str | None = None) -> dict[str, Any]:
+        def parse(d: dict[str, Any]) -> dict[str, Any]:
+            _field(d, "graph_id", str)
+            _field(d, "nodes", dict)
+            _field(d, "duplicate", bool)
+            return d
+
+        hdrs = None if idempotency_key is None else {"Idempotency-Key": idempotency_key}
+        return await self._call("POST", "/v1/graphs", document, hdrs, parse=parse)
+
+    async def graph(self, graph_id: str) -> dict[str, Any]:
+        def parse(d: dict[str, Any]) -> dict[str, Any]:
+            if d["graph_id"] != graph_id:
+                raise ValueError
+            _field(d, "nodes", dict)
+            return d
+
+        return await self._call("GET", f"/v1/graphs/{quote(graph_id, safe='')}", parse=parse)
+
+    async def receipt(self, process_id: str) -> dict[str, Any]:
+        """The signed receipt. ``praxis.kernel.receipts.verify`` checks it against a public key you trust."""
+        return await self._call("GET", f"{process_path(process_id)}/receipt", process_id=process_id, parse=dict)
+
+    async def receipt_key(self) -> dict[str, Any]:
+        return await self._call("GET", "/v1/receipt-key", parse=dict)
+
+    async def claim_lease(self, worker_id: str, worker_generation: int, executors: list[str]) -> dict[str, Any] | None:
+        """Take the oldest work for one of these executors. Needs the credential of a registered worker."""
+        body = {
+            "operation": "claim", "worker_id": worker_id, "worker_generation": worker_generation,
+            "executors": executors, "protocol_version": 1,
+        }
+
+        def parse(d: dict[str, Any]) -> dict[str, Any] | None:
+            if d["lease"] is None:
+                return None
+            lease = _field(d, "lease", dict)
+            _field(lease, "process_id", str)
+            _field(lease, "generation", int)
+            return lease
+
+        return await self._call("POST", "/v1/worker", body, parse=parse)
+
+    async def renew_lease(self, worker_id: str, worker_generation: int, process_id: str, generation: int) -> float:
+        body = {
+            "operation": "renew", "worker_id": worker_id, "worker_generation": worker_generation,
+            "process_id": process_id, "generation": generation,
+        }
+        return await self._call("POST", "/v1/worker", body, parse=lambda d: float(d["expires_at"]))
+
+    async def complete_lease(
+        self, worker_id: str, worker_generation: int, process_id: str, generation: int, result: dict[str, Any]
+    ) -> bool:
+        """Hand in ``outcome`` and ``workspace``. A lease that was lost raises ``stale_generation`` (409)."""
+        body = {
+            "operation": "complete", "worker_id": worker_id, "worker_generation": worker_generation,
+            "process_id": process_id, "generation": generation, "result": result,
+        }
+        return await self._call("POST", "/v1/worker", body, parse=lambda d: _field(d, "accepted", bool))
+
     async def _effect_call(
         self,
         process_id: str,
@@ -205,9 +284,18 @@ class Client:
         )
 
     async def events(self, process_id: str, *, after: int = 0, tree: bool = False) -> AsyncIterator[StoredEvent]:
+        url = f"{process_path(process_id)}/events?after={after}&tree={'true' if tree else 'false'}"
+        async for entry in self._events(url, after, None if tree else process_id):
+            yield entry
+
+    async def all_events(self, *, after: int = 0) -> AsyncIterator[StoredEvent]:
+        """Every event the caller may see. The stream has no end; go on from the last cursor after a break."""
+        async for entry in self._events(f"/v1/events?after={after}", after, None):
+            yield entry
+
+    async def _events(self, url: str, after: int, only: str | None) -> AsyncIterator[StoredEvent]:
         if type(after) is not int or after < 0:
             raise ValueError("invalid_event_cursor")
-        url = f"{process_path(process_id)}/events?after={after}&tree={'true' if tree else 'false'}"
         seen = after
         async for item in self.transport.stream(url):
             try:
@@ -215,7 +303,7 @@ class Client:
                     raise ValueError
                 cur = _field(item, "cursor", int)
                 ev = Event.from_json(json.dumps(item["event"], allow_nan=False))
-                if cur <= seen or (not tree and ev.process_id != process_id):
+                if cur <= seen or (only is not None and ev.process_id != only):
                     raise ValueError
             except (KeyError, TypeError, ValueError):
                 raise TransportError("invalid_event_stream") from None

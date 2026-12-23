@@ -8,6 +8,7 @@ import sys
 _DEFAULT_ROOTS = (Path("/usr"), Path("/bin"), Path("/lib"), Path("/lib64"), Path(sys.base_prefix))
 _SANDBOX_FLAGS = ("--unshare-all", "--die-with-parent", "--cap-drop", "ALL")
 _MAX_SYMLINK_HOPS = 40
+EGRESS_MOUNT = "/run/praxis-egress"
 
 
 def _resolve_interpreter(executable: str) -> str:
@@ -35,7 +36,10 @@ class LinuxIsolation:
     # Host-configured read-only runtime mounts; never derived from untrusted argv.
     runtime_roots: tuple[Path, ...] = _DEFAULT_ROOTS
 
-    def command(self, argv: list[str], workspace: Path) -> list[str]:
+    def command(
+        self, argv: list[str], workspace: Path, *, readable: tuple[Path, ...] = (), egress: Path | None = None
+    ) -> list[str]:
+        """``readable`` are granted host paths, shown read-only. ``egress`` is the directory of an egress proxy."""
         bwrap_bin = shutil.which("bwrap")
         if sys.platform != "linux" or bwrap_bin is None:
             raise ValueError("isolation_unavailable")
@@ -57,8 +61,16 @@ class LinuxIsolation:
             if entry != target:
                 cmd.extend(("--symlink", target_text, str(entry)))
 
+        cmd.extend(("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"))
+        for path in readable:
+            # A link could lead outside the granted scope, so only a real path is bound.
+            if not path.exists() or path != path.resolve() or _conflicts_with_workspace(path, workspace):
+                raise ValueError("unsafe_readable_mount")
+            cmd.extend(("--ro-bind", str(path), str(path)))
+        if egress is not None:
+            cmd.extend(("--ro-bind", str(egress), EGRESS_MOUNT))
         ws_text = str(workspace)
-        cmd.extend(("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", ws_text, ws_text, "--chdir", ws_text, "--"))
+        cmd.extend(("--bind", ws_text, ws_text, "--chdir", ws_text, "--"))
         cmd.append(_resolve_interpreter(argv[0]))
         cmd.extend(argv[1:])
         return cmd

@@ -45,7 +45,7 @@ def test_parallel_candidate_isolation(tmp_path):
         speculation = Speculation(kernel)
         specs = tuple(ProcessSpec("variant", "local", inputs={"argv": [sys.executable, "-c",
             f"from pathlib import Path; Path('answer').write_text('{i}')"]},
-            budget={"wall_milliseconds": 1000}) for i in range(2))
+            contract={"required_outputs": ["answer"]}, budget={"wall_milliseconds": 1000}) for i in range(2))
         group = speculation.fork(parent.process_id, "same objective", specs, canonical=canonical)
         for candidate in group.candidates:
             authority.issue(candidate.process_id, Resource.FILESYSTEM, frozenset({"read", "write"}), str(canonical.root))
