@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:8ccc3c54d73ae6e9ae6fd55e0b82ac2e6099e90259aa39610c7a55dca356f978",
+  "claims": [
+    {
+      "id": "claim_4fbcfe3962484c80afcc08a8f5607a17",
+      "statement": "Praxis requires Python 3.11 or newer and declares no runtime dependencies.",
+      "evidence": [
+        {
+          "resource": "repo://pyproject.toml#L5-L14",
+          "version": "repo-lines-v1:sha256:fbc1c5fc0be29b1751865c9696618a3277ccddf9f7006e83057d2f34c5f37bab:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcwMmE4MWMzODM2ZWRlZjJkMGJhMTFkMjM1M2ZiNmRhYmM3NzcxNTBhN2NhODNlYTBkOWU5YTcwMzEzZmVhYmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZlMDhlYjBhMmYwYTBiOTQ2NTY3NmI0NjRjY2UzZTgwYjA5N2ZjMzlkZjk2NzBhNmZmMWUzODUxOTAzOGIxNDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY1NTRhNTdjN2UwZjA4NjcwMzI1ODY3Yjk2NjcwMTAxNjJjNWY5ZDljN2NhYTA2N2RiYmI5OTExZTIyNjM0MTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFjODk2N2Q0ODM0OGUwZTQwMDNhNjU1NTU1ZjRiODVjMGZmODQzODcxNTc3MDc1NzI3ZDdiZGVlYTIyZmYzMzMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_f921ca32dc0f41a3bddcbcd8c1c956df",
+      "statement": "praxis run executes a spec locally with a command validator and can publish to a canonical directory.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/commands.py#L134-L169",
+          "version": "repo-lines-v1:sha256:b7e8331c2e5d0743eb7bc3cd4dd84b5aefa79a30cec5a21af61cc27b260b676d:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxODdhMmM2MmQyMzBhNDNlOWQyMWM0ODMxYjA3YzVjMjNiMzlmMTAxYjJkYjY3ZDU2OTJlNWI2MmVlMTlkYjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkzMTllYzE3ZDMxODk4YmU1YzJlOTI1MTMzMDlmYTY2ZmY5MzM0OWY3MzJmYzlkYTE5NDUyM2RmYTgxZDRhNjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU5ZTc5ZDY0MWYzZDg1OWZiYTJiN2Q3ZjUxM2I5MjQ0MTExZTk3OWI0MzgyZTBhYzg4MDA2OGFkNGNjODAyNTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRmZmRjMzEzYzhiZDhmYzgwZTBlNWU0OGFjN2Y5NGIxYzhlMWFlN2I0NzUyODgzYzYxZjU0OGM2MzZjOTQ5OTQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_7b94856492ce4b089d02c1a2ad800e6d",
+      "statement": "The host registers the plan and noesis-bundle validators, configured remote validators and, with Logos, the proof validator, but no command validator.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/host/app.py#L848-L856",
+          "version": "repo-lines-v1:sha256:4abf1bcf4c9cbbe43f139874464e522b4e681417612aa9bbb46ae6f05e48ed56:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjJiNmM1Zjk4MDg1NjAyZDllNDY3ZTAwZDlhYThhNWZmOTNmMmJmZmE1NzljYTBlOTFlN2VhYTc5MzkyZTlmMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMGQzYzhlNDcyMGY3NDA4Y2EwNjIwZThkM2NiOGEzOWU5ZjZjNTJjZWQ3NjUxNzA0NDFiOTNkZWJhOTNkZTBhZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODRjMDY5ZDQ3ZGY5NTMwY2NmYWQxMDg2OTJiNGVlMmRjZDQxOWJjMDYwY2JhZmM0ZTAyM2FmN2QyZGIxYTMyNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDhkNTc1Yjg4ZWI5ZGRlZTY3MmFlZDk5M2Y4ZTYwMDcxYmI2YWM1YWE2YzE1MDhjZGVkMjU5YTFmMjZkZTdmMCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_eed824687d0b4517854ff62423dfa16d",
+      "statement": "Rejected output is stored in a quarantine directory named after the attempt.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/workspaces/quarantine.py#L17-L48",
+          "version": "repo-lines-v1:sha256:1bccff08e7895b34cad83ecb23350fd9e97763afb83df92b54cc901f0217f8a7:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjMjE5MDUwMmI0ZTI5ZjVjMGM5MGYwYjUxYmU4OGQwNTg0ZTc2YjE2NmRmZDgwMWRiYzI1ZTY2OWM4NWZhODkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjOTVjMTkyMTZlZTA0MDIzYzhjYmQwY2NjNGE2YzBhZGVjNzA1OTM1YzFlMzQ2YWM2ZjVjYWQzZGNhMjZjYzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3Yjg3MTEzOGE0ZWExZjc4ODQ2ODJjOGY1NDVlNTNiZmE1M2E0YWJmMWM5NTY4MDQ3NzQwYTQwZWJiNzBjMWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY0NDk4NWQ2YmZiYzFmMGZjZTg2NDdkZTA1MzE2MDAyZGE0MTc1NTY5MmU0NDZiNGIwYzIwNWVlMGIzMTc5N2IifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_9bc3ffa42e1e4cadabee73d64b95021b",
+      "statement": "praxis init writes a configuration with the local executor on 127.0.0.1:8443 and a token file.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/commands.py#L100-L122",
+          "version": "repo-lines-v1:sha256:c76e5a5aee4a9b2865531a97d16717205bc35fdeb5491ecadff5722a8a5dabf2:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVmOTI3NGQ4MjM2ZjI0OTA5NmM4ZmJmOWQ5MmMzYzdiYmZhZTMxZjgxYTEyY2VhYjBjMDdkOWU1NGQzOWM3ZGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE2MjMzYjNmZmVhMzJhMjNkZjUzMDY1MzQzNDhmMmRlZTc3NmE1YTZmNzRmYjUzMzE3NWRkYzUzOWE4ZmU0NjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJmNDE5YzRjYWYyY2E1M2IxMDExZjExNzJiYWM0MWM3ODNhMDY2NTkwNWI2M2ZiYjg5ZDFiNzMwZTExNmM3NzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIwZjIzZmVhNjIwMmExYWNlN2QwOTc5YWM0NjI5ZGY0ODU2NWIwZGEwY2ExODFlM2UwZDRiNGE1ZTQ1NWE1NTYifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-23T21:37:35.345Z"
+  }
+}

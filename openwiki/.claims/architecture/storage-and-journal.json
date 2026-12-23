@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:806e4d957969dac698361e62770cd9eeeda0c469c45e71e3375a96cf8a165fbb",
+  "claims": [
+    {
+      "id": "claim_4c4a0c1c0bdb4d6d9983dfb8a1cb9e6f",
+      "statement": "The store uses write-ahead logging, full synchronisation and foreign keys.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/storage/sqlite.py#L93-L98",
+          "version": "repo-lines-v1:sha256:685a9cacd47cfbc24e2cae335a590b99be09547fa7997dfc644cec161de3e3bc:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjU2OWNiMDkyODBlZTA3ODE5NDVlNDhkNDA0MWJkMmRmYWFlNjkxYWQyZWFiZjVkM2NiYTA4NDZjNzIxNmNhYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjgxZjU2NWQ1MDMyNjJlYjNkNmQ2MTY2MTZiMGJmNzEyZWI3MjM5MDVkMDY1ZmUxZmI0NzA3NGQwN2IzNDcxMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDA0MjI3ZDQ4NjRmZGU0MjAxNjRjNDU3NTljYmFlNzEwNzA0ZjZmMGRlZWNhNTlkZTA5NDc0MGQ2YmY4NzhlZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODg3NjE0YzA0ZmMwYjAzMzM5ZThjNTRlYjhhMWRlMjQwZWRmZjQ1MmM2ZjQyZWQyMTM1ZjBjM2I1MTRmOWVkNCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_d4934e34175843a3b2febcd5654dba4a",
+      "statement": "A process and its events are saved in one transaction, and an event ID with a different body is a conflict.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/storage/sqlite.py#L153-L167",
+          "version": "repo-lines-v1:sha256:59e2b295f6f9ad8ce8d4249cbc38a9245fc08b87fba424d2077b1c1b00a7b4d9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5NDRhNTk0YWQxODI1YzRlNTliZGVkYzRjMjg0OTZjZTgxMDBjOGFkM2ZmMDAyNmUxMTRlN2M2M2NjY2ZjODciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE3NmYwNGY0ZjMxZjU0MTYwMGE3YmI4NzY3ZTFmZjg0YmVmOTViY2IyNjE0N2FhODkxYTQ1YmVjZTQ2MTM3NjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjViMWU1MWNiMjBhMWUwNTY0NTkxMTg0MGY4NzViNGFiZDJkMzIzODgzNTE2ODc2YzJkOWMxYjY4MmI3YTQzMzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY3NTBlOWUyNmMzOTg3MzEyNWYxZmQwMTg5Zjk4ZDc2YjczZDYzNzA5ZGZjMmY4NmEzZGIzZTg1YTdjYzY4MGQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_24045324df5040fd928b93dd033efe71",
+      "statement": "Nested transactions are savepoints inside the outermost transaction.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/storage/sqlite.py#L105-L151",
+          "version": "repo-lines-v1:sha256:403e09ef39cf2928b5c5df84501fab61c26845a2edaf50bea4d4bfe144a351c3:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1NjdlYTcxNTM5ZmEwOTRhYmNlNmU3MWU3ZGFlYTllZjQyMTg5YmQ3ZmE5MjExOTZiN2VlYjFkMzY4YmQ5M2MiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzZDg3OWY0ZGY5MzQ2MjFlMDg3ODlkMjIxYWM3NjY4MWQ4M2FhMzAzYzJkMTNjNjdhNGNhOTE4MTRiY2I5MWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI2NzFmMGU4ODIwNmQ2YzEwMzU1MjE5Mzk5ZTE0ZWQ1ZDVjMDVlMzY5N2RjNmIyMjA5OWFlZjk4YTI3ZDMyMTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJkNWVmOWY1YjRlNTQzZmY3ODYwMjY5NWFjYTRiNmQ5MjU2ZGVmMWI5N2NiZWM0Njg5YjA4Y2VmZWI4ODdiOTgifQ"
+        },
+        {
+          "resource": "repo://src/praxis/storage/sqlite.py#L33-L50",
+          "version": "repo-lines-v1:sha256:4f357f37f7d090b94017b4c09d21ae672a52cdf2c149b62569b819733824e797:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2NzIzYjhmYzNhOGY4Mjc3ZGIzNzZiODJiODdlZWJkMGQ3ZmI4OGFhMGFlNDFmZGZlYzMyZDJiNzk0NzlmOGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2ZmI0OTNiOTdmMmM2ZDQ4NzJmOGQwOGU5YjViOGVkZmYyZDQ1NDYwYTVmMzc5NjQ3NzgwZGNmOGEyNjJhNTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE5OGIwNjNkOWI0N2U2NTM3OTYyNTU3MmNjZTE5NzY2OWQ1NzY3ZTEyYzE4YmUwNzU2NTJiOGNkOTgxY2U4ZDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyYjM5ZWI5ZDUzZThlZDZjNGNjMGI3ZTQ0NWViZTBlYTE3OTkxZDBiMmM0MWRiZjZmMWJjZjVmZGMyMjg5ZWUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_09af2998b5284e7ea420395de15f8bf3",
+      "statement": "Issuing a generation tombstones the earlier ones in the same transaction.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/storage/generations.py#L30-L43",
+          "version": "repo-lines-v1:sha256:0f94da7ab82c1a60fdafd7731896c444e6fdf887e2f25a1fa13b3afa4095fa77:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI2YTlhMGM0NzE2ZTQyYzc3ZmE0OGFhMjM5MzNhMDE1NTQ3OWU2YWQ5YzVkZWUxNTRjN2NiZDM1NDU5ZTkzN2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5ZTE1OGQ0NTEwNzc3Y2U4ZDM4ZWQ0MDFkN2Y1NTJhN2MwY2FiODI4M2U4YTliMDIwZmY1MTViZDg4ZDVmY2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY1ZmRkZTQyNTI3NTQxMWZmNDY3ZWUzNTI4Nzc0MTdmNzdkZjI2ZTFkM2ZmNjI2MjZiYzQxZTIzZGQ4OGNmNzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVhMzg3NzFiNTJlNmQwZWM0Mjk5MmM5YTc2MDE0MjYwZDJiNzM5MzRhYzgxODg3MjY5NGEwZDNhYzM5YzlmZWQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_d7612b34af2f4707a80153ef228db8d4",
+      "statement": "A unique index allows only one generation per process that is not tombstoned.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/storage/migrations.py#L40-L52",
+          "version": "repo-lines-v1:sha256:7a158640d5c86d902bac7e82a55e7ce74c9a7b4641f1791686e23d3e51f5423d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ3MTg1YTc1NjFkMGNhYjNlNDQxOWQyOGIzYjEzNTc0YThiM2NkNTBkYjNlODVhZjFjNmViOWNiNGE5NDYzYWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhZmJhMDUyN2MzOTUzYzRiNmUwZTViNTczOWJhODM2MTJmODA1M2JjZGM5NDY2NzMwMTkzY2QxZDU5MGI0MDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI4ZTc2OTQwMGZlZmMyOTk1YmIzMTE5MzYzYTVkODdjOTQ0MWRjNjU5NWIxOTYzNjVmNTUwYmNkMWUxYWExMGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEwMzE1YzllMjhkZWRjMDg2M2YwMTFmZDZlYjQ4OTUwZmIyMzYyYTA5ZWMzYjhlNWNmMmVhNzhiNTA2ZDUxMDQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_abbb9429c6cd413c995a7279ded78d4f",
+      "statement": "Before an older store is upgraded, a verified backup is written; a failed backup stops the upgrade.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/storage/sqlite.py#L63-L85",
+          "version": "repo-lines-v1:sha256:f8e2fcdc626a9af68ed66871d3dac29052e0e1b7197b2eaeff7b3c91db824c10:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFiNWViMTI0NDUwYzJmMzk1ODAxNDgxMDUxZTFkM2FjYmMxNGFlN2ZkMzc1Mzg2ZWNlOTYyNDRlMzc2MWJkNmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjOTVjMTkyMTZlZTA0MDIzYzhjYmQwY2NjNGE2YzBhZGVjNzA1OTM1YzFlMzQ2YWM2ZjVjYWQzZGNhMjZjYzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyYzc1NWYyMjkxZDBiNDBkZGEwNTdiZTExYzhiMGYzN2ZmZWQ0MzQxNzlmY2ZlYzk3NTM2MDNmOTM4YjY5NWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjljOGFiNWVhNjhjNTg5MGU2NDM4MGM0NDE0NDlmMzM3ZTg0ZjYxYmVhZTEwOTBjNzEzZGE5MDc0YTUwYmY2MmQifQ"
+        },
+        {
+          "resource": "repo://src/praxis/storage/sqlite.py#L92-L102",
+          "version": "repo-lines-v1:sha256:54766fc9f737fbe471aa21f5298c7029d71ac5d93ecb1a1938400ad20422aa60:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmOTZjYTZkMzRmZjI5NmY3ZWEwNTNiODEwZTc0YzlkYWU2NjVmMGQ0MWM5MTYzMzJlOGU3ODE0MzE5OWQ1NTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxZTA3NTE1ZGI2MDg5YWY5OTM4OWU3ZGUzOWY3NzNmMGU3ZTEzZjc3MTcxNzY3MDk0YmY5YWJjODI0ZmU1NzIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUyZDlhYzE1ZmJlMjliZTQyODU5MzNkOGY0OWY1NzI1OTljODY0YjY3ODlkZTc2MjhkNTIyOTIyOWVlODViZTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU3Zjc4YzkzYzUxMmFjOGNlYmY3YTVjOGYwNDhmYzM1MTAyYjI4YTI3Y2VlOTdiZTFlYTY2OWM2ZjAzYjE3Y2MifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_5d89367a734d41a1b99041e8eb40165c",
+      "statement": "Migrations run in one transaction, and a store with a newer layout is refused.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/storage/migrations.py#L62-L89",
+          "version": "repo-lines-v1:sha256:f8b71e8faf58dc6e6c91b5d619d4bd3a9725d564d53a056942bf3567af72044f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY1NDRkZDI4NWU5MDlkOGU5NzQ4MDM5OWI4ODA4NjEwZmY2ZDA2OTQ5YjI3MWViZjkyOGFmZWJmZDI0MzRhMTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjOTVjMTkyMTZlZTA0MDIzYzhjYmQwY2NjNGE2YzBhZGVjNzA1OTM1YzFlMzQ2YWM2ZjVjYWQzZGNhMjZjYzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMxNzY5NDk4MjdmY2FkNWRjNDJhMjQzZThkM2Q3YTJhODg1Njc0NmJkYjhhNWU1Mzg3ZjJmZjZjZmQ4MjExY2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_3022ce7ed6b647a7b73673e18507c1aa",
+      "statement": "Process graphs and receipts are version 2, effects are version 1 or 2, and the other listed documents are version 1.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/compatibility.py#L5-L21",
+          "version": "repo-lines-v1:sha256:240a237ee380c9ce777de93f9950f427a46bfe34138b7ae55ba4be82479b4421:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYzNDFkNTMzOTAxNGVlNGYzNzE2OTFhN2FkZWE1ODVmMmU1MTM1NTNhZmU4NzhhYWIyZThlOWMyNmY5NjNjMmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1ODBiNzY1MThkYWU5NzlmYWViZDAyMzY3YTI5MjkyYTUwZDk3NjA5MjI1MWEzOGE2Y2UzMDg4MGJhNDI4MjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJhZjdhNGQ0MjZjNjFkOGQ0MTAzODUwMjBmODg0YjVlNjBkNTQ4MWNlNmQxNTAxYWUxNjEzNDMxZDUyMTg5MzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE4NTExNzBlYzBmOWQwNTA0YzhiYmJlOGNlYjUxYjljMDNkN2QxNTYwM2UzNmQxNGE1MThhNTZmMWVhMDkyOWIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_cf617bbdbf4a419eb03233a7e86d9007",
+      "statement": "An effect moves to schema version 2 when it enters a compensation state.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/effects.py#L120-L124",
+          "version": "repo-lines-v1:sha256:adc9646a5cd735fd77d1557667fd76e4f5d513c4eee9ff52fa4b8c500c086f1f:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2I4MTRhNzU1OTcwMTc2NTU5YjA2ZmQ1MDNkMGQwOWM1NWMyNDMzOWQwMDY5Y2ZkOTA0MTZhMmIzNDcxYTY1NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2Q2ZDhkNGM3MzA3MzBjY2QxNDhiNDhjYzFkM2ZiMDdkOTM3M2VhNjk4MDRjMTg4N2IxNDgyMDI1NTZlNDZkMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjM5ZTEzMzIyZDBlMDFiOTk0NzA2OTU3OThkZWI2Yjg3M2I2MWY3NDQxZGUxMTVmYWUzN2ViOTViMzBkZjEzOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTdjYjdmNTg2NjIxMDk2ZWRmZDRhZTYzM2U4OTJlZjU4YTllNTAyMTVmNTkzMTM5M2QxMjljMmM3NTcyMzBiYyJ9"
+        },
+        {
+          "resource": "repo://src/praxis/kernel/effects.py#L43-L44",
+          "version": "repo-lines-v1:sha256:ed2580f7d29553c5991b76b219ce8466a5ed0ee5021277726cd02367e379302e:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDQyZGQwYzVjMTczOTE0MWI3MWVlMjhkNTJiZjk0MDhkYjlhYzhiZjg3NTAxMDhhZDg3YmVlM2U5MTE3NGNkMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzU4MzRlODM4Njc1MmQwNDRlZGI1NTc3ZGM2OGZkNWQ2MGNhNDQ5Yzg5NzY3ZWYzNWI4MWYwZjQwNTliZjgyNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmViYjc0NTM1MGQ5NDIzZWM0Zjk3YmE1MTRhOTI3ZmIxMzEyODUwN2ZiMzYzYjY5OGZlYzlmZmE0OGQ3NDgwYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmIyM2U3YTViNjkxZTBhOTJiNGI0MTY5Y2M3MDc0NDZiODQ5YWM5NmJhZDM4ZGNmZGM2MjFkNTMyMWZjNzU5MiJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-23T21:37:35.345Z"
+  }
+}

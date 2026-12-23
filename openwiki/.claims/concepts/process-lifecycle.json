@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:12b001e918d334cd7b80c87403fdb03c365bdca687bcff28e72340e4f2299692",
+  "claims": [
+    {
+      "id": "claim_62e9e385ec1d455fa105e53d35440442",
+      "statement": "Terminal states have no outgoing transitions; a retry starts a new attempt from failed or cancelled at pending with a fresh attempt ID.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/lifecycle.py#L16-L25",
+          "version": "repo-lines-v1:sha256:896e51ad272378a24b5b5d8b2b0ea3402bb84e44dcb5e6331d1a0a80208b98bb:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgwOGVlNTc5M2FjYmE0NjcxM2ZlZjc2OTViNjZlOWZlYmY2MDZmYzkwMGVjNmNjNDEwODY0MmJhMmViMmMwZGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhZmJhMDUyN2MzOTUzYzRiNmUwZTViNTczOWJhODM2MTJmODA1M2JjZGM5NDY2NzMwMTkzY2QxZDU5MGI0MDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUxOTBkNTU4ODA3YzUyMzU0NzFlMDk3MDdiZGFmOTQxODhjZGRkYmI5NjJlN2ZlNzU1MGZkNmIyYTlkYTk1NTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk4NzFiZTMyMGE4M2FiOGQwODdhNTBhNzhhOGVlZGYxYzBiMzFjYTMxNjhmNGI0YzE1NmExYTA0MDc4ZDRmYjMifQ"
+        },
+        {
+          "resource": "repo://src/praxis/kernel/process.py#L38-L48",
+          "version": "repo-lines-v1:sha256:4ce3a26468fdb1265d5475b1eac1b7250ed6576679f7f574557f067d6e766395:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlNGZiYzc1ZWNkYzY3ZjU1YjllOThkM2IxZDNmODJlOGU0MzM4NGQ4OGZiOGU0NWU2YzYxNzM4OTNmNjAxNjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2ZGExZDZmZDAzMmZkMzlmZDkyN2NjNThkYzI0ZGNhM2VjNzg0NjgxZDI2YjYzYmNhYTIxNTdlYzMxZTZkNTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMwNmYwMTBkMmY4MGRiOTYzZDBmZTE3OTVmNTRlNGY4ZmIyNjM2ZDBlNzk2ZmQ2YTNmMzRmOGQ3MmFlNTNmMWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIzYzI2ZmY3NjYwNDJlNjcyN2VkMmE3NmIxNWUzMzVhOTIzOTljOGJjNDg4NWI2N2I2Zjg2N2QyMGIxZDg2OWMifQ"
+        },
+        {
+          "resource": "repo://src/praxis/kernel/process.py#L84-L88",
+          "version": "repo-lines-v1:sha256:e86560fc762661aee02f903e9c3303645a9b62b703a8e978606e39d5e5e9ad6d:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjdmMjU1YjY2NTUwOTc5YjkzMzZlMjdmNmE5MWY0YmRlNGEyMmY4ZjdmYTI4YjI3YjhmYWFkODdlYTlmYjNkYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTMxYmJiM2EyNTY1YWU3MmFkZGJkNGRkZTM5NTAwZTIyMjRhYWU3MjZhMmU5NWFkZWIyZmYxZjQxOGViYTVhOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2Q3MWE4ZWQ3YWQ2YTE2M2RmOWU3MzUyZDEzNWJiODJhYmE2YjVmNjcxOWUxMGY4MzdkMGYxMjQ4NGYxOTFiYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZmU0MDNkN2ZlNjY5YWJkNjM0YzFmNDM0MTkwNmRhMTU0OWUwNmIxZmM4YTkxNDM1NDkxNzFlOGExMWRkYmZmOCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_19a770c66ff14f19b34841128797e5b8",
+      "statement": "An executor that does not advertise cancel is refused when a wall limit applies, and one without resource reporting is refused when another limit is set.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L295-L310",
+          "version": "repo-lines-v1:sha256:7bb52f233f92dc455a971a3ca129eed52cad14e1ac4882d424010c8e12976bb1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4NzU4ZjQ1YzIxMzcyMjAxYjFlZTE4N2RmYzliZjc2OWRjZDg0MWU4NWI0MGVkZjcyZTUyOTIxZjMzNTkzOGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlN2M5NTdiY2I0NGZiNjczYzk4YjAwNTBhNzVkMzgwODJkYjgxZDkxOGRlMzEzYTNmMDdjMTIzNTMwNmQ3ZWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQyNGY4MzE5MWU0MDhmZTBmMmQzZGJjOTBkOWE3YWI4OTRkNzJkYmQ1ZDY3ZDYzOTJiYjMzODZmNjgyM2FjNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjExZmRkMGU0MmViNjk0ZjVlY2Y1MjM1M2NjNzQxYmQzMjZmMTAzZjNjNjZjNjVlMTczYWU1ZWYxZDBiNDdlMDQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_bef0ff62ac9f42679032598bf42c3b6e",
+      "statement": "A retry is blocked when the journal of the process or its descendants shows a commit, an effect that is not replay-safe, or an unsettled remote dispatch.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L114-L131",
+          "version": "repo-lines-v1:sha256:c5aa6c19f8e9c360c6c102fc661659b3a0cd98d6d694e09d73394660b69b50dc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyYmEzMjI2NGU5NzBmMjhlNTE1YTIzMjM1NzZhOTJhZTMwMzAwY2NkNjMzODlkMmIyOTNjMjlhMzQ2NTZmMzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkMTM1ZjU5ZmY1N2JhNTQ5NDFjMWNmZWUwZWM1MzJmZTRhNDIyNTExZjBhMTc1YTJlYTIzZjgxY2ViZjgyNzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU2OTQ3NzNiYmQ1YjI0NmVhYTQzY2JlOTAwOTBiNzk4YjQ5YWJlNGVmYzY3YmE3YTM2YTY2NTgwY2FkZDU3OGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ1NzIzZWFlNGRhZTI5NTljOTE5Y2RmMjYzMjkzZjU0YTdkYzNkMzlkMDgxMzgyMTJkMjcyYjU1NjZlNGRlY2MifQ"
+        },
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L723-L766",
+          "version": "repo-lines-v1:sha256:7c215cf673bc4dc23fbe88a3407d2f4e3d70851c067e211e16e342a55aa0f6de:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxYzM1OTczNTk3MWIwOGEzZTM1ODhlYzY4MDhmODMyMTY3MGE0ZTQ1OWVhYmUzZDkxNWNiYWYzMWQ4ZDRiOWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzZmZiYzU3NWUyODEyMjQ3NjZmMDk1OGQ3ZjlmOWIyMGEyMGVmNTM1ODU5MmYzOGU3NGY4NjBkNGJmOGYwNGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI4ZGE3Yzc0MzBlMjM5MzYxN2M4NzczNjkzMWIzZmFkMDAwYzJhODgyZGM3YmJlMzhkNWUyYTNlZTVkNTg2NGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRjOWVlNDhhNjQxYTIzMjBlNjYwNTk2Yzg5MmJhNTc2ZDFjYmI2ODU4YmNiYTc0MzFmNmZiMzdkMjdmMTcwMmEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_730f9a5372ae4ad49ad0853a5ac5622b",
+      "statement": "By default a retry policy allows three attempts.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/retry.py#L10-L14",
+          "version": "repo-lines-v1:sha256:f24296ce606a186d5f5e6123a34e6631463ac5d23a4613beb9dae0236e49b3f3:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjY5YTEzOTc1YzI1NmVjODMyMGUyMDE2MDgzYzk2ZGY2MzdjYTNkMzViZWJkZTIzMTRiZWUzYTQ3MTFiNTZjYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTJiMWE3YjZhYjI0ODg2ZWIxOTlmMjk2N2ViNjZkYzdjZTVkNjAwZGEzMjNkYzc3YzE2MmYxODcxZDRiNTg3OCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDNjMDQ5ZDQ2OTcwNDZkYjc5MjczMDdkYjQ1YzY0MmFlMTlkMmQ0OWFjYjZlNWI4Zjg2ODM4ZDQ1ZWUyOTVjZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODM0ZmYzMmJkMTk4MTY3MzI1YjljNTUyYmJlMGJhYmMxZjU1M2Q0MTk3YTVjOTE5OGFlYjdkMDU4OTFmNWViNyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_335f1fff7f974d2f84f284f45833d875",
+      "statement": "A child budget must set a limit wherever its parent has one and may not exceed what the parent has left.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/allocation.py#L21-L38",
+          "version": "repo-lines-v1:sha256:8f9c7eeb60b8ab9cf67b7068ab92e631fccee348c3d1ba1f868c7bb46d4c7985:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlmNTZjNTBjZDAyMjVkYzI3ZjYxMjhjOTJkMjg3YjI1Njg4MTRlNTM5OWU1YmNhN2RmYTMzZTNhOTdjNjdjMzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE0YzVmYzc0MjlkODVhMjVhODQ4MDcwZGMxZTQxMGEyOTNkNTE1ZGMyODk5NTk5NmZiZjk2ZDE0ZjgzMjVkMzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRiMDUxNmViYzI1YTQ3ODNkNWE0NTMyZDU3MGYxZjgyNmJlYzlhZDZkYTJhM2VhMjA3YWUwYmFhZDQ5YmZjYTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRmZGJkMmVhMzYyNDBkZGQ2YzhkNzBmZGFjNWY2YjU3N2M2ZDdhYWQzM2NlODI0ZDQ3ZjlkZmRkYmI1ZTFmNDIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_cc3542b6821d41e5aace96fdb7ad39b3",
+      "statement": "Recovery refuses to run over active work and rebuilds state from stored processes and events.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L860-L893",
+          "version": "repo-lines-v1:sha256:a781a5fe544b1f9acdc3be9556db420d53584f4ba21eee65133e2c6dcb2d77db:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNkYWE0MTQyYzY2YzBmOTZjODNiMDc3NmI2OGVhMjZiYzU4Yjk2Mzg5ZTYzNDg0NzM2MmVlYWY4MDE1ZGMyMGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkYThlYWIwN2QzNTc5YjRjMTg4Y2FmZjcyNjQzNDdlZGY4YWFmY2UxYzQxNDA2MDIxMGJmNTMzYjYyYjNiNzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1YTRlZGQ1MTgzZmNkM2Q4ZmU3MWYxN2UxZjBhNzU4MWY3YTMyNWQwZTgwOWQwNDdlYWVhMTYyOTRlY2E4NDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM1NzVmMTA1Y2JjMjMxYjViYWViYTRmNGJlNjA0Y2YwOWRhZDJlYzBlNjkzYzc3NzAxMGU2ZmNjNDRjNDkyMjEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_c834c451a4a94c7e8c400248922de778",
+      "statement": "During recovery a missing canonical directory is recorded as lost and is not created again.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L772-L780",
+          "version": "repo-lines-v1:sha256:46f2517ee4abe5b3aa1d7cd7ce90bff3b0689c5fdd7ee1c464d95e919f3d631e:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWIzNTdlMmZiOWY3NjEwZTNiN2Q5OWU4Yzk3YjRhM2QxYWFlZjQxNmZlOThkYzFmY2JkYzUyMDRhYmI1NjA2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYmUzZWZhNWE1ZGE2MmRmZTMyMmIwMmE1MjM1MDI0Zjc3MWRlZjJlNGFhY2MwMzliZjI4MzBmMDZiZGRhOTAzOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjVlMWFjOGM1OTQyMjgxYTBmZDVjNWEyMWFmODZiYmFiODhkOTVjNTM5MjgyNzY2MTJiY2NiNTY1MzYwMzdkOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZmMzODk2Y2Q3NTBhNzYyNWRmYjExODkzZThkYzU2OTQxMjI3N2M2ODgyZDExNGQ0YTMzZGE1NGRlMzVkOGFjNyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_ed0eb5991ef64b18ba8bb4fa1a87842d",
+      "statement": "Signal and cancel need executor control authority and record refusals.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L524-L545",
+          "version": "repo-lines-v1:sha256:d71aba8a2e506057033eb96ba5c7073311c74fe9951402c8711bf432c7ce49eb:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhYjU1MjA1NWNlOWE3YzUwNTRmYzhmMGMxMjJiNTgyZjFjYzM4NGU5Y2Y3ODE0MWE3OWRmZDJjOGUwNGI0ZGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJlMjI5MjNhZTkyOGQ3NDM3OWQ1MmI4YmJkZTRiZGZiZmJjMmQ0NjAzMTBmYjhlYjA4YTZiYmNjMGY1YWMyY2EiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQwNGM2YzcyMmIzODViMWU5OTc5ZDZmZTI2NDZjMjQ0NGUyMDYzNjQyZTRiMjg5MjM4ZDAwOTk2YmIyYWVhZTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ3MmEzMWFkYWEzZWNlMjk1Zjk2YmVkZmMwY2M3MDM2Mzg0ZTJkMDQ0MTk5MjM3ZTUzMDUzNDI4ZDRlY2U0NzIifQ"
+        },
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L547-L584",
+          "version": "repo-lines-v1:sha256:3862859ea5cf06f08c60c20c56e2e6c74eaf7bcfa521c82c499001350702e93d:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFmNzZlZDA3OWY0N2UzYzdiNzA0ZWYyMmViOWYyM2E1YjE4Y2IxM2U0MjAyZDkyZGY3ZjNjZGE2YTQzOWMxODAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwNjc2NGU0MzNhOWU1MWYwYjE3OTVmYTBiNGFlNTg2MmY3ZDU1OGE2ODgxYWI0NzQ4MjQ3NzQxNjYyYTFhZDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNiNzRjOWQ2MWIyNTBmZjNlNzY5NmI4YzU0NGNkMWYxMDM3NGFkODI5MjM4NWQ0NWIyZWQxMjczMGEzYWE5MGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5M2IyMjU3NDgyNTkwMGJhZTA5N2NiZWU0ZmNlMjc5ODNkMmZlMzM5ODYzMTgxMjI0MTE3Zjg1YjY5MmU2OWMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_118680dd574248e891c05013ab333c5a",
+      "statement": "Recovery loads a process that was running locally with its stored state and does not move it to a terminal one.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L860-L893",
+          "version": "repo-lines-v1:sha256:a781a5fe544b1f9acdc3be9556db420d53584f4ba21eee65133e2c6dcb2d77db:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNkYWE0MTQyYzY2YzBmOTZjODNiMDc3NmI2OGVhMjZiYzU4Yjk2Mzg5ZTYzNDg0NzM2MmVlYWY4MDE1ZGMyMGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkYThlYWIwN2QzNTc5YjRjMTg4Y2FmZjcyNjQzNDdlZGY4YWFmY2UxYzQxNDA2MDIxMGJmNTMzYjYyYjNiNzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1YTRlZGQ1MTgzZmNkM2Q4ZmU3MWYxN2UxZjBhNzU4MWY3YTMyNWQwZTgwOWQwNDdlYWVhMTYyOTRlY2E4NDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM1NzVmMTA1Y2JjMjMxYjViYWViYTRmNGJlNjA0Y2YwOWRhZDJlYzBlNjkzYzc3NzAxMGU2ZmNjNDRjNDkyMjEifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-23T21:46:00.332Z"
+  }
+}

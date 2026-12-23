@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:21e9c46740cc73e209c5d242ec93a090dac49d2ef1f30e1c2ab565ed374c111c",
+  "claims": [
+    {
+      "id": "claim_36c4bf1940144ffe9426c5f1fb002e0f",
+      "statement": "Tests cite TM-1 and TM-4 for the rule that protocol data never grants authority.",
+      "evidence": [
+        {
+          "resource": "repo://tests/test_adversarial_authority.py#L1-L1",
+          "version": "repo-lines-v1:sha256:b0bfe27be607804f6aaa8aa3ac41d8562639e531286a6ba84c433faeb3fb0dde:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjBiZmUyN2JlNjA3ODA0ZjZhYWE4YWEzYWM0MWQ4NTYyNjM5ZTUzMTI4NmE2YmE4NGM0MzNmYWViM2ZiMGRkZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjBiZmUyN2JlNjA3ODA0ZjZhYWE4YWEzYWM0MWQ4NTYyNjM5ZTUzMTI4NmE2YmE4NGM0MzNmYWViM2ZiMGRkZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTk0YjJlYzc5ZjA0MmRkYzY0YTI3YTZjZGM4OWE2MTY1YmY2ZjY0MmU4NWRlODI5NWYyZmE1NDA4ZDRmNTE1NSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_718931bdd26649a5a2fa4a5049d15277",
+      "statement": "Tests cite TM-3 for the isolation of native workloads from host and sibling data.",
+      "evidence": [
+        {
+          "resource": "repo://tests/test_isolation.py#L1-L1",
+          "version": "repo-lines-v1:sha256:4c74dda4df3c9ea356990a4b6a7d859b18f66e0794b59063fd637ce6c9c87b8d:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGM3NGRkYTRkZjNjOWVhMzU2OTkwYTRiNmE3ZDg1OWIxOGY2NmUwNzk0YjU5MDYzZmQ2MzdjZTZjOWM4N2I4ZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGM3NGRkYTRkZjNjOWVhMzU2OTkwYTRiNmE3ZDg1OWIxOGY2NmUwNzk0YjU5MDYzZmQ2MzdjZTZjOWM4N2I4ZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2VhODZhYzkzNmZjNDgzOTMyZWE2OGIwNzJiZjc1MGIyMmY5MzhhYjcxNTk5YTNlYzFjOWY5Nzg2OTEzZTAxYiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_82d5cfd417f74ec7a2471de18f9ab10b",
+      "statement": "Tests cite TM-6 and TM-9 for forged wire envelopes and replays, TM-7 for secrets and TM-9 for parser mutations.",
+      "evidence": [
+        {
+          "resource": "repo://tests/test_parser_fuzz.py#L1-L1",
+          "version": "repo-lines-v1:sha256:f0ef5ea8e2063ccf43c608b203bde8ecaa629e27c0c06de6904978aab6ea2937:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjBlZjVlYThlMjA2M2NjZjQzYzYwOGIyMDNiZGU4ZWNhYTYyOWUyN2MwYzA2ZGU2OTA0OTc4YWFiNmVhMjkzNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjBlZjVlYThlMjA2M2NjZjQzYzYwOGIyMDNiZGU4ZWNhYTYyOWUyN2MwYzA2ZGU2OTA0OTc4YWFiNmVhMjkzNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmIyNjliMTgxYTI1Zjg4OTczOTBkMjU1OTQwNzI4Yjk4MTEyZDc1ZDQzZmYzYzYwMDVlZDBlN2QyM2IxOTQ0OSJ9"
+        },
+        {
+          "resource": "repo://tests/test_remote_adversarial.py#L1-L1",
+          "version": "repo-lines-v1:sha256:c63a12c42f67f0ef74b060dcb6ec8913d594ced04c687379d5edb274d73de96a:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzYzYTEyYzQyZjY3ZjBlZjc0YjA2MGRjYjZlYzg5MTNkNTk0Y2VkMDRjNjg3Mzc5ZDVlZGIyNzRkNzNkZTk2YSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYzYzYTEyYzQyZjY3ZjBlZjc0YjA2MGRjYjZlYzg5MTNkNTk0Y2VkMDRjNjg3Mzc5ZDVlZGIyNzRkNzNkZTk2YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTk0YjJlYzc5ZjA0MmRkYzY0YTI3YTZjZGM4OWE2MTY1YmY2ZjY0MmU4NWRlODI5NWYyZmE1NDA4ZDRmNTE1NSJ9"
+        },
+        {
+          "resource": "repo://tests/test_secrets.py#L1-L1",
+          "version": "repo-lines-v1:sha256:8c910cb3ae42c714d234321124a0a999b283b5202f29f54a8eca07044e653221:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGM5MTBjYjNhZTQyYzcxNGQyMzQzMjExMjRhMGE5OTliMjgzYjUyMDJmMjlmNTRhOGVjYTA3MDQ0ZTY1MzIyMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOGM5MTBjYjNhZTQyYzcxNGQyMzQzMjExMjRhMGE5OTliMjgzYjUyMDJmMjlmNTRhOGVjYTA3MDQ0ZTY1MzIyMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2VhODZhYzkzNmZjNDgzOTMyZWE2OGIwNzJiZjc1MGIyMmY5MzhhYjcxNTk5YTNlYzFjOWY5Nzg2OTEzZTAxYiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_e8c01cd506234498b84f63f0fc195d7b",
+      "statement": "API access is denied unless hooks authenticate and authorize the caller.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/api/auth.py#L16-L27",
+          "version": "repo-lines-v1:sha256:9654b4775bd4c4b3c2d5f0cd7ae8175b4dba47b9d1649f44180ecb0014f2b73a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzYmY0OWRjYWFiYWRlZDRhOTg4NWM2OWEwOGNiYzE1YzBhYzc2MGUwMmEwMDI3NjgzZThjMzE1Y2I4MjEyMTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0OGE0ZThjMGI4MmNhYWM0ZDgyOWQ4YTBkMGIxNzRlMjdlZWZiZjU1ZDg4ZjJjNDczOTZlMGNmNTI3ZTVjN2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkwNTU1NTRiZGM1MjA3MTFmMzc1MjA3OWFjYzBhZjg4Y2Q1YzQ1MGY2ZjQ5N2FiYWFkZjhlZmY5M2NhNjU2M2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_1bc2da4126834f6b96c1b127ab2ffcfa",
+      "statement": "Isolation of the agent adapters is asserted by the operator and not provided by Praxis.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/executors/codex.py#L25-L31",
+          "version": "repo-lines-v1:sha256:62d920d0c6f65164b734c48ac26b3911f00c0b8757f306b8c719d3e87d1dfe30:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOWZkN2EwN2E4M2RkMTk5NmZiNTE2ODRiNDJhZWNhZjRlOTBmYjc4YmE3MjMwZTU0MmVkN2JkMDFkNDIzMDFiZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzA1ODU5YjlmNjZlZjFiYWFlNjZmMTc5ZTdlZmRjODE3Yzc2ZDI2YWI0ZDgyOTY0NzcxMjhiNjYxYWRmOTYyMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmM3ZWJjMDQwN2QzY2UxNzE2Y2RjMGIzZDA1NzIzMjk0NGM5ZDE3ZDc2ZWMwNjRkNmI1NjA1Y2I4OGNmYzkyYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNjg4NjNiZjUyY2VjNzgxMjFmZDBhOGQ1ZGYyMjgwMmQwM2MxMjNmOTk1ODgyN2JjMzc1MmEzMmQ2NjM3ZDcwNCJ9"
+        },
+        {
+          "resource": "repo://src/praxis/executors/codex.py#L58-L62",
+          "version": "repo-lines-v1:sha256:58d10a30610b3762f1e2beefcde6caf08cd2a4f50866005e7e8001000f40274f:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDMwNzA1NTJlMjYzYjUzOGJlZDk3Y2RmMmJlMjQxZDU4ZWZlOTIzYzdkMGMzYjAzM2U0MWQxZTNmMWQyNjY1MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGUyODUyOGE4MzRjMzY1OWY4ZjhlNGNhOGUzNWNlZjhmOTg5MDQzMjBhODlkY2NjN2NlMzRlYWZlZjFjOTllNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzRlZTUxZmE2MTIyMzBlZTY0ZTNhYThlYmMwNWFlZjhhMjQ3MzY5ZjI1MDdmNmUwMzY5ZDEwOWY4NWZlODZmMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZmFiYmRjNzc0ZGRiYzdkODVkNTRmNDgzYTUxM2VmMmVhZDlkM2YwYmNhNTFkMDBhMjMxMTQ1ZGRlNzhmNWZlOCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_3e4d2ce6b94442678ae3423690a3ff97",
+      "statement": "Sandbox limits hold for each process, so a forking command gets them for each child.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/executors/limits.py#L13-L14",
+          "version": "repo-lines-v1:sha256:b0a3e48e8190b6845829bacd235ed622251a66c14d0ccba47228552c6cdcf8bb:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmM3YjE2MDc1YzcwYmZmYmY3YWU3YWMwNTdlM2NjZWM5NjhmYTcyNTg4ZTljMWQzMTA5MmQ2YTRlY2YxMDYwNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZmMzMTUzNTI2NjVhN2Y1NWU3NGExYzgxZTc2ZjYyNWFiODIwMjY5OTRmMzg4N2ZmNmYxY2MxYTJjZGViZDRiNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzBjZTNmMjRhYjQ3YzJmNWE5ZDMzN2YzNzdlZDg1NzNmYTU2NTg0MDc2NDAyZjFhZjA1NGEzZGVkNjE5NDYyZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODJmYTcxZTA4NmQzZmZiODMyZmRkNDkzNjU5NmIwZWE2MjViYzdlZmUwMDNiNzk2ZDI2ZDUzNjgyMWE4NjNhYSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_7e1478da59c4419189bfa2a4a48e3a01",
+      "statement": "Reports of a worker about its connections are checked for form but trusted for content.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/remote/egress.py#L16-L23",
+          "version": "repo-lines-v1:sha256:d7991f80994491651c1595b8505959f5e5b8197a341ea6557ed25e4c7d5a5477:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzlkZmY4ZWUxZDJjNjgzYTc1ODIxNTg4OGMzNjliYmE5OGI1NWY4ZTg1YWY4N2E5NjY1M2FlYzIyNzgxODcwYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMWYyNWQ2Zjc1MGQ3Zjk2Zjc0NjM3Y2E1MzQ3NDk2OWE2MjEyYjJiZTNmMWZjM2VhNDZkYzhhOWU5N2Y4MDY5ZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjU4NDE5ZTY2MDVlZTYxYjU5NzIyODMzYjZkMzM4OTNlNjIyYTFjZTY2OTIzYjE1YzdhYmRkOWExY2Y3OTk2ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDIxYTliOTIxNGNiYmEzYjM2YzUyODE0ZTFlZjY3YzU4MWNhMzIyMWIxM2M0ZmM1YmYxNWE4YmUyZTQ0ZGJiMSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_9b76e74672dd4b03bf626de78b32bf96",
+      "statement": "The receipt signing key is a file in the data directory of the host.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/host/app.py#L903-L903",
+          "version": "repo-lines-v1:sha256:d9bb80afbad1787665df74fabacef99dc4583bcd23de01275d8c71288caaf8e8:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDliYjgwYWZiYWQxNzg3NjY1ZGY3NGZhYmFjZWY5OWRjNDU4M2JjZDIzZGUwMTI3NWQ4YzcxMjg4Y2FhZjhlOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDliYjgwYWZiYWQxNzg3NjY1ZGY3NGZhYmFjZWY5OWRjNDU4M2JjZDIzZGUwMTI3NWQ4YzcxMjg4Y2FhZjhlOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzE4ZmY2MWZmZWY2Y2FkM2QzNGZkZWUwOWE0ZTVmMGU1ZjkwOTdhMTBjYzFmYTFiZmRjZDgzZDk2YzA0NGNiOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzQxNDFiNDZjMGZlYThiZjY0OTU5OGUwMzAwN2ViNWU5OTdmY2ViZDQxZTk0NzVkNTZkMzliZWRkN2ZlM2M2MSJ9"
+        },
+        {
+          "resource": "repo://src/praxis/kernel/receipts.py#L33-L48",
+          "version": "repo-lines-v1:sha256:8527abe4c9c6ced74167cbdc4bde6bd0c4d1343efb3b71bbd5b8687f58836a1c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyMGI0NTNmNWUwYzkyZDVmNmMyNTFhNWVhMTk2MGQ3MmYzYmQwNzk1NmFlODU3ZGEyMGUzMWE4OGM1NTk2OWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4ZWUzZDNhYzhjYTE4YjEwNTAxZWU2MmQ2NDc2ZGZmZmEzZWIxOWUyNmYxYmFiMDdiNDRkMTkxZDIzMzRjMGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI3NWE4Y2E0NzNkZWNlZmI2ZjcwY2M0YTZmNDg2MWJhNzNmYTQzNTlhMjBmOGFmYTExODdiOGU3OTk0ZjFlOGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM1MTk5M2RiZmEyYmQxY2RmZDQzMDhjYWQ3YzUzYWU0ODEwZTU0OWMzMjQzYWU5MzEwNWE2ZWRlODc3NzVhZGQifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-23T21:37:35.345Z"
+  }
+}

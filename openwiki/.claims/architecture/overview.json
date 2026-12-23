@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:a7ca54bfdf4cffc3025217d9244c0baab9feaa4aac9f303f80e11c6fad99b5aa",
+  "claims": [
+    {
+      "id": "claim_0feebc73d74e4ed39f5c18cbbfb55966",
+      "statement": "A process ends completed only if its outcome is completed and its output was verified; the kernel passes the verification verdict into the final state transition.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L379-L431",
+          "version": "repo-lines-v1:sha256:35a7afd2f217e79ea989104db8175f7a86786f30cd1732841f73be46c8c59551:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImExMWEzNzYwMjMwZDEyYmU0YWFjZmRmNmZlNmFmZjMwNmE4ZjRhMGVjMzExNzM0OGQ5ZTgzN2QyMmJmOWU1ZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3YmQxNWFhMjBhOWZjMjBhM2ZhMDg1Mjk2NWY4ODMwNDllNzI0N2FjYzExNzhmNmYyYTg4ZDllMWJhMmMyOWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ3ZDJiMWE2YTE2NGVjZDlhYjBkNDU4ZDhiYzVlOTZlMjQyMDM3NzI3NjBiZWQ1ZTg1MzRlZjRiYjgzNGJiZjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM1NGM2ZTE0OTg3ZjRhYWM2YTJlZDdkYjExMmJkOWRhZjJhMGM0M2RlNDhiMWUyNmYzZWE4NjM4MzBkMDZjZDUifQ"
+        },
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L494-L496",
+          "version": "repo-lines-v1:sha256:0e96b2267a7eaaba81c2894473dca893cdc8deaeb1154ba050e712737a9a686b:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiM2JmY2JkYTZkZmNkMjRmYTdiZDMzNmIzZWY3OGIwNjI4N2QwYTkxZWUyNDA0NWQwMzhkMmIwMDJlYWM4MTVlZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2M5Y2IxZjRlMjQ0ZTZkMTgwZTI3ODdiODdmYzdhODliOWIxMTUzNWVlMjViYmI1ZTI4ZGM5N2I3NDZlYzNjZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjcyODc1MjlhMjA1N2UwYTUyY2ZlMGExNmNkODM4ZjIyMzZlZTYyZGIyYWQ5M2Y5OTY4MDY3NTI4NWY3YTRhYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjAxNWQwYjljODdmYTBhMmY3OTA0ODU0ODk5NDgxNTUxNjIwNGNiZDY4NjcyYWYyNTIyMmE2ZmM5ZDA5MmIxNSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_71eedee31bff4c27adbfda16c757bc9c",
+      "statement": "The kernel receives its store, workspaces, executors, authority, validators, context providers and proposal sink as constructor arguments.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L135-L157",
+          "version": "repo-lines-v1:sha256:3c7b4e16a262cdad60b3dd29c66a16173e0e818f6c148856e893922dc4ba3d21:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlmZDdhMDdhODNkZDE5OTZmYjUxNjg0YjQyYWVjYWY0ZTkwZmI3OGJhNzIzMGU1NDJlZDdiZDAxZDQyMzAxYmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI0YzZmZDU1YTY1YmU4OTIwNzE2ZmRmYzQyMTZkMDVmN2IxNTJjZjc1ZWE3YTZkYThjMzU3N2RiZDNkOTM4YTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ1NzIzZWFlNGRhZTI5NTljOTE5Y2RmMjYzMjkzZjU0YTdkYzNkMzlkMDgxMzgyMTJkMjcyYjU1NjZlNGRlY2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU1YzMzM2JmNjdmM2Y1NTVjMGY5YjJjMmQxZDQ1YjhkMjFhZGI4M2JlMGExYTQxNmFkNDY3Yjg0MDQ1MzQ3NGEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a678f34fff204b5ea75c8d99358cc5d8",
+      "statement": "The final state transition of a run is in a finally block, so that a process does not stay running after an error.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L490-L496",
+          "version": "repo-lines-v1:sha256:b38f519b7e5a33c2c192eb00734256cfd94dfa761148eb95843d01c04f67cb3d:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjU2OWNiMDkyODBlZTA3ODE5NDVlNDhkNDA0MWJkMmRmYWFlNjkxYWQyZWFiZjVkM2NiYTA4NDZjNzIxNmNhYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2M5Y2IxZjRlMjQ0ZTZkMTgwZTI3ODdiODdmYzdhODliOWIxMTUzNWVlMjViYmI1ZTI4ZGM5N2I3NDZlYzNjZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDRkZGM1M2NmYTQ5YjFlZTk5ODU2ODU1YmJhNzk4YzUzYjExMDIyNzQ1YjAyM2U2N2ZiMTkwZTQ2NDAwNWNmZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjAxNWQwYjljODdmYTBhMmY3OTA0ODU0ODk5NDgxNTUxNjIwNGNiZDY4NjcyYWYyNTIyMmE2ZmM5ZDA5MmIxNSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_a2b01f8077864f7faf8194aa94c5ba80",
+      "statement": "Praxis declares no runtime dependencies.",
+      "evidence": [
+        {
+          "resource": "repo://pyproject.toml#L1-L20",
+          "version": "repo-lines-v1:sha256:2e4e4380524f503c5c993f6f5de3572d3c6e73712492165be22d23249ea8b667:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0NTY5OTQ2YWM5YmJlN2NiMmNkZWMzZjhiZWNmMzQzNzUwYzU4YjliMzIxZWMyMTk1YmZiYWFiMmFhOGM0YmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkwNjdmZTgxZTkxOWJhNDRmNGY1NWQxMTc5ODI4NTM0ZjdkODU1ZGZhMDBhNDE4YjllMDVlNzEwN2E1NGU0NWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU3MDIxNWEzNzg5OGE2M2EyNTlmYWUwNTQ2OTYyMzA5ODA1NWJhNjYzOTE5MzQ4NmMzZjc2ODc0YTEyMmQyMWMifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-23T21:37:35.345Z"
+  }
+}

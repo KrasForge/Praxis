@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:7f52050d83f13da380f0b629c37095a1e05d71d1fcb6a52ec8b5fc589e73bd2a",
+  "claims": [
+    {
+      "id": "claim_5eacb3ccbb5f445d930ebb0a1b5b1be0",
+      "statement": "The check task runs pytest, ruff, mypy, the demo and the version command.",
+      "evidence": [
+        {
+          "resource": "repo://.mise.toml#L5-L13",
+          "version": "repo-lines-v1:sha256:bf67a2ffa4cfe16f71b8a1bbf12057de86b5f2632e25ec21d0147bfc2cdfc387:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjA3MGQ5NjNmZDJiZDJjM2YzMTFhNTRhNmYwNWRlMWViZWU2ZDA2ZjFjZjYxNjY3MDgzNzVjNGNkYjU2N2ZkYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjk0MTZlMDlmNzhiYTMxNmMwMzI1NjgyMTNiODU1ZWU3NTZlNDE1NjVkOTE4ZjA5NTE5YzgxZmQ2MjBmNDA2MCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjlhMGU2NDYxOGVmYmQ3NWI2YmVmNzBiYWM4OTQ2Zjg1YTYxODczM2I5ZjY4Y2UzZTExOWMxNGFjYThjZmQxOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDc4NDU2MmRlZGI2OGUzZmZmOTk4NWY2N2U0YzkzOWIyNWJlNTRiZDMzYzI5ZGVmZDU3ZWFlYTQ4ZDUxNjY0ZCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_1f05ec4e47fc456d9322aedd6862004e",
+      "statement": "CI runs on Python 3.11 to 3.14 and qualifies the wheel on 3.12.",
+      "evidence": [
+        {
+          "resource": "repo://.github/workflows/ci.yml#L9-L35",
+          "version": "repo-lines-v1:sha256:b82475faaff923634b23e2f17688e8d8fa2e693fcfed851af2fb9e0fab2f4132:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMyMTJjMDM0ZDQzNjQ4ZDFiMGUzZWNkYjE3ZmQ1ZDJjMjNhYjNkYjRmOTZmNDE0NDBmMjJkY2FiY2FiYmJkOTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0MmI2NzRjODUyNzNmNjhhZGZkMTFlNDZmNWJiYjEzMzU3OTMyNzI5MjUzNDdiOTczOGRkZTc5NzY4YzI3NWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM0NWE2YTU0MGZkMWQzMTU4Y2IxZDIyNzg4NmRkNzFmNzQxMjRjMWI5NzY4MDFlMzJjMWM3YWVlM2I3MmU4ZGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_803fbb1783924214a4d0637d0b37c2b2",
+      "statement": "Qualification installs the built wheel in a fresh environment and runs the tests against it.",
+      "evidence": [
+        {
+          "resource": "repo://scripts/qualify.py#L19-L30",
+          "version": "repo-lines-v1:sha256:ffa63fd9c7e25ce91800a6fd79d5210a431c400b44b95be52288e68ce7b18cb7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3OWNlMTQxNGQ0MGVhMDY0MmVlM2FiNjg2ZWMzNWNjZWFkNjExOTE0ZDMwZjE1ZTUxOWQ3OGY1NjNlNGUyZjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0NmU3MTY0NjNkNGIyYjAyZDEyN2ExOGYyMjg3OWFiOGYzMGY2YzU1NWNiYzVkOGUwY2FjMjIzM2E2ZmZmMTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ4OThiY2MxZTRjZmFiZDQxMjA5OGU0MjUxYjkzZTdlZmJkZjIwNzQ3NzE5NjE1MTFlZWQ5NDljYmVhZGFkZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNkNDEzNDBjYzIzOWExNTljZTliNjAyMmU5ZjYzMjI4MzJlMmVhZDc2Y2FlOWU0NzU0ZDIxMGViOGZiNmQ1ZTgifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_1bf85b9c121d46fc8563e4406619394c",
+      "statement": "Live acceptance checks skip without credentials and write a dated record that is scanned for secrets.",
+      "evidence": [
+        {
+          "resource": "repo://acceptance/conftest.py#L1-L9",
+          "version": "repo-lines-v1:sha256:1f9bfa17c042c7f7e4b9385e3e83685fb312aa31da80cae21c61b479155195ab:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWNiMzYwNGYyZWYxNWU4ZGJiYjIyY2FiZTA4OWRjYWE0ODUwNjI3YmRiMjBhYjc2ZDFhZGJkNmNhODEwMTMzNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTMwM2VjZGQ0YTRkMTBmMTljNzNmZDQyZmQxMjQzN2ZkMzM1NGE4MjY4MTYwNWRhNTI1NWE5N2EzOTA2OGRiYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOWM1MzY0MWZhYWFmMjA5OTMwOWM1NTlkYjJhODg5Y2MxY2VmMGRkM2FhMjUyNjc1MTQyZTkyNGE4ZGJmNGZmNiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_4001e45179f848eea7194605d325bca2",
+      "statement": "The acceptance workflow runs on schedule or on demand and not for pull requests.",
+      "evidence": [
+        {
+          "resource": "repo://.github/workflows/acceptance.yml#L1-L7",
+          "version": "repo-lines-v1:sha256:0474db6ca6f6080c35a64ac13f0477553e8decd6b5cf3b940895747f689dffbc:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTRiYjE1OTRkNWRhZjA3NDIwZDJiZjhlZTg0ZmY0NDAxNDNmMTUyNjViOTczNzczMDgyMDYxYzc0NzE5ZWE1NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzk1MTJiNTc2MjkwNWNiZDczNWRlNDJmNGM3M2I1ZTEwOTIyNGU0YmEyYjg1N2E0OGQ2MWY2MDFkYjhmODM3OSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjY5MTViNzE5NDA1YWRmZWUxOTlhZjMyYzU0ZGNhODJiYTI2Y2U1NTAzNGI3NWI1OTBjZDQxYmZmNGRlY2I0NyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_c836a5c38eb444dc9eb3529d688c6a92",
+      "statement": "The simulation runs the real host, two lease workers and a reader under faults determined by a seed.",
+      "evidence": [
+        {
+          "resource": "repo://laplace/README.md#L3-L18",
+          "version": "repo-lines-v1:sha256:b3345be8c559e2b0ed99a5f9f5862c31090eae29fd5c2c28be9e67e11b128215:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE3YTQ5Y2E5ZjVhZjQwYzQ2ODMwMDY3NTY0ZGE0MWFmMTM4OGM0NWFhNjcwODMwMGRlNDM2M2Q2MTk0MTE2MjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRlYzI0NjNiNDExY2UzNzZmMWRhOThkMmE5ZjJmOGQ3MzFmYmM3NDg4ZjFhMmQ3Y2VlNzE1YmM5MGVlNWQ0MmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjoyLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg1MzM0ZjYzMjA5YjBmM2NiNmNkNzFmZDIyYzVlMTg5Yjg4OWJlYmNhN2Y2ODZmMjMxYzQ1NTM5NTA0MDc5ODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEzMmZkMDA3NjAwMmQ1NWM5OTk1NDkyMWVjNGM5MjcwZjdjM2MxOGUzYjdiMWU3YjY4Yzg1MmZlNTdjOWE1NDYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_c0a66dc19fa0415aa792f5d92fcb756d",
+      "statement": "Planted bugs check that the simulation can find errors, and the sandbox, TLS and Uvicorn are not covered.",
+      "evidence": [
+        {
+          "resource": "repo://laplace/README.md#L25-L30",
+          "version": "repo-lines-v1:sha256:33adb16b1b68c458be810bedbeb7a7fde713950e9d6f06b2bf04631bd967756d:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjQyNmYwODlkYWU2NzlhNzMwNDIzMzZjZDFmOWVjODAzY2QzYWUyOWVhMmJhODU5MzUwMjdlNzcwOGUwZTZjMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2Y3NDMxNzAzMDE4NTU5NTljZTgxODMyYWQ1MTVkODE3YTBhNzVlNWYyZGEyMDc5NmU3ZmZiZmVkNmFjNjljNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTJmZGQxYjUwMWE5OTAxOGFhZjM4Njc2NjQzMjZkNmViZDlkNzYzMDg4ZjgyNDhmNzAxY2E4NjFkZWYzMDg1ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-23T21:37:35.345Z"
+  }
+}

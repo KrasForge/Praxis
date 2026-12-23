@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:29e68386fa682c84f360e4499321a0d4024a80c6e0d3751ec650749188fae6f4",
+  "claims": [
+    {
+      "id": "claim_c036350714744da4b1ff3d408174f558",
+      "statement": "A contract that no output could fail does not decide, and a process with such a contract cannot be created with a canonical directory.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/contracts.py#L58-L64",
+          "version": "repo-lines-v1:sha256:3a47dbfc979063b1523d26eb3667b3105b985b645075f3a985bbd1bbfee94741:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjNkMDBjZjI3MDk2NGQ0NGExM2RmYWM4NzUyYjA5ZmNjNDM1YjBmMTliMzE2YWJjZjgxYTdhYTY0YmIxMjJkNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTkwOWE1M2E2MThkMDI4ZTFkMzAwMGMwYTdhYmNlZWNiZTVmYjM3ZjRlNTExZWZlNDY2NDNmYWQ2ZTY2ODcyZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjk4Zjk4MDQ1NzFlODc4OWY2MzMwMzljY2M2ZjEwMjc0YjJkZGVjZjkxYjVjZjNjODdkZjVjNTZiNzE1NjQzNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTdjYjdmNTg2NjIxMDk2ZWRmZDRhZTYzM2U4OTJlZjU4YTllNTAyMTVmNTkzMTM5M2QxMjljMmM3NTcyMzBiYyJ9"
+        },
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L240-L241",
+          "version": "repo-lines-v1:sha256:8a0f9d073b3f17d07675bc83236cb5d3af19ef924ed411675fde7014ff5b2393:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDIxNGIxYmU3NDk2OWE5NTljNDQ5ZDZlYjYzNDBlYzhlOTY5ZjgyZDhmMGJjZDY0MDQ5MTAyZDdkMjNjM2Q4NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjEzODVhN2I3NGNjMmE5OWMzZDdkMDhiZWJlNjVjZGQyODI1ZGNiOTVmNmIxNDkxYWNlZjMzY2QzNDcwYTQzOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzYxNWEzMzQ1MzA1ZjI5NDcxMmQzZTdkNmI0ZjE4YzNlYTBkNDg3MDUwYjA0NTA5ZDVjMTE5OGE5NzEzZTg5ZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZmU0ZDA1MDRmNmZhZGVkNGFjNDdhMzExYmM5ZmQ4ZGQ4NDBmNzZkZjE5YmY5ZjU0OWE5YzJmMWU4OWM1NzQ4YiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_5e9b9cc27ca24462a08d819fbaee9c06",
+      "statement": "Approval needs no failed required check, no missing required output and a satisfied quorum; missing results count as unavailable.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/validators/policy.py#L32-L54",
+          "version": "repo-lines-v1:sha256:23835fa0b17aabb46d5cd74450c85204eafa67d3ff72016dd47d4b750e2855a5:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdjZTQ4ZGFmNTJmYmM1ODcwZTdiYzkyMDIwZjUxOTMyMTE1NzY5NTUyODU3OGM2MzJiYTJiZDRhZWI0NWZmMTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhZTU5NDdjZmE0ZGVlMGU4OGE1YzA3ZmUzMDA3MDY2N2YyODA0Zjk2Y2E1MDU5MDY0MjEwZjI0NzgxZjQ3MTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdmOTczMDk1ZGY2NTk5OTk4YmYyZTMzNmE0NjY4OWEwYzMxOGNlM2ZiOGJjZmVjOTMxZTJmNDdlYmE4NDE5MzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ2ODVlZTYxZmMyMGY3NWUwMmM4NjlmMDIwMjcxMmRiNzg5YmE1Y2YwZmEwYjM3YjJiMDY2NjMzMTFjZTQxMmUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_7eb9c1fb729e4bcda49e8b11cd6b1728",
+      "statement": "A validator that raises or answers for another check yields an error result.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L621-L632",
+          "version": "repo-lines-v1:sha256:52a54075db4485f08ac018627c226c523fdbaa0191f1bb57d9276f0d3b51d1f7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1YzU1Y2ExNzFiNGI3ZTJiNTgwOWVjMDcwMmMyOTMyMTI4NDg0ODRhNTNlODZjMWM0NzE2YzA2NDA3M2Q2MzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxODdjNDFlZmMyMDU0ZTlhNDBhY2VlMDBkYTJhODg3NjUyZGUzNjNiYzllYTE3YWQ3YzUzMTNiOTFkYTk2ZmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZiMjdhMjYyZmMyZjhiYTk4MDIzNmY0ZjliNjQwMzA0ZTI0MWZkMTY1YmI3MzRkYzVjM2Q1MWM4M2NiNDQxMDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVmZTI0MWJmZmQxNDg1ODU5YWFhNjZlNjU3YTExZGY2NWU0MDhmYTBhN2ZjYzE3Nzg4ZTRhNzg2ZjJlOTQxNjIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_62abcb362a7047e6af3e0b5e9a3b5655",
+      "statement": "Proposals of effects or memory from a contract that decides nothing are refused as contract_required.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L601-L606",
+          "version": "repo-lines-v1:sha256:15b8b2ec52dd9b88d65061607caaba2724c2a279a89b92225f6861eac740cc63:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWUxOWM1ZmExNzEzZDVhYzJhMWEzODRjZmZmZmExNDhkNDVmZTEzZGY1ZTAyOTMxMWI2OTMxMjYwMDAxYzk2MSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjM5MWU2Y2IyNTlhY2VlOWE4ZjIzZDRkZGZjNDcyZDY1MGZmZjQwODkzNGJhOWI5OTM0ODQxZDk5MjUxYjI1YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMGMxMzgwYjdhZGNjMmI0MGE3ODMwYTM2YTY3NjdkNDczZDMyOWE1ZTZmZTRlYzZkM2RjMDVkMDlhMTgzOGIzNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDcyYTRiMzhkM2IzNjdiNGNmMTVkZGI4YTA3ODc5NDAxMmU2MjRhOGI1NGM2NTI1ZjZmMmY2MzZiYTQxZDM3NCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_bbdffeb755094120a4e5a2d93c183035",
+      "statement": "Only unavailable results are retryable, except for an unknown validator or a denied capability.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/validators/protocol.py#L43-L44",
+          "version": "repo-lines-v1:sha256:df96490f4ad93e1d024ad3338c1be12036315c874268d5b392dff53cbc70500c:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGJlYTlkODhmODEwZDEzMmEyMjk4ZDU5ZjVhYzQ2ZDdlNzAyNzg4ODA5ZThhZmJmMDBhYjk3OWVmZWMwMGY4ZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTFkMmE3ZjgwYzFmZDMyYWQ5ODk5MTA3MTU5NWY2MmFkMDg1OTBlOGNmMDMwMzg3MTU0ZjAyMDUxNTljYWYyNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWNiNTYzNzRmMzhlMzI5ZjY1MzUyOThjYjNmYjg4MjQ3NmIyMDQ0YTMyYjRiOTA5NGNiMWViZTg5YmRmNWMwZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzBjZTNmMjRhYjQ3YzJmNWE5ZDMzN2YzNzdlZDg1NzNmYTU2NTg0MDc2NDAyZjFhZjA1NGEzZGVkNjE5NDYyZiJ9"
+        },
+        {
+          "resource": "repo://src/praxis/validators/protocol.py#L68-L70",
+          "version": "repo-lines-v1:sha256:adbfdab80b92d61e52ce8fd73114278a69f8dcc31a2429fd2d37e845609940d3:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjNkMDBjZjI3MDk2NGQ0NGExM2RmYWM4NzUyYjA5ZmNjNDM1YjBmMTliMzE2YWJjZjgxYTdhYTY0YmIxMjJkNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODFiMjc4NzM3YmE0NGM4OTA3OGI0YmVmMjkxODNiZDRmYjIyZjhkNzUzOTE0ZWYyOTExOTliNDg2ZGQ3MWQ5ZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmMzMWI2ZjU5YmJmMjQ0MDFlMTUyNWQxNThlNWJkNzRkZWI0NGY5MTZhNWY0YTUxOGU0ZDU4ODBmNmI1NDdiNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTdjYjdmNTg2NjIxMDk2ZWRmZDRhZTYzM2U4OTJlZjU4YTllNTAyMTVmNTkzMTM5M2QxMjljMmM3NTcyMzBiYyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_45dc6a1b2d2840ceb2e77e021c4c0386",
+      "statement": "A failure becomes retryable_failed only if every required failure is retryable and nothing is missing.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L391-L395",
+          "version": "repo-lines-v1:sha256:dd306f56d797dc20177f01255174fc9a5aa671a357bce183f8a1084ec6c18cb5:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDM2ZjQwMjVjODkyNmU4ZWZkNDIxNDhiZjlmNmY2NTE1ZGZkMDFjYzJiYjU4Y2ZlODFmMmI2MGZkM2U4NDY5MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTBhM2U3MjNkNDgwMTZiMWI4MWU2MDg0NWI2YzIyNDg4NjI2ZmZkMjExNTkzNDg4MWM4OGRhOGE5Njk4NWRhZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTQ5MWMzN2E5OTU3MGQ3YTM3NTk1YmQ0MTJjZWJjNzkyNTQzNDEzODk0MWRhMDRjMmM5NmNiMmM3MDM1ZDkzMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2ViNGQ0ODYwZGRkMzNiYmYzMzcwMDI1Y2Y1ZTRjMmFiNTQ3OTIyNzg2YjNlOTdlODU1MDM3ZGM4YzM5NTk4YSJ9"
+        },
+        {
+          "resource": "repo://src/praxis/validators/policy.py#L67-L76",
+          "version": "repo-lines-v1:sha256:e7a227aa09bdcdf6c4366528cbce27d5df935a6272e51bfbe09af27a8510c7da:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFlMDQ0YTQwZmUyMjA3ZGVkZDRiODgyZDk0NWYzNTRlZjk1NGEzNTNkNDA2ZjVlYTQ1OTliMzNiYTgzYmNhNGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmZmQxMGU2MmJiODJhZTFjMGQyYjcwNzY5NzAyNTJlNjQ1YTEzNjVlNGVhM2FmZjE1Mzg5ZGFmOWVlMzYyMjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhjYzRhN2QxY2M3OTZhYmEzZTQ2NzIzMzI3ZjUxN2U5ZjgxMTk4MmQyNTBmMDcwMjk4NmU0YjU3NjRhZDk1ODkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_0ad7bce4101a4a41a3570ede88de6f81",
+      "statement": "A remote validator answer counts only if it repeats the process, attempt, snapshot and check identity.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/validators/remote.py#L53-L68",
+          "version": "repo-lines-v1:sha256:a8928d7f2e6dbc32ae2b69df2fbf8f1e788b4d89619a9d00d13833dbaa3a02fe:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhNjc4MWU1MGNmYWM2NWZhY2Y0ZDRiMjdmYTQ4MDdmZDg0MjlkNDY5YmEyNjI4NmRhMjgzZGVjMzBiNGM4NzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2NDM5YjE2YzVlNTZiNmU3MGRmNDZhY2UxOTA3ZjgxNTFmNGM2MjYzMzlmZDBlZjE1NGFjYzhkOWMwZjliNmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk2NGM5MGQ3MTZjYWQwZTljYmMwZDIyMjg0ODQ2ZWM0NDhkMzJkYmU1MWFiYzE1NDgwMWI1NDFkY2M4MDRkYTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_4046a3c6a88f4fce98d720fc68e0a0c3",
+      "statement": "Quarantine writes the judged snapshot and its report under a temporary name and renames it into place, without execute permission.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/workspaces/quarantine.py#L17-L48",
+          "version": "repo-lines-v1:sha256:1bccff08e7895b34cad83ecb23350fd9e97763afb83df92b54cc901f0217f8a7:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjMjE5MDUwMmI0ZTI5ZjVjMGM5MGYwYjUxYmU4OGQwNTg0ZTc2YjE2NmRmZDgwMWRiYzI1ZTY2OWM4NWZhODkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjOTVjMTkyMTZlZTA0MDIzYzhjYmQwY2NjNGE2YzBhZGVjNzA1OTM1YzFlMzQ2YWM2ZjVjYWQzZGNhMjZjYzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3Yjg3MTEzOGE0ZWExZjc4ODQ2ODJjOGY1NDVlNTNiZmE1M2E0YWJmMWM5NTY4MDQ3NzQwYTQwZWJiNzBjMWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY0NDk4NWQ2YmZiYzFmMGZjZTg2NDdkZTA1MzE2MDAyZGE0MTc1NTY5MmU0NDZiNGIwYzIwNWVlMGIzMTc5N2IifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_978c9ae300a843848e9675b898b9703e",
+      "statement": "The command validator runs on a copy of the snapshot files in the local sandbox.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/validators/command.py#L44-L64",
+          "version": "repo-lines-v1:sha256:c47aab12c8cb079455d5c4a96169a1b1401bb7317dc53a821ae4761dddae01df:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVkYWFjZWE4MzQ3ZmM0Y2JkNTM3NGM1ZGNjODg3ZjA0ODc2NTk2YjEwZDBjZDhmNmJmYzU3NjU2YTBjYmEwZTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRiOGY0YmYxZTkxZTIyMjMxZGE2ZTYwYzljOWExNGQyZDZkODg5ZGQ0YTEwZDFmY2Y0ZWFmZjAzODg0ZWFmMzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVhZjcxMDViMTczNGQ3MzQzZDY2M2Y2YjBkZDQ3ODQ1MTFmMzljZDVlMGYxMDVmYjIyZWI2MDg1ZWYwNWU2MTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIzYjNjNTE1NDdmY2IxMzQzNDQzNDdiNWNkNmI0Yzg3MThjNDUwNmU2MTI1NzliM2Y3MDQ2MjBiYzdhODI0OGQifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-23T21:37:35.345Z"
+  }
+}
