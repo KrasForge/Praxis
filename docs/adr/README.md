@@ -28,3 +28,4 @@ the decision.
 | [0015](0015-compensation.md) | An applied effect can be taken back once | Accepted |
 | [0016](0016-signed-receipts.md) | A finished process has a signed receipt | Accepted |
 | [0018](0018-workflow-files-and-gates.md) | Workflow files compile to graphs, and a node can wait for a value, a time or a person | Accepted |
+| [0019](0019-triggers.md) | Events, schedules and webhooks start workflows, once each | Accepted |

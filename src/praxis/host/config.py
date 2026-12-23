@@ -22,6 +22,7 @@ EXECUTORS = frozenset({"fake", "local"})
 PUBLICATION_MODES = frozenset({"off", "manual", "auto"})
 BUILTIN_VALIDATORS = frozenset({"plan", "noesis-bundle", "logos-proof"})
 CLIENT_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+EVENT_TYPE = re.compile(r"[a-z][a-z0-9_-]{0,63}(\.[a-z][a-z0-9_-]{0,63}){1,7}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 ENV_NAME = re.compile(r"[A-Z_][A-Z0-9_]*")
 GRANTABLE = {
@@ -188,6 +189,22 @@ class PlanningConfig:
 
 
 @dataclass(frozen=True)
+class EventSigner(DecisionSigner):
+    """A service whose signed events may start work for the people it acts for."""
+
+    max_statement: int = 262144
+    types: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class TriggersConfig:
+    runs_per_minute: int = 30  # per owner
+    max_active: int = 20  # processes at work per owner, started by triggers
+    max_depth: int = 8  # events caused by runs caused by events ...
+    max_triggers: int = 100  # per owner
+
+
+@dataclass(frozen=True)
 class HostConfig:
     data_dir: str
     clients: tuple[ClientConfig, ...]
@@ -207,6 +224,8 @@ class HostConfig:
     # The most that a node of a submitted graph may ask for. Without this table: writing its own output.
     authority: AuthorityGrant = AuthorityGrant(fs_stage_write=frozenset({"."}))
     logos: LogosConfig | None = None
+    event_signers: tuple[EventSigner, ...] = ()
+    triggers: TriggersConfig = TriggersConfig()
 
     def effect_rule(self, kind: str, target: str) -> EffectPolicyRule | None:
         return max((r for r in self.effect_policy if r.matches(kind, target)), key=lambda r: r.specificity, default=None)
@@ -240,7 +259,7 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
     _closed("root", data, {
         "data_dir", "executors", "server", "clients", "noesis", "limits", "retention",
         "effects", "effect_policy", "planning", "decision_signers", "remote", "validators", "logos",
-        "worker_server", "sandbox", "authority",
+        "worker_server", "sandbox", "authority", "event_signers", "triggers",
     })
     data_dir = _path("data_dir", data.get("data_dir"))
     if data_dir is None:
@@ -275,7 +294,33 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
         _sandbox(data.get("sandbox", {})),
         _authority(data["authority"]) if "authority" in data else HostConfig.authority,
         logos,
+        _event_signers(data.get("event_signers", [])),
+        _triggers(data.get("triggers", {})),
     )
+
+
+def _event_signers(data: Any) -> tuple[EventSigner, ...]:
+    if not isinstance(data, list):
+        raise HostConfigError("event_signers", "expected array of tables")
+    signers = []
+    for i, entry in enumerate(data):
+        types = entry.get("types") if isinstance(entry, dict) else None
+        if not isinstance(types, list) or not types or any(not isinstance(t, str) or not EVENT_TYPE.fullmatch(t) for t in types):
+            raise HostConfigError(f"event_signers[{i}].types", "expected names such as modulo.capture.created")
+        try:
+            plain = parse_signer(i, {k: v for k, v in entry.items() if k != "types"})
+        except ValueError as exc:
+            raise HostConfigError(f"event_signers[{i}]", str(exc).replace("decision_signers", "event_signers")) from None
+        signers.append(EventSigner(plain.id, plain.client, plain.public_key, types=frozenset(types)))
+    if len({s.id for s in signers}) != len(signers) or len({s.key_id for s in signers}) != len(signers):
+        raise HostConfigError("event_signers", "duplicate signer id or key")
+    return tuple(signers)
+
+
+def _triggers(data: Any) -> TriggersConfig:
+    limits = {"runs_per_minute": 10_000, "max_active": 10_000, "max_depth": 100, "max_triggers": 10_000}
+    _closed("triggers", data, set(limits))
+    return TriggersConfig(**{key: _int_range(f"triggers.{key}", value, 1, limits[key]) for key, value in data.items()})
 
 
 def _sandbox(data: Any) -> SandboxLimits:

@@ -31,6 +31,11 @@ purpose.
 | GET /v1/graphs/{id} | Read the nodes of a graph, their states and what they wait for |
 | GET /v1/gates | The gates that wait for a decision of the caller |
 | POST /v1/graphs/{id}/gates/{node} | Decide a gate: `approved`, `digest`, `reason` |
+| GET, POST /v1/triggers | List or make triggers ([Triggers](host.md#triggers)) |
+| GET, DELETE /v1/triggers/{id} | Read a trigger with its history, or remove it |
+| POST /v1/triggers/{id}/enabled | Switch a trigger on or off |
+| POST /v1/events | Hand in a signed event |
+| POST /v1/hooks/{id} | Hand in a webhook. Needs no token, but the secret or signature of the trigger |
 | GET, POST /v1/workflows | List the workflows of the caller, or install one from `source` |
 | GET, DELETE /v1/workflows/{name}/{version} | Read or remove one. Runs that exist go on |
 | POST /v1/workflows/{name}/{version}/runs | Run it with `digest` and `inputs`. Answers like `POST /v1/graphs` |

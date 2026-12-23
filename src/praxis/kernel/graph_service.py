@@ -299,6 +299,11 @@ class GraphService(PlanMaterializer):
             (ev.process_id for ev in self.kernel.events if ev.type == self.record_event and ev.payload["graph_id"] == graph_id), None
         )
 
+    def actor_of(self, graph_id: str) -> str | None:
+        owner = self.owner_of(graph_id)
+        record = None if owner is None else self.materialized(owner)
+        return None if record is None else str(record["actor"])
+
     def inspect(self, graph_id: str) -> dict[str, Any]:
         owner = self.owner_of(graph_id)
         record = None if owner is None else self.materialized(owner)

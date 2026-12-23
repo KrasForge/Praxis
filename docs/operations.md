@@ -82,6 +82,7 @@ receipt. `praxis doctor` checks Python, the sandbox and, with `--data-dir`, the 
    - The worker stores
    - The host configuration
    - `receipt.key`, which signs the receipts: keep it like a credential
+   - `hook.key`, from which the secrets of webhooks come: keep it like a credential
 
    Exclude the secret values, but keep the references to the provider. Restore
    the credentials separately. A backup is privileged data: restrict it and

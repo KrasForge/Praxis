@@ -99,3 +99,15 @@ grant_allowlist = [{resource = "filesystem", actions = ["read"], scope = "/srv/d
 [retention]
 workspace_days = 14
 interval_hours = 6
+
+# Modulo's outbox may start workflows of its users. See docs/host.md#triggers.
+[[event_signers]]
+id = "modulo-outbox"
+client = "modulo"
+# Ed25519 SubjectPublicKeyInfo, base64. This one is an example; its private key is public.
+public_key = "MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="
+types = ["modulo.capture.created", "modulo.ledger.imported", "modulo.gate.resolved"]
+
+[triggers]
+runs_per_minute = 30
+max_active = 20

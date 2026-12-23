@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from praxis._shared import sha256_hex
+from praxis.api.auth import Actor
 from praxis.kernel.effect_service import EffectReceipt, EffectService
 from praxis.kernel.effects import Effect
 from praxis.kernel.events import Event
@@ -186,6 +187,13 @@ class ControlPlane:
         return {
             "graph_id": record["graph_id"], "nodes": record["nodes"], "started": started, "duplicate": record["duplicate"],
         }
+
+    async def triggers_call(self, method: str, rest: list[str], data: dict[str, Any], actor: Actor) -> tuple[int, dict[str, Any]]:
+        """Triggers need a host that keeps running; the plain control plane has none."""
+        raise APIError(404, "route_not_found")
+
+    async def receive_event(self, data: dict[str, Any], actor: Actor) -> dict[str, Any]:
+        raise APIError(404, "route_not_found")
 
     def _workflows(self) -> WorkflowService:
         if self.workflows is None or self.graphs is None:

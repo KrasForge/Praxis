@@ -446,6 +446,75 @@ What a workflow can express:
 | Change a note | An effect proposal of kind `artifact_publish`, decided by the policy for effects |
 | Loop over items | Not supported in the file. A script loops, or a [plan](#plans) makes the nodes |
 
+## Triggers
+
+A trigger starts an installed workflow for its owner
+([ADR 0019](adr/0019-triggers.md)). `POST /v1/triggers`:
+
+```json
+{
+  "name": "file-new-notes", "kind": "event", "event": {"type": "modulo.capture.created"},
+  "workflow": {"name": "file-note", "version": "1.0.0", "digest": "<sha256 of the file>"},
+  "filter": [{"field": "data.kind", "equals": "note"}],
+  "inputs": {"note_id": {"event": "data.note_id"}, "level": {"value": 3}},
+  "authority": {"fs_stage_write": ["."]}
+}
+```
+
+`authority` is the most that a run may have. Without it, a run may write its own output and
+nothing else. It cannot exceed `[authority]`, neither when the trigger is made nor when it runs.
+`GET /v1/triggers/{id}` shows the last runs and what was refused. `POST
+/v1/triggers/{id}/enabled` with `{"enabled": false}` switches a trigger off.
+
+**Events.** A configured signer sends `POST /v1/events` with `{"envelope": …}`, signed with
+Ed25519 like a [reviewer decision](adr/0007-signed-reviewer-decisions.md). The statement is a
+JSON object with exactly `format` (`praxis.event.v1`), `event_id`, `type`, `owner` (the user, as in
+`X-Praxis-On-Behalf-Of`), `occurred_at`, `cause` and `data`. `cause` is the graph that
+led to the event, or `null`.
+
+```toml
+[[event_signers]]
+id = "modulo-outbox"
+client = "modulo"
+public_key = "<base64 SubjectPublicKeyInfo>"
+types = ["modulo.capture.created", "modulo.ledger.imported", "modulo.gate.resolved"]
+
+[triggers]            # the defaults
+runs_per_minute = 30  # per owner
+max_active = 20       # processes at work per owner
+max_depth = 8         # events caused by runs caused by events
+max_triggers = 100    # per owner
+```
+
+| Answer | Meaning |
+| --- | --- |
+| 202 | Stored with its runs, in one transaction |
+| 200 | Seen before with the same content; the same runs |
+| 409 `event_conflict` | Seen before with other content |
+| 409 `trigger_chain_too_deep` | The chain of causes is as long as `max_depth` |
+| 429 | Over a limit of the owner. Nothing is stored: send it again later |
+
+**Schedules.** `"cron": {"schedule": "0 3 * * *", "time_zone": "Europe/Berlin", "missed": "once"}`
+has the five fields of cron. When the clocks change:
+
+- A time that summer time leaves out runs as much later as the clocks jumped: 02:30 at 03:30.
+- A time that comes twice runs the first time only.
+- With `*` as the hour, a schedule follows real time through both changes.
+
+`missed` says what happens after an outage: `skip` nothing, `once` the latest run, `all` up to
+the 24 latest. The host looks back at most seven days. A run within 60 seconds of its time was not missed.
+
+**Webhooks.** `"webhook": {"auth": "secret"}` or `"signature"`. The answer to the creation holds
+the path, the header and the value, once. With `secret`, the sender sends the value in
+`X-Praxis-Hook-Secret`. With `signature`, it is the key for the HMAC-SHA-256 of the body in
+`X-Hub-Signature-256`. A new value needs a new trigger. An event identity comes from
+`X-Event-Id`, `X-GitHub-Delivery` or `Idempotency-Key`; without one, every delivery is new. A
+wrong address and a wrong secret give the same 404. Senders outside need a proxy
+in front if the host asks for client certificates.
+
+Praxis has no runtime dependencies, so there is no NATS adapter. A bridge that reads a
+stream and sends the signed envelopes to `/v1/events` gets the same guarantees.
+
 ## Transport security
 
 **Inbound.** With `tls_client_ca` set, uvicorn requires a client certificate from the
