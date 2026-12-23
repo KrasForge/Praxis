@@ -1,4 +1,4 @@
-# 0009. An automatic approval can depend on proofs from Logos
+# 0010. An automatic approval can depend on proofs from Logos
 
 - **Status:** Proposed
 - **Date:** 2026-12-22

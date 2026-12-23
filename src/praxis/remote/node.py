@@ -30,6 +30,7 @@ _WORKER_FIELDS: dict[str, frozenset[str]] = {
     "poll": frozenset({"operation", "execution_id", "after"}),
     "reply": _CONTROL_FIELDS | {"request_id", "reply"},
     "cancel": _CONTROL_FIELDS,
+    "verdict": _CONTROL_FIELDS | {"approved"},
 }
 
 
@@ -41,6 +42,13 @@ class UsageReporting(Protocol):
 @runtime_checkable
 class KernelRequests(Protocol):
     def bind_kernel_requests(self, requester: KernelRequester) -> None: ...
+
+
+@runtime_checkable
+class VerdictReceiving(Protocol):
+    def record_verdict(self, process_id: str, attempt_id: str, approved: bool) -> None:
+        """What the kernel made of a finished attempt. The same verdict can arrive more than once."""
+        ...
 
 
 class WorkerNode:
@@ -177,6 +185,18 @@ class WorkerNode:
             if ctrl.applied and running is not None:
                 await running
             return asdict(ctrl)
+        if op == "verdict":
+            _, disp, res = self._load_control(data)
+            approved = data.get("approved")
+            if type(approved) is not bool:
+                raise WorkerError("invalid_verdict")
+            if res is None:
+                raise WorkerError("remote_result_pending")
+            executor = self.executors.get(disp.executor)
+            if not isinstance(executor, VerdictReceiving):
+                return {"accepted": False, "reason": "verdict_unsupported"}
+            executor.record_verdict(disp.process_id, disp.attempt_id, approved)
+            return {"accepted": True}
         raise WorkerError("unsupported_worker_operation")
 
     def _forget(self, identity: str, task: "asyncio.Task[None]") -> None:
