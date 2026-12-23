@@ -15,11 +15,20 @@ from pathlib import Path
 import pytest
 
 from asgi import call
+from praxis.executors.fake import FakeExecutor
 from praxis.host.app import build_host
 from praxis.host.auth import new_token, token_digest
 from praxis.host.config import parse_host_config
 
 NOT_ALLOWED = "praxis-acceptance-not-allowed"
+
+
+class Delivering(FakeExecutor):
+    """Only work with a contract that decides is published, so the fake has to deliver something."""
+
+    async def start(self, request):
+        (request.workspace_path / "output").write_text("praxis acceptance")
+        return await super().start(request)
 
 
 def host(root: Path, *, publish: bool = False):
@@ -82,10 +91,12 @@ def test_noesis_domain_allowlist_refuses_without_contacting_noesis(scanned):
 
 def test_noesis_publication_is_idempotent(scanned):
     built, token, _ = host(scanned, publish=True)
+    built.kernel.executors["fake"] = Delivering()
 
     async def exercise():
         process_id = await submit_and_wait(built.app, built.kernel, token,
-                                           {"objective": "praxis acceptance publication", "executor": "fake"})
+                                           {"objective": "praxis acceptance publication", "executor": "fake",
+                                            "contract": {"required_outputs": ["output"]}})
         first = await call(built.app, "POST", f"/v1/processes/{process_id}/publication", token)
         again = await call(built.app, "POST", f"/v1/processes/{process_id}/publication", token)
         return first, again

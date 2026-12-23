@@ -2,11 +2,13 @@ import asyncio
 from collections.abc import Mapping
 import os
 from pathlib import Path
+import tempfile
 
 from praxis.kernel.effect_service import EffectReceipt
 from praxis.kernel.effects import Effect, EffectKind
 
 TRAILER = "Praxis-Effect"
+COMPENSATION_TRAILER = "Praxis-Compensates"
 # Repository configuration must never run helpers or background work on the controller.
 _SAFE_CONFIG = (
     f"core.hooksPath={os.devnull}",
@@ -44,6 +46,7 @@ class GitCommitAdapter:
         self.author = (author_name, author_email)
         self.timeout = timeout
         self.git = git
+        self.locks = {alias: asyncio.Lock() for alias in self.repositories}
 
     def _git_env(self, repo_dir: Path) -> dict[str, str]:
         return {
@@ -97,10 +100,51 @@ class GitCommitAdapter:
         repo_dir = self.repositories.get(effect.target)
         if repo_dir is None:
             return EffectReceipt(False, "unknown_repository")
+        async with self.locks[effect.target]:
+            return await self._commit(repo_dir, effect)
+
+    async def compensate(self, effect: Effect, receipt: EffectReceipt) -> EffectReceipt:
+        """Put a commit on top that takes the change back. History stays; later commits stay too."""
+        repo_dir = self.repositories.get(effect.target)
+        if repo_dir is None or receipt.external_id is None:
+            return EffectReceipt(False, "unknown_repository" if repo_dir is None else "unknown_commit")
+        async with self.locks[effect.target]:
+            # Anything uncommitted belongs to someone else and must not end up in this commit.
+            _, dirty = await self._exec(repo_dir, "status", "--porcelain", "--untracked-files=no")
+            if dirty.strip():
+                return EffectReceipt(False, "worktree_dirty")
+            rc, _ = await self._exec(repo_dir, "merge-base", "--is-ancestor", receipt.external_id, "HEAD", require_ok=False)
+            if rc != 0:
+                return EffectReceipt(False, "commit_not_on_branch")
+            with tempfile.TemporaryDirectory(prefix="praxis-revert-") as scratch:
+                patch = str(Path(scratch) / "patch")
+                await self._exec(
+                    repo_dir, "show", "--format=", "--binary", "--full-index", "--no-renames", "--no-ext-diff", "--no-textconv",
+                    "--src-prefix=a/", "--dst-prefix=b/", f"--output={patch}", receipt.external_id,
+                )
+                # Unlike a merge, this changes everything or nothing.
+                rc, _ = await self._exec(repo_dir, "apply", "-R", "--index", "--whitespace=nowarn", patch, require_ok=False)
+            if rc != 0:
+                return EffectReceipt(False, "compensation_conflict")
+            subject = str(effect.payload["message"]).strip().splitlines()[0]
+            message = (
+                f'Revert "{subject}"\n\nThis reverts commit {receipt.external_id}.\n\n'
+                f"{COMPENSATION_TRAILER}: {effect.idempotency_key}\n"
+            )
+            await self._exec(repo_dir, "commit", "--quiet", "--no-verify", "--cleanup=verbatim", "--file", "-", input_text=message)
+            return EffectReceipt(True, "reverted", await self._current_head(repo_dir))
+
+    async def lookup_compensation(self, idempotency_key: str) -> EffectReceipt | None:
+        sha = await self._find(COMPENSATION_TRAILER, idempotency_key)
+        return EffectReceipt(False, "not_reverted") if sha is None else EffectReceipt(True, "reverted", sha)
+
+    async def _commit(self, repo_dir: Path, effect: Effect) -> EffectReceipt:
         if await self._current_head(repo_dir) != effect.payload["expected_head"]:
             return EffectReceipt(False, "head_moved")
         message = effect.payload.get("message")
-        if not isinstance(message, str) or not message.strip() or "\x00" in message or TRAILER.lower() + ":" in message.lower():
+        if not isinstance(message, str) or not message.strip() or "\x00" in message or any(
+            trailer.lower() + ":" in message.lower() for trailer in (TRAILER, COMPENSATION_TRAILER)
+        ):
             return EffectReceipt(False, "invalid_commit_message")
         await self._exec(repo_dir, "add", "--all")
         diff_rc, _ = await self._exec(repo_dir, "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", require_ok=False)
@@ -111,10 +155,14 @@ class GitCommitAdapter:
         return EffectReceipt(True, "committed", await self._current_head(repo_dir))
 
     async def lookup(self, idempotency_key: str) -> EffectReceipt | None:
+        sha = await self._find(TRAILER, idempotency_key)
+        return EffectReceipt(False, "not_committed") if sha is None else EffectReceipt(True, "committed", sha)
+
+    async def _find(self, trailer: str, idempotency_key: str) -> str | None:
         if not isinstance(idempotency_key, str) or not idempotency_key or any(c in idempotency_key for c in "\n\r\x00"):
-            return EffectReceipt(False, "not_committed")
-        marker = f"--grep={TRAILER}: {idempotency_key}"
-        fmt = f"--format=%H%x1f%ce%x1f%(trailers:key={TRAILER},valueonly,separator=%x1f)%x1e"
+            return None
+        marker = f"--grep={trailer}: {idempotency_key}"
+        fmt = f"--format=%H%x1f%ce%x1f%(trailers:key={trailer},valueonly,separator=%x1f)%x1e"
         for repo_dir in self.repositories.values():
             rc, out = await self._exec(repo_dir, "log", fmt, "--fixed-strings", marker, require_ok=False)
             if rc != 0:
@@ -127,5 +175,5 @@ class GitCommitAdapter:
                 # Exact trailer value, written by this adapter's committer identity: a commit body
                 # that merely mentions the key, or a longer key with the same prefix, never matches.
                 if committer == self.author_email and trailers == [idempotency_key]:
-                    return EffectReceipt(True, "committed", commit_sha)
-        return EffectReceipt(False, "not_committed")
+                    return commit_sha
+        return None

@@ -42,6 +42,8 @@ _STATIC_METRICS = (
     # Live values of a host's remote dispatch, set when the metrics are read (not journal projections).
     ("praxis_dispatch_queue_pending", "gauge", "processes", ()),
     ("praxis_dispatch_running", "gauge", "processes", ()),
+    # Counted when a late result is refused. A refusal leaves no event, so a restart starts this at zero.
+    ("praxis_stale_generation_rejections_total", "counter", "results", ()),
     ("praxis_effects_total", "counter", "transitions", ("effect_kind", "effect_status")),
 )
 

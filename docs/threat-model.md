@@ -47,6 +47,9 @@ replace that containment during execution.
 - Explicit authority to commit
 - For remote execution, a live fence on the generation
 
+The contract must decide something: an empty one publishes nothing. Refused output
+goes to quarantine, never to a dependent process.
+
 A candidate workspace and a staged effect stay isolated until Praxis
 selects a winner. A validator runs in a disposable copy. A native validator
 command needs the same confinement as an executor. A validator and a rubric are
@@ -82,7 +85,8 @@ read a secret. Inject a value only into an executor destination that Praxis
 authorized explicitly. Register the value for the redaction of output. Never
 serialize the injection material into a dispatch, a checkpoint, an event or a
 result. Redaction cannot stop a malicious workload that you authorized from
-encoding a secret or sending it out. Apply isolation of the network and of
+encoding a secret or sending it out. The egress proxy limits the hosts, not what a
+granted host receives. Apply isolation of the network and of
 resources, and grant the least privilege.
 
 **TM-8.** The journal and the backups are privileged data for recovery. Public
@@ -94,8 +98,9 @@ access and a malicious kernel plugin stay outside this protection.
 
 **TM-9.** A protocol parser rejects an unsupported version, an invalid type, a
 forged identity and an unsafe path. Resource limits bound the transport
-documents that Praxis accepts, and they bound the causal chains. Containment of
-CPU, memory, disk and the count of processes needs the OS controls of the host.
+documents that Praxis accepts, and they bound the causal chains. The local sandbox limits
+the CPU time, memory and open files of each process. Containment of a whole process tree, of
+disk and of the count of processes needs the OS controls of the host.
 An application budget is a control for accounting and scheduling. It does not
 replace cgroups and quotas. A live model provider and the behavior of a
 third-party SDK need qualification in the deployment, beyond the offline

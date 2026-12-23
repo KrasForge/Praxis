@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Generator
 import json
 import ssl
 from typing import Any
@@ -105,24 +105,33 @@ class ClientHTTPTransport:
         return await asyncio.to_thread(self._fetch_json, method, path, body, headers)
 
     async def stream(self, path: str) -> AsyncIterator[dict[str, Any]]:
-        conn = await asyncio.to_thread(self._open_conn, "GET", path, None, {"Accept": "text/event-stream"})
+        source = read_events(self, path)
         try:
-            if conn.status >= 400:
-                raise ClientAPIError(conn.status, "event_stream_rejected")
-            ctype = (conn.headers or {}).get("Content-Type", "")
-            if not ctype.startswith("text/event-stream"):
-                raise TransportError("invalid_event_stream")
-            parser = _SSEFrames(self.max_bytes)
-            while chunk := await asyncio.to_thread(conn.readline, self.max_bytes + 1):
-                event_doc = parser.push(chunk)
-                if event_doc is not None:
-                    yield event_doc
-            parser.eof()
-        except (TransportError, ClientAPIError):
-            raise
-        except (ValueError, UnicodeError):
-            raise TransportError("invalid_event_stream") from None
-        except (TimeoutError, OSError):
-            raise TransportError("transport_unavailable") from None
+            while (item := await asyncio.to_thread(next, source, None)) is not None:
+                yield item
         finally:
-            conn.close()
+            source.close()
+
+
+def read_events(transport: ClientHTTPTransport, path: str) -> Generator[dict[str, Any], None, None]:
+    conn = transport._open_conn("GET", path, None, {"Accept": "text/event-stream"})
+    try:
+        if conn.status >= 400:
+            raise ClientAPIError(conn.status, "event_stream_rejected")
+        ctype = (conn.headers or {}).get("Content-Type", "")
+        if not ctype.startswith("text/event-stream"):
+            raise TransportError("invalid_event_stream")
+        parser = _SSEFrames(transport.max_bytes)
+        while chunk := conn.readline(transport.max_bytes + 1):
+            event_doc = parser.push(chunk)
+            if event_doc is not None:
+                yield event_doc
+        parser.eof()
+    except (TransportError, ClientAPIError):
+        raise
+    except (ValueError, UnicodeError):
+        raise TransportError("invalid_event_stream") from None
+    except (TimeoutError, OSError):
+        raise TransportError("transport_unavailable") from None
+    finally:
+        conn.close()

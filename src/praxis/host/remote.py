@@ -4,6 +4,7 @@ import contextlib
 from dataclasses import dataclass, field
 import hmac
 import json
+import logging
 from pathlib import Path
 import re
 import tomllib
@@ -14,6 +15,7 @@ import uuid
 from praxis._shared import client_ssl_context, sha256_hex
 from praxis.executors.fake import FakeExecutor
 from praxis.executors.features import ExecutorFeatures
+from praxis.executors.limits import SandboxLimits
 from praxis.executors.local import LocalProcessExecutor
 from praxis.executors.outcomes import Outcome, OutcomeStatus
 from praxis.executors.protocol import Executor
@@ -23,6 +25,9 @@ from praxis.kernel.runtime import Kernel
 from praxis.observability.redaction import RedactionPolicy
 from praxis.remote.asgi import WorkerApplication
 from praxis.remote.heartbeat import Heartbeats, RegistryRPC, WorkerCapabilities
+from praxis.remote.egress import DispatchedEgress
+from praxis.remote.lease_worker import LeaseWorker
+from praxis.remote.leases import LEASE_FIELDS, LeaseExecutor, LeaseService
 from praxis.remote.node import WorkerNode
 from praxis.remote.placement import DistributedScheduler, WorkerPlacement, WorkerPlacementPolicy
 from praxis.remote.workers import Worker, WorkerError, WorkerRegistry
@@ -34,6 +39,8 @@ NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 ENV = re.compile(r"[A-Z_][A-Z0-9_]*")
 QUEUE_POLL_SECONDS = 0.25
+LEASE_POLL_SECONDS = 1.0
+logger = logging.getLogger("praxis.host")
 WORKER_KINDS = frozenset({"fake", "local"})
 
 
@@ -58,6 +65,12 @@ class RemoteConfig:
     workers: tuple[RemoteWorkerConfig, ...]
     heartbeat_ttl_seconds: float = 30.0
     queue_seconds: float = 0.0
+    leased_executors: frozenset[str] = frozenset()
+    lease_seconds: float = 30.0
+
+    @property
+    def names(self) -> frozenset[str]:
+        return self.executors | self.leased_executors
 
     def worker(self, worker_id: str) -> RemoteWorkerConfig | None:
         return next((w for w in self.workers if w.id == worker_id), None)
@@ -83,16 +96,30 @@ def _url(field_name: str, value: Any) -> str:
 
 
 def parse_remote(data: Any, local_executors: frozenset[str]) -> RemoteConfig:
-    if not isinstance(data, Mapping) or set(data) - {"executors", "dispatch_token_env", "workers", "heartbeat_ttl_seconds", "queue_seconds"}:
-        raise RemoteConfigError("remote: expected executors, dispatch_token_env, workers, heartbeat_ttl_seconds, queue_seconds")
-    names = data.get("executors")
-    if (not isinstance(names, list) or not names or len(set(names)) != len(names)
-            or not all(isinstance(n, str) and NAME.fullmatch(n) for n in names)):
+    if not isinstance(data, Mapping) or set(data) - {
+        "executors", "dispatch_token_env", "workers", "heartbeat_ttl_seconds", "queue_seconds", "leased_executors", "lease_seconds",
+    }:
+        raise RemoteConfigError(
+            "remote: expected executors, dispatch_token_env, workers, heartbeat_ttl_seconds, queue_seconds, "
+            "leased_executors, lease_seconds"
+        )
+    leased = data.get("leased_executors", [])
+    names = data.get("executors", [] if leased else None)
+    for key, value in (("executors", names), ("leased_executors", leased)):
+        if (not isinstance(value, list) or len(set(value)) != len(value)
+                or not all(isinstance(n, str) and NAME.fullmatch(n) for n in value)):
+            raise RemoteConfigError(f"remote.{key}: expected unique executor names")
+        if set(value) & local_executors:
+            raise RemoteConfigError(f"remote.{key}: a name is also a local executor")
+    if not names and not leased:
         raise RemoteConfigError("remote.executors: expected unique executor names")
-    if set(names) & local_executors:
-        raise RemoteConfigError("remote.executors: a name is also a local executor")
-    token_env = data.get("dispatch_token_env")
-    if not isinstance(token_env, str) or not ENV.fullmatch(token_env):
+    if set(names) & set(leased):
+        raise RemoteConfigError("remote.leased_executors: a name is dispatched or leased, not both")
+    lease_seconds = data.get("lease_seconds", 30.0)
+    if type(lease_seconds) not in (int, float) or not 1 <= lease_seconds <= 3600:
+        raise RemoteConfigError("remote.lease_seconds: expected 1..3600")
+    token_env = data.get("dispatch_token_env", None if names else "")
+    if not isinstance(token_env, str) or not (ENV.fullmatch(token_env) or not names and not token_env):
         raise RemoteConfigError("remote.dispatch_token_env: expected an environment variable name")
     ttl = data.get("heartbeat_ttl_seconds", 30.0)
     if type(ttl) not in (int, float) or not 1 <= ttl <= 3600:
@@ -107,13 +134,15 @@ def parse_remote(data: Any, local_executors: frozenset[str]) -> RemoteConfig:
     allowed = {"id", "url", "token_sha256", "ca_file", "client_certfile", "client_keyfile"}
     for i, entry in enumerate(raw):
         name = f"remote.workers[{i}]"
-        if not isinstance(entry, Mapping) or set(entry) - allowed or not {"id", "url", "token_sha256"} <= set(entry):
+        # A worker that only leases calls the host and is never called, so it needs no address.
+        required = {"id", "url", "token_sha256"} if names else {"id", "token_sha256"}
+        if not isinstance(entry, Mapping) or set(entry) - allowed or not required <= set(entry):
             raise RemoteConfigError(f"{name}: expected id, url, token_sha256 and optional TLS files")
         if not isinstance(entry["id"], str) or not NAME.fullmatch(entry["id"]):
             raise RemoteConfigError(f"{name}.id: expected a worker id")
         if not isinstance(entry["token_sha256"], str) or not DIGEST.fullmatch(entry["token_sha256"]):
             raise RemoteConfigError(f"{name}.token_sha256: expected a hex SHA-256 digest")
-        url = _url(f"{name}.url", entry["url"])
+        url = _url(f"{name}.url", entry["url"]) if "url" in entry else ""
         tls = {k: _optional_path(f"{name}.{k}", entry.get(k)) for k in ("ca_file", "client_certfile", "client_keyfile")}
         if (tls["client_certfile"] is None) != (tls["client_keyfile"] is None):
             raise RemoteConfigError(f"{name}: client_certfile and client_keyfile go together")
@@ -122,7 +151,7 @@ def parse_remote(data: Any, local_executors: frozenset[str]) -> RemoteConfig:
         workers.append(RemoteWorkerConfig(entry["id"], url, entry["token_sha256"], **tls))
     if len({w.id for w in workers}) != len(workers):
         raise RemoteConfigError("remote.workers: duplicate worker id")
-    return RemoteConfig(frozenset(names), token_env, tuple(workers), float(ttl), float(queue))
+    return RemoteConfig(frozenset(names), token_env, tuple(workers), float(ttl), float(queue), frozenset(leased), float(lease_seconds))
 
 
 def _digest(credential: str) -> str | None:
@@ -139,6 +168,7 @@ class RemoteRuntime:
     heartbeats: Heartbeats
     scheduler: DistributedScheduler
     app: WorkerApplication
+    leases: LeaseService | None = None
     tasks: dict[str, asyncio.Task[Any]] = field(default_factory=dict)
     waiting: dict[str, str] = field(default_factory=dict)  # process id -> executor, oldest first
 
@@ -149,6 +179,8 @@ class RemoteRuntime:
 
     async def resume(self) -> None:
         """Queue again what was waiting when the host stopped: nothing was dispatched for it yet."""
+        if self.leases is not None:
+            self.leases.recover()
         kernel, queued = self.scheduler.kernel, dict[str, None]()
         for ev in kernel.events:
             if ev.type == "scheduler.queued":
@@ -247,7 +279,7 @@ def build_remote(
         return f"worker:{worker_id}"
 
     dispatch = environ.get(config.dispatch_token_env, "")
-    if transports is None and len(dispatch) < 32:
+    if transports is None and config.executors and len(dispatch) < 32:
         raise RemoteConfigError(f"{config.dispatch_token_env}: a dispatch token of at least 32 characters is required")
     registry = WorkerRegistry(store, authenticate)
     heartbeats = Heartbeats(registry, ttl_seconds=config.heartbeat_ttl_seconds)
@@ -256,13 +288,19 @@ def build_remote(
         if transports is not None and worker.worker_id in transports:
             return transports[worker.worker_id]
         entry = config.worker(worker.worker_id)
-        if entry is None:
+        if entry is None or not entry.url:
             raise RemoteConfigError("unknown_worker")
         ctx = _client_ssl(entry.ca_file, entry.client_certfile, entry.client_keyfile) if entry.url.startswith("https://") else None
         return HTTPTransport(entry.url, headers={"Authorization": "Bearer " + dispatch}, timeout=30, max_bytes=16 * 1024 * 1024, ssl_context=ctx)
 
     scheduler = DistributedScheduler(kernel, WorkerPlacement(heartbeats), transport)
-    return RemoteRuntime(config, registry, heartbeats, scheduler, WorkerApplication(RegistryRPC(heartbeats)))
+    leases = None
+    if config.leased_executors:
+        leases = LeaseService(kernel, heartbeats, config.lease_seconds)
+        for name in config.leased_executors:
+            kernel.executors[name] = LeaseExecutor(name, leases)
+    rpc = RegistryRPC(heartbeats, leases, LEASE_FIELDS)
+    return RemoteRuntime(config, registry, heartbeats, scheduler, WorkerApplication(rpc), leases)
 
 
 @dataclass(frozen=True)
@@ -288,13 +326,15 @@ class WorkerConfig:
     registry_ca_file: str | None = None
     registry_client_certfile: str | None = None
     registry_client_keyfile: str | None = None
+    lease: bool = False
+    sandbox: SandboxLimits = SandboxLimits()
 
 
 def parse_worker_config(data: Mapping[str, Any]) -> WorkerConfig:
     allowed = {
         "worker_id", "data_dir", "registry_url", "registration_token_env", "dispatch_token_sha256",
         "executors", "capacity", "heartbeat_seconds", "server",
-        "registry_ca_file", "registry_client_certfile", "registry_client_keyfile",
+        "registry_ca_file", "registry_client_certfile", "registry_client_keyfile", "lease", "sandbox",
     }
     if set(data) - allowed:
         raise RemoteConfigError("worker: unknown key(s) " + ", ".join(sorted(set(data) - allowed)))
@@ -308,7 +348,12 @@ def parse_worker_config(data: Mapping[str, Any]) -> WorkerConfig:
     token_env = data.get("registration_token_env")
     if not isinstance(token_env, str) or not ENV.fullmatch(token_env):
         raise RemoteConfigError("registration_token_env: expected an environment variable name")
-    dispatch = data.get("dispatch_token_sha256")
+    lease = data.get("lease", False)
+    if type(lease) is not bool:
+        raise RemoteConfigError("lease: expected a boolean")
+    if lease and {"server", "dispatch_token_sha256"} & set(data):
+        raise RemoteConfigError("lease: a worker that leases opens no port; remove server and dispatch_token_sha256")
+    dispatch = "0" * 64 if lease else data.get("dispatch_token_sha256")
     if not isinstance(dispatch, str) or not DIGEST.fullmatch(dispatch):
         raise RemoteConfigError("dispatch_token_sha256: expected a hex SHA-256 digest")
     executors = data.get("executors")
@@ -334,11 +379,15 @@ def parse_worker_config(data: Mapping[str, Any]) -> WorkerConfig:
     )
     if (server.tls_certfile is None) != (server.tls_keyfile is None):
         raise RemoteConfigError("server: tls_certfile and tls_keyfile go together")
-    from praxis.host.config import is_loopback
+    from praxis.host.config import HostConfigError, _sandbox, is_loopback
+    try:
+        sandbox = _sandbox(data.get("sandbox", {}))
+    except HostConfigError as exc:
+        raise RemoteConfigError(str(exc)) from None
     if server.tls_certfile is None and not is_loopback(server.host):
         raise RemoteConfigError("server.host: a non-loopback worker requires TLS")
     reg_tls = {k: _optional_path(k, data.get(k)) for k in ("registry_ca_file", "registry_client_certfile", "registry_client_keyfile")}
-    return WorkerConfig(wid, data_dir, reg_url, token_env, dispatch, tuple(sorted(executors.items())), capacity, float(beat), server, **reg_tls)
+    return WorkerConfig(wid, data_dir, reg_url, token_env, dispatch, tuple(sorted(executors.items())), capacity, float(beat), server, **reg_tls, lease=lease, sandbox=sandbox)
 
 
 def load_worker_config(path: Path) -> WorkerConfig:
@@ -356,7 +405,9 @@ class HostWorker:
             raise RemoteConfigError(f"{config.registration_token_env}: a registration token of at least 32 characters is required")
         if registry is None:
             ctx = _client_ssl(config.registry_ca_file, config.registry_client_certfile, config.registry_client_keyfile) if config.registry_url.startswith("https://") else None
-            registry = HTTPTransport(config.registry_url, headers={"Authorization": "Bearer " + token}, ssl_context=ctx)
+            registry = HTTPTransport(
+                config.registry_url, headers={"Authorization": "Bearer " + token}, ssl_context=ctx, max_bytes=16 * 1024 * 1024,
+            )
         self.registry = registry
         self.redaction = RedactionPolicy()
         self.redaction.register(token)
@@ -364,13 +415,14 @@ class HostWorker:
         self.sequence = 0
         self.worker: Worker | None = None
         self.node: WorkerNode | None = None
+        self.leases: LeaseWorker | None = None
         self.revoked = False
         self._task: asyncio.Task[None] | None = None
         root = Path(config.data_dir)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.workspaces = LocalWorkspaces(root / "workspaces")
         self.executors: dict[str, Executor] = {
-            name: LocalProcessExecutor(self.workspaces) if kind == "local" else FakeExecutor()
+            name: LocalProcessExecutor(self.workspaces, limits=config.sandbox) if kind == "local" else FakeExecutor()
             for name, kind in config.executors
         }
 
@@ -398,15 +450,57 @@ class HostWorker:
             raise RemoteConfigError("registry_identity_mismatch")
         self.state_file.write_text(json.dumps({"worker_id": worker.worker_id, "generation": worker.generation}))
         self.worker = worker
+        # A connection nobody can journal is not made: an older host leaves the sandbox without a way out.
+        local = [e for e in self.executors.values() if isinstance(e, LocalProcessExecutor)]
+        egress = DispatchedEgress(self._report_egress) if local and "egress" in await self._host_features() else None
+        for executor in local:
+            executor.egress = egress
         self.node = WorkerNode(worker, SQLiteStore(Path(self.config.data_dir) / "worker.db"), self.workspaces, self.executors, self._authenticate)
         return worker
+
+    async def _host_features(self) -> frozenset[str]:
+        try:
+            reply = await self.registry.request("POST", "/v1/worker", {"operation": "features"})
+        except TransportError as exc:
+            if exc.status is None:
+                raise
+            return frozenset()  # a host from before this question
+        return frozenset(f for f in reply.get("features", ()) if isinstance(f, str))
+
+    def _report_egress(self, attempt_id: str, entry: dict[str, Any]) -> None:
+        if self.leases is not None:
+            self.leases.report_egress(attempt_id, entry)
+        elif self.node is not None:
+            self.node.report_egress(attempt_id, entry)
 
     def capabilities(self) -> WorkerCapabilities:
         return WorkerCapabilities(
             tuple(executor_features(n, e) for n, e in self.executors.items()),
             frozenset({"local"}),
-            0 if self.revoked else self.config.capacity,
+            # A worker that leases takes work itself; capacity 0 keeps the host from dispatching to it.
+            0 if self.revoked or self.config.lease else self.config.capacity,
         )
+
+    async def run_leases(self) -> None:
+        """Take work in ``capacity`` slots until the registry has replaced this worker."""
+        if self.worker is None:
+            raise RuntimeError("worker_not_registered")
+        runner = self.leases = LeaseWorker(self.worker, self.registry, self.workspaces, self.executors)
+
+        async def slot() -> None:
+            while not self.revoked:
+                try:
+                    worked = await runner.run_once()
+                except TransportError as exc:
+                    self.revoked = self.revoked or exc.status in (403, 409)
+                    worked = None
+                except (OSError, ValueError, KeyError):
+                    logger.exception("a lease failed on this worker")
+                    worked = None
+                if worked is None:
+                    await asyncio.sleep(LEASE_POLL_SECONDS)
+
+        await asyncio.gather(*(slot() for _ in range(self.config.capacity)))
 
     async def heartbeat(self) -> bool:
         if self.worker is None:

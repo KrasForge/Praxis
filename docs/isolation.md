@@ -44,6 +44,28 @@ is absent from the mount namespace. The validation at the boundaries of snapshot
 and import rejects an unsafe link. The host must not replace the metadata of a
 provider, or a mounted runtime root, while a process runs.
 
+## The way out
+
+The sandbox has no network: a direct TCP connection, UDP and DNS all fail. A process with a
+`network:connect` grant gets one way out ([ADR 0014](adr/0014-sandbox-limits-and-brokered-egress.md)):
+a relay on `127.0.0.1:3128` that leads through a UNIX socket to a proxy on the host. The
+variables `HTTPS_PROXY`, `HTTP_PROXY` and those for the CA file are set. The proxy accepts
+`CONNECT` to port 443 of a granted host and refuses everything else with 403 and the reason in
+`X-Praxis-Egress`. Every connection is journaled. On a remote worker the proxy runs beside the
+sandbox and follows the grants of the dispatch; the host journals its reports as `worker.egress`. A program that ignores the proxy variables
+reaches nothing.
+
+## In a container
+
+Bubblewrap needs a user namespace and a `/proc` it can mount again. In a rootless container
+that means an unmasked `/proc`: `--security-opt unmask=ALL` for Podman. A Kubernetes pod needs
+`hostUsers: false`, `procMount: Unmasked` and a seccomp profile that permits `unshare`,
+`mount` and `pivot_root`; it needs no privilege and no capability. Both setups were tried by
+hand, the pod on k3s 1.34 as a non-root user with every capability dropped. With a masked
+`/proc` the sandbox does not start. `praxis doctor`, run in the container, tells whether it does.
+
+## Other executors
+
 The Codex, Claude and DeepSeek adapters need `isolated_worker=True`. This flag
 is an assertion by the host that something else confines the worker. The flag
 does not make a sandbox. Mount only the current workspace of that worker,
@@ -54,9 +76,15 @@ policy and the credentials of the provider.
 something else isolates already. It does not advertise isolation. An untrusted
 spec cannot set either option of the host.
 
-A namespace limits visibility and network access. It does not apply a quota for
-memory, disk, the count of PIDs or CPU. Use cgroups and filesystem quotas for
-those limits. See TM-3 and TM-9, and the
+## Limits
+
+Every local process starts under `prlimit` from util-linux: CPU seconds, address space, open
+files, and no core dump. The defaults are 3,600 seconds, 16 GiB and 4,096 files; the
+`[sandbox]` table of the host changes them. The `cpu_sec` and `mem_mb` of a grant can only
+lower them. Without `prlimit` nothing starts (`executor_unavailable`).
+
+These limits hold for each process, not for the sum of a process tree, and there is none for
+disk or the count of PIDs. Use cgroups and filesystem quotas for those. See TM-3 and TM-9, and the
 [security model of Bubblewrap](https://github.com/containers/bubblewrap#sandbox-security).
 An OS kernel that an attacker controls stays outside the trust boundary. So does
 an installed Python adapter that an attacker controls.

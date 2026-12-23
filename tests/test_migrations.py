@@ -28,7 +28,7 @@ def test_upgrade_preserves_records_and_cursors(tmp_path):
     assert store.load(process.process_id).to_json() == process.to_json()
     assert store.read_events()[0].cursor == 1 and store.read_events()[0].event == event
     assert store.connection.execute("PRAGMA user_version").fetchone()[0] == CURRENT_VERSION
-    assert store.connection.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall() == [(1,), (2,)]
+    assert store.connection.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall() == [(v,) for v in range(1, CURRENT_VERSION + 1)]
     store.close()
     SQLiteStore(tmp_path / "db").close()
 
@@ -41,7 +41,7 @@ def test_failed_upgrade_rolls_back_schema_and_data(tmp_path):
     assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
     assert connection.execute("SELECT body FROM events").fetchone()[0] == event.to_json()
     assert not connection.execute("SELECT name FROM sqlite_master WHERE name='temporary_change'").fetchall()
-    assert migrate(connection) == 2
+    assert migrate(connection) == CURRENT_VERSION
     connection.close()
 
 
@@ -54,3 +54,39 @@ def test_future_and_unordered_layouts_rejected():
     with pytest.raises(StoreError, match="order"):
         migrate(connection, (Migration(2, ()),))
     connection.close()
+
+
+@pytest.mark.parametrize("layout", [1, 2])
+def test_an_upgrade_leaves_a_copy_that_the_old_release_can_open(tmp_path, layout):
+    connection, process, event = historical(tmp_path / "db")
+    migrate(connection, MIGRATIONS[:layout])
+    connection.execute("PRAGMA journal_mode=WAL")
+    connection.execute("UPDATE processes SET body = body")  # still in the write-ahead log
+    connection.commit()
+    SQLiteStore(tmp_path / "db").close()
+    connection.close()
+    SQLiteStore(tmp_path / "db").close()
+    copy, = tmp_path.glob("db.layout*")
+    assert copy.name.startswith(f"db.layout{layout}-") and copy.suffix == ".bak" and copy.stat().st_mode & 0o777 == 0o600
+    old = sqlite3.connect(copy)
+    assert old.execute("PRAGMA user_version").fetchone() == (layout,)
+    assert old.execute("SELECT body FROM processes").fetchone()[0] == process.to_json()
+    assert old.execute("SELECT body FROM events").fetchone()[0] == event.to_json()
+    old.close()
+
+
+def test_without_a_copy_there_is_no_upgrade(tmp_path, monkeypatch):
+    historical(tmp_path / "db")[0].close()
+
+    def full(*args, **kwargs):
+        raise OSError("no space left on device")
+    monkeypatch.setattr("praxis.storage.sqlite.os.fsync", full)
+    with pytest.raises(StoreError):
+        SQLiteStore(tmp_path / "db")
+    assert sqlite3.connect(tmp_path / "db").execute("PRAGMA user_version").fetchone() == (1,)
+    assert not [p for p in tmp_path.iterdir() if p.name.startswith("db.layout")]
+
+
+def test_a_new_store_needs_no_copy(tmp_path):
+    SQLiteStore(tmp_path / "db").close()
+    assert not list(tmp_path.glob("*.bak"))

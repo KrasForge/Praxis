@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import sys
 import tempfile
 from typing import Any
 
@@ -12,10 +13,13 @@ from praxis._shared import ensure_int
 from praxis.executors.fake import FakeExecutor
 from praxis.executors.environment import unsafe_keys
 from praxis.executors.features import ExecutorFeatures
-from praxis.executors.isolation import LinuxIsolation
+from praxis.executors.egress import PROXY_ENV, RELAY, EgressSource, EgressProxy
+from praxis.executors.isolation import LinuxIsolation, _resolve_interpreter
+from praxis.executors.limits import SandboxLimits
 from praxis.executors.outcomes import Outcome, OutcomeStatus
 from praxis.executors.protocol import ControlResult, ExecutionRequest
 from praxis.kernel.authority import AuthorizationError
+from praxis.kernel.grants import AuthorityGrant
 from praxis.kernel.secrets import SecretAccess
 from praxis.workspaces.local import LocalWorkspaces
 from praxis.workspaces.protocol import WorkspaceError, WorkspaceHandle
@@ -55,6 +59,10 @@ def _kill_group(proc: asyncio.subprocess.Process) -> None:
             proc.kill()
     except ProcessLookupError:
         pass
+
+
+def _grant_of(request: ExecutionRequest) -> AuthorityGrant | None:
+    return None if request.grant_json is None else AuthorityGrant.from_json(request.grant_json)
 
 
 async def _write_stdin(writer: asyncio.StreamWriter, data: bytes) -> None:
@@ -116,7 +124,7 @@ class LocalProcessExecutor(FakeExecutor):
     def __init__(
         self, workspaces: LocalWorkspaces, *, secrets: SecretAccess | None = None,
         secret_bindings: dict[str, str] | None = None, isolation: LinuxIsolation | None = LinuxIsolation(),
-        max_output_bytes: int = 1048576,
+        max_output_bytes: int = 1048576, limits: SandboxLimits = SandboxLimits(), egress: EgressSource | None = None,
     ):
         super().__init__()
         ensure_int(max_output_bytes, "positive_output_limit_required", minimum=1)
@@ -125,6 +133,8 @@ class LocalProcessExecutor(FakeExecutor):
             raise ValueError("secret_provider_required")
         self.workspaces, self.isolation, self.max_output_bytes = workspaces, isolation, max_output_bytes
         self.secrets, self.secret_bindings = secrets, bindings
+        self.limits, self.egress = limits, egress
+        self.proxies: dict[str, EgressProxy] = {}
         self.output_limited: set[str] = set()
         self.processes: dict[str, asyncio.subprocess.Process] = {}
         self.tasks: dict[str, asyncio.Task[Outcome]] = {}
@@ -141,7 +151,7 @@ class LocalProcessExecutor(FakeExecutor):
             supported.update(("signal", "suspend"))
         return ExecutorFeatures("local", frozenset(supported))
 
-    def _prepare(self, request: ExecutionRequest) -> tuple[list[str], Path, dict[str, str], bytes, float | None] | ControlResult:
+    def _prepare(self, request: ExecutionRequest, egress: Path | None = None) -> tuple[list[str], Path, dict[str, str], bytes, float | None] | ControlResult:
         if unsafe_keys(request.spec.environment):
             return ControlResult(True, False, "unsafe_environment")
         ws_dir = self.workspaces.path_for(WorkspaceHandle(request.workspace_id, request.process_id, "local"), request.process_id)
@@ -151,7 +161,8 @@ class LocalProcessExecutor(FakeExecutor):
         if isinstance(parsed, str):
             return ControlResult(True, False, parsed)
         argv, stdin_text, timeout = parsed
-        if not (Path(argv[0]).is_file() if "/" in argv[0] else bool(shutil.which(argv[0]))):
+        # prlimit starts first, so a file that cannot run would otherwise fail only after "started".
+        if not (Path(argv[0]).is_file() and os.access(argv[0], os.X_OK) if "/" in argv[0] else bool(shutil.which(argv[0]))):
             return ControlResult(True, False, "executor_unavailable")
         launch_argv = argv
         if self.isolation is not None:
@@ -159,8 +170,12 @@ class LocalProcessExecutor(FakeExecutor):
             if resolved_bin is None:
                 logger.warning("%s is not reachable in the sandbox: %s is outside the runtime mounts", argv[0], blocked)
                 return ControlResult(True, False, "executable_not_in_sandbox")
-            launch_argv = self.isolation.command(argv, ws_dir)
-        env = dict(request.spec.environment)
+            if egress is not None:
+                argv = [sys.executable, "-I", "-S", "-c", RELAY, _resolve_interpreter(argv[0]), *argv[1:]]
+            grant = _grant_of(request)
+            readable = () if grant is None else tuple(Path(p) for p in sorted(grant.fs_read))
+            launch_argv = self.isolation.command(argv, ws_dir, readable=readable, egress=egress)
+        env = {**request.spec.environment, **({} if egress is None else PROXY_ENV)}
         if self.secrets is not None:
             env.update(self.secrets.environment(request.process_id, self.secret_bindings))
         return launch_argv, ws_dir, env, stdin_text.encode("utf-8"), timeout
@@ -170,33 +185,51 @@ class LocalProcessExecutor(FakeExecutor):
             if (existing := self.requests.get(request.attempt_id)) is not None:
                 same = existing == request
                 return ControlResult(True, same, "duplicate" if same else "identity_conflict")
+            proxy: EgressProxy | None = None
+            launched = False
             try:
-                prep = self._prepare(request)
+                proxy = self._proxy_for(request)
+                prep = self._prepare(request, None if proxy is None else await proxy.start())
                 if isinstance(prep, ControlResult):
                     return prep
                 launch_argv, ws_dir, env, stdin_bytes, timeout = prep
-                proc = await self._spawn(launch_argv, ws_dir, env)
+                prefix = self.limits.lowered_by(_grant_of(request)).command()
+                proc = await self._spawn(launch_argv, ws_dir, env, prefix)
+                launched = True
             except AuthorizationError:
                 return ControlResult(True, False, "secret_capability_denied")
             except (OSError, ValueError):
                 return ControlResult(True, False, "executor_unavailable")
+            finally:
+                if proxy is not None and not launched:
+                    await proxy.aclose()
+            if proxy is not None:
+                self.proxies[request.attempt_id] = proxy
             self.requests[request.attempt_id] = request
             self.processes[request.attempt_id] = proc
             self.tasks[request.attempt_id] = asyncio.create_task(self._run_attempt(request.attempt_id, proc, stdin_bytes, timeout))
             return ControlResult(True, True, "started")
 
-    async def _spawn(self, launch_argv: list[str], ws_dir: Path, env: dict[str, str]) -> asyncio.subprocess.Process:
+    def _proxy_for(self, request: ExecutionRequest) -> EgressProxy | None:
+        """A way out only for a process that holds a network grant, and only from a real sandbox."""
+        policy = None if self.egress is None or self.isolation is None else self.egress.policy(request)
+        return None if policy is None else EgressProxy(policy.allows, policy.record)
+
+    async def _spawn(
+        self, launch_argv: list[str], ws_dir: Path, env: dict[str, str], prefix: list[str] | None = None
+    ) -> asyncio.subprocess.Process:
+        before = prefix or []
         common: dict[str, Any] = {
             "cwd": ws_dir, "stdin": asyncio.subprocess.PIPE, "stdout": asyncio.subprocess.PIPE,
             "stderr": asyncio.subprocess.PIPE, "start_new_session": os.name == "posix",
         }
         if self.isolation is None:
-            return await asyncio.create_subprocess_exec(*launch_argv, env=env, **common)
+            return await asyncio.create_subprocess_exec(*before, *launch_argv, env=env, **common)
         # bwrap starts with an empty host environment: the workload environment is applied
         # inside the sandbox via --clearenv/--setenv read from a private memfd.
         fd = _private_args_fd(self.isolation.environment_args(env))
         try:
-            argv = [launch_argv[0], "--args", str(fd), *launch_argv[1:]]
+            argv = [*before, launch_argv[0], "--args", str(fd), *launch_argv[1:]]
             return await asyncio.create_subprocess_exec(*argv, env={}, pass_fds=(fd,), **common)
         finally:
             os.close(fd)
@@ -246,6 +279,9 @@ class LocalProcessExecutor(FakeExecutor):
             out_t, err_t = self.secrets.redaction.clean(out_t), self.secrets.redaction.clean(err_t)
         outcome = Outcome(status, reason, out_t, err_t, proc.returncode)
         self.results[attempt_id] = outcome
+        proxy = self.proxies.pop(attempt_id, None)
+        if proxy is not None:
+            await proxy.aclose()
         return outcome
 
     async def collect_result(self, attempt_id: str) -> Outcome:

@@ -62,3 +62,15 @@ def evaluate(
         missing_outputs=missing_outputs,
         quorum_passed=quorum_passed,
     )
+
+
+def retryable_failure(contract: Contract, report: VerificationReport) -> bool:
+    """Whether only validators that gave no answer stand between this output and an approval."""
+    if report.approved or report.missing_outputs:
+        return False
+    by_id = {res.check_id: res for res in report.results}
+    if not all(by_id[cid].retryable for cid in report.required_failures):
+        return False
+    if contract.quorum is None:
+        return True
+    return sum(by_id[cid].retryable or by_id[cid].status is CheckStatus.PASS for cid in contract.quorum_checks) >= contract.quorum

@@ -46,6 +46,21 @@ planning process into processes and a graph. It returns the node process IDs by
 key, the graph ID and the grants issued or refused. A second call returns the
 first result with `duplicate` set.
 
+Use `client.compensate_effect(pid, attempt_id, effect_id, version, reason=...)` to undo an
+applied, reversible effect, and `client.approve_effect(...)` to approve a pending one.
+
+Use `client.submit_graph(document, idempotency_key=...)` and `client.graph(graph_id)` for a
+version 2 graph, `client.receipt(pid)` and `client.receipt_key()` for the signed receipt, and
+`client.all_events(after=cursor)` for the events of every process that you may see.
+
+A worker that fetches its work uses `claim_lease`, `renew_lease` and `complete_lease`. A
+superseded holder gets `ClientAPIError(409, "stale_generation")`: drop the result, and never
+send it again under another generation. `praxis.host worker` with `lease = true` does all of
+this.
+
+`praxis.client.sync.SyncClient(base_url, headers=..., ssl_context=...)` has the same methods
+for code without an event loop. There, `events` and `all_events` are ordinary generators.
+
 `TransportError` reports a failure of the network or of the wire format.
 `ClientAPIError` reports a rejection by HTTP or by the API. A process that failed
 is ordinary result data: it has a state, an outcome, a verification and a

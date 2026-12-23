@@ -3,7 +3,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any
 
-from praxis._shared import dump_json, ensure_int, ensure_text, ensure_v1, fresh_uuid
+from praxis._shared import dump_json, ensure_int, ensure_text, fresh_uuid
 from praxis.kernel.capabilities import ACTIONS, Resource, normalize_scope
 from praxis.kernel.events import _validate_json
 from praxis.kernel.parsing import load_object
@@ -24,16 +24,24 @@ class EffectStatus(str, Enum):
     APPLIED = "applied"
     FAILED = "failed"
     REJECTED = "rejected"
+    COMPENSATING = "compensating"
+    COMPENSATED = "compensated"
 
 
 EFFECT_TRANSITIONS = {
     EffectStatus.PROPOSED: frozenset({EffectStatus.APPROVED, EffectStatus.REJECTED}),
     EffectStatus.APPROVED: frozenset({EffectStatus.APPLYING, EffectStatus.REJECTED}),
     EffectStatus.APPLYING: frozenset({EffectStatus.APPLIED, EffectStatus.FAILED}),
-    EffectStatus.APPLIED: frozenset(),
+    EffectStatus.APPLIED: frozenset({EffectStatus.COMPENSATING}),
+    # Back to APPLIED only when the adapter knows that nothing was undone.
+    EffectStatus.COMPENSATING: frozenset({EffectStatus.COMPENSATED, EffectStatus.APPLIED}),
+    EffectStatus.COMPENSATED: frozenset(),
     EffectStatus.FAILED: frozenset(),
     EffectStatus.REJECTED: frozenset(),
 }
+
+# A version 1 reader knows none of these, so an effect becomes version 2 when it first enters one.
+V2_STATUSES = frozenset({EffectStatus.COMPENSATING, EffectStatus.COMPENSATED})
 
 _REQUIRED_PAYLOAD_KEYS = {
     EffectKind.FILE_WRITE: frozenset({"content_base64"}),
@@ -83,7 +91,7 @@ class Effect:
         if type(self.reversible) is not bool or not isinstance(self.authority, EffectAuthority) or not isinstance(self.payload, dict):
             raise ValueError("invalid effect fields")
         ensure_int(self.version, "invalid effect version", minimum=0)
-        ensure_v1(self.schema_version, "invalid effect version")
+        ensure_int(self.schema_version, "invalid effect version", minimum=2 if self.status in V2_STATUSES else 1, maximum=2)
         _validate_json(self.payload)
         self._verify_typed_contract()
 
@@ -112,7 +120,8 @@ class Effect:
     def move(self, status: EffectStatus) -> "Effect":
         if not isinstance(status, EffectStatus) or status not in EFFECT_TRANSITIONS[self.status]:
             raise ValueError("invalid_effect_transition")
-        return replace(self, status=status, version=self.version + 1)
+        schema_version = 2 if status in V2_STATUSES else self.schema_version
+        return replace(self, status=status, version=self.version + 1, schema_version=schema_version)
 
     def to_json(self) -> str:
         return dump_json(self)

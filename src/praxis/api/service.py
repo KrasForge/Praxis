@@ -9,14 +9,18 @@ from praxis._shared import sha256_hex
 from praxis.kernel.effect_service import EffectReceipt, EffectService
 from praxis.kernel.effects import Effect
 from praxis.kernel.events import Event
+from praxis.kernel.graph_document import GraphDocumentError
+from praxis.kernel.graph_service import GraphService
 from praxis.kernel.lifecycle import TERMINAL
+from praxis.kernel.planning import PlanningError
+from praxis.kernel.receipts import ReceiptSigner, process_receipt
 from praxis.kernel.retry import RetryPolicy
 from praxis.kernel.runtime import CancellationPolicy, Kernel, ProcessSignal, _subtree_process_ids
 from praxis.kernel.spec import ProcessSpec, SpecError
 from praxis.observability.health import RuntimeHealth
 from praxis.storage.protocol import ProcessStore, StoredEvent
 
-_UNAVAILABLE_REASONS = frozenset({"effect_adapter_unavailable", "reconciliation_unavailable"})
+_UNAVAILABLE_REASONS = frozenset({"effect_adapter_unavailable", "reconciliation_unavailable", "compensation_unavailable"})
 _STREAM_POLL_SECONDS = 0.05
 _MAX_IDEMPOTENCY_KEY_LEN = 200
 
@@ -68,6 +72,9 @@ def _parse_retry_policy(raw_options: Any) -> RetryPolicy:
 
 
 class ControlPlane:
+    graphs: GraphService | None = None
+    receipts: ReceiptSigner | None = None
+
     def __init__(
         self,
         kernel: Kernel,
@@ -112,11 +119,8 @@ class ControlPlane:
             details = exc.to_dict() if isinstance(exc, SpecError) else {}
             raise APIError(422, "invalid_process_spec", details) from None
 
-        scoped_key: str | None = None
-        if idempotency_key is not None:
-            if not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > _MAX_IDEMPOTENCY_KEY_LEN:
-                raise APIError(422, "invalid_idempotency_key")
-            scoped_key = sha256_hex(f"{actor}\0{idempotency_key}".encode())
+        scoped_key = self._scoped_key(idempotency_key, actor)
+        if scoped_key is not None:
             store = _require_store(self.kernel, "durable_submission_unavailable")
             duplicate = self._find_duplicate(store, scoped_key, spec)
             if duplicate is not None:
@@ -128,6 +132,51 @@ class ControlPlane:
             raise APIError(422, "submission_rejected") from None
         self.start_process(proc.process_id)
         return {"process_id": proc.process_id, "state": proc.state.value, "duplicate": False}
+
+    @staticmethod
+    def _scoped_key(idempotency_key: Any, actor: str) -> str | None:
+        if idempotency_key is None:
+            return None
+        if not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > _MAX_IDEMPOTENCY_KEY_LEN:
+            raise APIError(422, "invalid_idempotency_key")
+        return sha256_hex(f"{actor}\0{idempotency_key}".encode())
+
+    async def submit_graph(self, data: dict[str, Any], idempotency_key: str | None, actor: str) -> dict[str, Any]:
+        if self.graphs is None:
+            raise APIError(404, "route_not_found")
+        key = self._scoped_key(idempotency_key, actor)
+        try:
+            record = self.graphs.admit(data, actor, key)
+        except GraphDocumentError as exc:
+            raise APIError(422, exc.code, {"path": exc.path}) from None
+        except PlanningError as exc:
+            raise APIError(exc.status, exc.code) from None
+        started = await self.graphs.advance(record["owner"])
+        return {
+            "graph_id": record["graph_id"], "nodes": record["nodes"], "started": started, "duplicate": record["duplicate"],
+        }
+
+    def inspect_graph(self, graph_id: str, actor: str | None) -> dict[str, Any]:
+        owner = None if self.graphs is None else self.graphs.owner_of(graph_id)
+        # The same answer for a graph that is missing and one that belongs to someone else.
+        if self.graphs is None or owner is None or not self.may_read(actor, owner):
+            raise APIError(404, "graph_not_found")
+        return self.graphs.inspect(graph_id)
+
+    def receipt(self, process_id: str) -> dict[str, Any]:
+        proc = self.kernel.processes.get(process_id)
+        if proc is None:
+            raise APIError(404, "process_not_found")
+        if self.receipts is None:
+            raise APIError(503, "receipts_unavailable")
+        if proc.state not in TERMINAL or process_id not in self.kernel.results:
+            raise APIError(409, "process_not_terminal")
+        return process_receipt(self.kernel, process_id, self._history(process_id), self.receipts)
+
+    def receipt_key(self) -> dict[str, Any]:
+        if self.receipts is None:
+            raise APIError(503, "receipts_unavailable")
+        return self.receipts.describe()
 
     def start_process(self, process_id: str) -> "asyncio.Future[Any]":
         self.kernel.start(process_id)
@@ -207,6 +256,31 @@ class ControlPlane:
                 yield entry
             if done:
                 return
+            await asyncio.sleep(_STREAM_POLL_SECONDS)
+
+    def may_read(self, actor: str | None, process_id: str) -> bool:
+        return True
+
+    def all_events(self, actor: str | None, after: int = 0) -> tuple[tuple[StoredEvent, ...], int]:
+        """The events after ``after`` that this caller may see, and the cursor to go on from."""
+        cursor = _validate_cursor(after)
+        store = _require_store(self.kernel, "event_store_unavailable")
+        if cursor > store.max_cursor():
+            raise APIError(409, "event_cursor_ahead")
+        entries = store.read_events(after=cursor)
+        visible: dict[str, bool] = {}
+        for entry in entries:
+            pid = entry.event.process_id
+            if pid not in visible:
+                visible[pid] = self.may_read(actor, pid)
+        return tuple(e for e in entries if visible[e.event.process_id]), entries[-1].cursor if entries else cursor
+
+    async def stream_all(self, actor: str | None, after: int = 0) -> AsyncGenerator[StoredEvent, None]:
+        cursor = after
+        while True:
+            batch, cursor = self.all_events(actor, cursor)
+            for entry in batch:
+                yield entry
             await asyncio.sleep(_STREAM_POLL_SECONDS)
 
     async def _run_control_op(self, process_id: str, operation: Any, data: dict[str, Any]) -> dict[str, Any]:
@@ -327,16 +401,20 @@ class ControlPlane:
     def approval_expiry(self, effect: Effect) -> str | None:
         return None
 
+    def compensation_actor(self, effect: Effect, actor: str) -> str:
+        return actor
+
     async def effect_operation(
         self,
         process_id: str,
         effect_id: str,
         operation: str,
         data: dict[str, Any],
+        actor: str = "kernel",
     ) -> tuple[int, dict[str, Any]]:
         self.inspect(process_id)
         svc = self._require_effects()
-        if operation not in ("apply", "reconcile"):
+        if operation not in ("apply", "reconcile", "compensate"):
             raise APIError(404, "route_not_found")
         async with self.operation_locks.setdefault(process_id, asyncio.Lock()):
             try:
@@ -348,15 +426,24 @@ class ControlPlane:
                 raise APIError(404, "effect_not_found")
             if data.get("attempt_id") != proc.attempt_id or effect.attempt_id != proc.attempt_id:
                 raise APIError(409, "stale_process_attempt")
+            version = data.get("version")
+            if operation != "reconcile" and type(version) is not int:
+                raise APIError(422, "effect_version_required")
             if operation == "apply":
-                version = data.get("version")
-                if type(version) is not int:
-                    raise APIError(422, "effect_version_required")
-                receipt = await svc.apply(effect_id, version)
+                receipt = await svc.apply(effect_id, data["version"])
+            elif operation == "compensate":
+                if "reason" not in data:
+                    raise APIError(422, "reason_required")
+                try:
+                    receipt = await svc.compensate(
+                        effect_id, data["version"], actor=self.compensation_actor(effect, actor), reason=data["reason"],
+                    )
+                except PermissionError:
+                    raise APIError(403, "approver_not_authorized") from None
             else:
                 receipt = await svc.reconcile(effect_id)
             latest = svc.load(effect_id)
-            settled = receipt.applied or latest.status.value in ("applied", "failed")
+            settled = receipt.applied or (operation != "compensate" and latest.status.value in ("applied", "failed"))
             status = 200 if settled else (503 if receipt.reason in _UNAVAILABLE_REASONS else 409)
             body: dict[str, Any] = {
                 "process_id": process_id,

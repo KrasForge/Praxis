@@ -23,6 +23,12 @@ purpose.
 | POST /v1/processes/{id}/plan/materialize | Turn the verified plan of a completed planning process into processes and a graph, once |
 | POST /v1/processes/{id}/effects/{effect_id}/apply | Apply an approved effect. The body has `attempt_id` and `version` |
 | POST /v1/processes/{id}/effects/{effect_id}/reconcile | Resolve an uncertain effect through its adapter lookup. The body has `attempt_id` |
+| POST /v1/processes/{id}/effects/{effect_id}/compensate | Undo an applied, reversible effect once. The body has `attempt_id`, `version` and `reason` ([ADR 0015](adr/0015-compensation.md)) |
+| GET /v1/processes/{id}/receipt | Read the signed receipt of a finished process ([ADR 0016](adr/0016-signed-receipts.md)) |
+| GET /v1/receipt-key | Read the public key that checks the receipts |
+| GET /v1/events | Stream the events of every process the caller may see as SSE; resume with `after` or `Last-Event-ID` |
+| POST /v1/graphs | Submit a version 2 graph. The scope of Idempotency-Key is the actor ([ADR 0012](adr/0012-authority-grants-and-graph-documents.md)) |
+| GET /v1/graphs/{id} | Read the nodes of a graph and their states |
 | GET /metrics | Prometheus text of the [metrics](metrics.md). Only `praxis.host` serves it |
 | GET /v1/health | Read a snapshot of the queue, executors, workers, blocks and budget pressure |
 
@@ -69,6 +75,10 @@ A direct submission starts on the kernel immediately. A deployment that needs a
 queue or distributed placement has two options. It can send the submission
 through the scheduler integration of its host. It can also configure remote
 executors explicitly.
+
+A refused graph answers 422 with a stable code, such as `authority_escalation`,
+`contract_required`, `dependency_cycle` or `unknown_field`, and `details.path` names the
+field. Nothing of a refused graph is stored.
 
 Attach `RuntimeHealth(kernel, scheduler, heartbeats)` to ControlPlane to include
 the true state of the queue and the workers. Without those dependencies, the

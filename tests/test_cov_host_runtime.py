@@ -791,7 +791,7 @@ def test_host_worker_reregistration_mismatch_heartbeats_and_revocation(tmp_path)
         registered2 = await w2.register()
         try:
             assert registered2.generation == 2
-            assert reg.requests[-1]["replace_generation"] == 1
+            assert [r for r in reg.requests if r["operation"] == "register"][-1]["replace_generation"] == 1
             reg.heartbeat_error = TransportError("generation_replaced", 409)
             await w2.run_heartbeats()
             assert w2.revoked is True

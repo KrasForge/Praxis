@@ -15,12 +15,13 @@ from praxis.observability.spans import untraced
 from praxis.observability.tracing import TraceContext, process_context
 from praxis.remote.bundle import WorkspaceBundle
 from praxis.remote.dispatch import Dispatch
+from praxis.remote.egress import check_report
 from praxis.remote.workers import Worker
 from praxis.transport.http import JSONTransport, TransportError
 from praxis.workspaces.local import LocalWorkspaces
 from praxis.workspaces.protocol import WorkspaceHandle
 
-_EVENT_TYPES = frozenset({"worker.execution_started", "worker.execution_completed", "worker.usage", "worker.request"})
+_EVENT_TYPES = frozenset({"worker.execution_started", "worker.execution_completed", "worker.usage", "worker.request", "worker.egress"})
 
 
 class RemoteExecutor(FakeExecutor):
@@ -166,6 +167,8 @@ class RemoteExecutor(FakeExecutor):
                         tasks = self.request_tasks.setdefault(attempt_id, {})
                         if req_id not in tasks:
                             tasks[req_id] = asyncio.create_task(self._answer(disp, attempt_id, req_id, kind, body))
+                    elif ev.type == "worker.egress":
+                        check_report(ev.payload.get("egress"))
                     elif ev.type == "worker.usage":
                         usage_id, values = ev.payload.get("usage_id"), ev.payload.get("values")
                         if not isinstance(usage_id, str) or not usage_id or not isinstance(values, dict):

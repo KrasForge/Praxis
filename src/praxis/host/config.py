@@ -7,8 +7,10 @@ import tomllib
 from typing import Any
 from urllib.parse import urlsplit
 
+from praxis.executors.limits import SandboxLimits
 from praxis.host.decisions import DecisionSigner, parse_signer
 from praxis.host.remote import RemoteConfig, RemoteConfigError, parse_remote
+from praxis.kernel.grants import AuthorityGrant, GrantError
 
 ROLES = frozenset({"submit", "read", "control", "approve", "publish", "health", "admin"})
 EFFECT_ADAPTERS = {"git_commit": "git", "message_send": "webhook", "artifact_publish": "http_put"}
@@ -200,6 +202,10 @@ class HostConfig:
     decision_signers: tuple[DecisionSigner, ...] = ()
     remote: RemoteConfig | None = None
     validators: tuple[RemoteValidatorConfig, ...] = ()
+    worker_server: ServerConfig | None = None
+    sandbox: SandboxLimits = SandboxLimits()
+    # The most that a node of a submitted graph may ask for. Without this table: writing its own output.
+    authority: AuthorityGrant = AuthorityGrant(fs_stage_write=frozenset({"."}))
     logos: LogosConfig | None = None
 
     def effect_rule(self, kind: str, target: str) -> EffectPolicyRule | None:
@@ -234,6 +240,7 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
     _closed("root", data, {
         "data_dir", "executors", "server", "clients", "noesis", "limits", "retention",
         "effects", "effect_policy", "planning", "decision_signers", "remote", "validators", "logos",
+        "worker_server", "sandbox", "authority",
     })
     data_dir = _path("data_dir", data.get("data_dir"))
     if data_dir is None:
@@ -243,11 +250,18 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
     rules = _effect_policy(data.get("effect_policy", []))
     if logos is None and any(r.proofs for r in rules):
         raise HostConfigError("effect_policy", "proofs require [logos]")
+    remote = _remote(data.get("remote"), executors)
+    if "worker_server" in data and remote is None:
+        raise HostConfigError("worker_server", "requires a remote table")
+    server = _server(data.get("server", {}))
+    worker_server = None if "worker_server" not in data else _server(data["worker_server"], "worker_server")
+    if worker_server is not None and (worker_server.host, worker_server.port) == (server.host, server.port):
+        raise HostConfigError("worker_server.port", "already used by server")
     return HostConfig(
         data_dir,
         _clients(data.get("clients")),
         executors,
-        _server(data.get("server", {})),
+        server,
         None if "noesis" not in data else _noesis(data["noesis"]),
         _limits(data.get("limits", {})),
         _retention(data.get("retention", {})),
@@ -255,10 +269,28 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
         rules,
         _planning(data.get("planning", {})),
         _decision_signers(data.get("decision_signers", [])),
-        _remote(data.get("remote"), executors),
+        remote,
         _validators(data.get("validators", [])),
+        worker_server,
+        _sandbox(data.get("sandbox", {})),
+        _authority(data["authority"]) if "authority" in data else HostConfig.authority,
         logos,
     )
+
+
+def _sandbox(data: Any) -> SandboxLimits:
+    _closed("sandbox", data, {"cpu_seconds", "memory_mb", "open_files"})
+    try:
+        return SandboxLimits(**data)
+    except ValueError:
+        raise HostConfigError("sandbox", "expected cpu_seconds >= 1, memory_mb >= 64 and open_files >= 16") from None
+
+
+def _authority(data: Any) -> AuthorityGrant:
+    try:
+        return AuthorityGrant.from_dict(dict(data) if isinstance(data, Mapping) else data)
+    except GrantError as exc:
+        raise HostConfigError(f"authority.{exc.field}", exc.code) from None
 
 
 def _remote(data: Any, local: frozenset[str]) -> RemoteConfig | None:
@@ -285,28 +317,28 @@ def _decision_signers(data: Any) -> tuple[DecisionSigner, ...]:
     return tuple(signers)
 
 
-def _server(data: Any) -> ServerConfig:
-    _closed("server", data, {"host", "port", "tls_certfile", "tls_keyfile", "tls_client_ca", "tls_terminated_upstream"})
+def _server(data: Any, name: str = "server") -> ServerConfig:
+    _closed(name, data, {"host", "port", "tls_certfile", "tls_keyfile", "tls_client_ca", "tls_terminated_upstream"})
     host = data.get("host", "127.0.0.1")
     if not isinstance(host, str) or not host or any(c.isspace() for c in host):
-        raise HostConfigError("server.host", "expected host name or address")
-    port = _int_range("server.port", data.get("port", 8443), 1, 65535)
-    upstream = _bool("server.tls_terminated_upstream", data.get("tls_terminated_upstream", False))
+        raise HostConfigError(f"{name}.host", "expected host name or address")
+    port = _int_range(f"{name}.port", data.get("port", 8443), 1, 65535)
+    upstream = _bool(f"{name}.tls_terminated_upstream", data.get("tls_terminated_upstream", False))
     server = ServerConfig(
         host, port,
-        _path("server.tls_certfile", data.get("tls_certfile")),
-        _path("server.tls_keyfile", data.get("tls_keyfile")),
-        _path("server.tls_client_ca", data.get("tls_client_ca")),
+        _path(f"{name}.tls_certfile", data.get("tls_certfile")),
+        _path(f"{name}.tls_keyfile", data.get("tls_keyfile")),
+        _path(f"{name}.tls_client_ca", data.get("tls_client_ca")),
         upstream,
     )
     if (server.tls_certfile is None) != (server.tls_keyfile is None):
-        raise HostConfigError("server.tls_keyfile", "certificate and key must be configured together")
+        raise HostConfigError(f"{name}.tls_keyfile", "certificate and key must be configured together")
     if server.tls_client_ca is not None and not server.tls:
-        raise HostConfigError("server.tls_client_ca", "client verification requires server TLS")
+        raise HostConfigError(f"{name}.tls_client_ca", "client verification requires server TLS")
     if server.tls and upstream:
-        raise HostConfigError("server.tls_terminated_upstream", "conflicts with local TLS")
+        raise HostConfigError(f"{name}.tls_terminated_upstream", "conflicts with local TLS")
     if not server.tls and not upstream and not is_loopback(host):
-        raise HostConfigError("server.host", "non-loopback binding requires TLS")
+        raise HostConfigError(f"{name}.host", "non-loopback binding requires TLS")
     return server
 
 

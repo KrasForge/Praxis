@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KrasForge/Praxis/schemas/praxis.receipt-v2.json",
+  "title": "Praxis receipt, version 2",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "bytes",
+          "path",
+          "sha256"
+        ]
+      }
+    },
+    "attempt_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "canonical_revision": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "contract_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "generation": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "issued_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "budget_exhausted",
+            "cancelled",
+            "completed",
+            "failed",
+            "partial",
+            "timed_out",
+            "unavailable"
+          ]
+        }
+      },
+      "required": [
+        "reason",
+        "status"
+      ]
+    },
+    "process_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "schema": {
+      "const": "praxis.receipt"
+    },
+    "schema_version": {
+      "const": 2
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "const": "ed25519"
+        },
+        "key_id": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "value": {
+          "type": "string",
+          "contentEncoding": "base64"
+        }
+      },
+      "required": [
+        "algorithm",
+        "key_id",
+        "value"
+      ]
+    },
+    "spec_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "state": {
+      "enum": [
+        "cancelled",
+        "completed",
+        "failed"
+      ]
+    },
+    "verification": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "advisory_failures": {},
+            "approved": {},
+            "missing_outputs": {},
+            "quorum_passed": {},
+            "required_failures": {},
+            "results": {},
+            "snapshot_id": {}
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "artifacts",
+    "attempt_id",
+    "canonical_revision",
+    "contract_sha256",
+    "generation",
+    "issued_at",
+    "outcome",
+    "process_id",
+    "schema",
+    "schema_version",
+    "signature",
+    "spec_sha256",
+    "state",
+    "verification"
+  ]
+}

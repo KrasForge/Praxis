@@ -22,8 +22,9 @@ def test_effect_roundtrip():
 @pytest.mark.parametrize("target", list(EffectStatus))
 def test_all_effect_transition_edges(source, target):
     legal = {("proposed", "approved"), ("proposed", "rejected"), ("approved", "applying"),
-             ("approved", "rejected"), ("applying", "applied"), ("applying", "failed")}
-    current = replace(effect(), status=source)
+             ("approved", "rejected"), ("applying", "applied"), ("applying", "failed"),
+             ("applied", "compensating"), ("compensating", "compensated"), ("compensating", "applied")}
+    current = replace(effect(), status=source, schema_version=2)
     if (source.value, target.value) in legal:
         assert current.move(target).status == target
     else:

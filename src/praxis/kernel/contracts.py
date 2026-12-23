@@ -55,6 +55,14 @@ class Contract:
         else:
             ensure_int(self.quorum, "invalid quorum threshold", minimum=1, maximum=len(self.quorum_checks))
 
+    @property
+    def decides(self) -> bool:
+        """Whether some output could fail this contract. An empty or purely advisory one approves anything."""
+        return bool(
+            self.required_outputs or self.invariants or self.acceptance_checks or self.quorum is not None
+            or any(check.required for check in self.validators)
+        )
+
     def to_json(self) -> str:
         return dump_json(self)
 

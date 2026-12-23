@@ -10,8 +10,8 @@ from praxis.storage.sqlite import SQLiteStore
 
 @pytest.mark.parametrize("component", list(VERSIONS))
 def test_matrix_negotiation(component):
-    assert negotiate(component, [3, 1, 2]) == 1
-    for offer in ([2], [], [True], ["1"]):
+    assert negotiate(component, [3, 1, 2]) == max(VERSIONS[component])
+    for offer in ([3], [], [True], ["1"]):
         with pytest.raises(CompatibilityError):
             negotiate(component, offer)
 

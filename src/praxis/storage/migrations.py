@@ -37,9 +37,24 @@ _V2_SCHEMA = (
     "INSERT INTO schema_migrations(version) VALUES (1), (2)",
 )
 
+_V3_SCHEMA = (
+    "CREATE TABLE process_generations ("
+    "process_id TEXT NOT NULL REFERENCES processes(id), "
+    "generation INTEGER NOT NULL, "
+    "attempt_id TEXT NOT NULL, "
+    "holder TEXT NOT NULL, "
+    "state TEXT NOT NULL CHECK (state IN ('active', 'settled', 'tombstoned')), "
+    "expires_at REAL, "
+    "PRIMARY KEY (process_id, generation))",
+    # The database itself refuses two holders of one process.
+    "CREATE UNIQUE INDEX one_current_generation ON process_generations(process_id) WHERE state != 'tombstoned'",
+    "INSERT INTO schema_migrations(version) VALUES (3)",
+)
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(version=1, statements=_V1_SCHEMA),
     Migration(version=2, statements=_V2_SCHEMA),
+    Migration(version=3, statements=_V3_SCHEMA),
 )
 CURRENT_VERSION = MIGRATIONS[-1].version
 

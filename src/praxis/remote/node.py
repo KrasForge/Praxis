@@ -217,6 +217,11 @@ class WorkerNode:
             raise WorkerError("invalid_usage_values") from None
         self._append_event(disp.execution_id, self._event(disp, "worker.usage", {"usage_id": usage_id, "values": dict(sorted(values.items()))}))
 
+    def report_egress(self, attempt_id: str, entry: dict[str, Any]) -> None:
+        disp = self.running.get(attempt_id)
+        if disp is not None:
+            self._append_event(disp.execution_id, self._event(disp, "worker.egress", {"egress": entry}))
+
     async def request(self, attempt_id: str, kind: str, body: dict[str, Any]) -> dict[str, Any]:
         disp = self.running.get(attempt_id)
         if disp is None:

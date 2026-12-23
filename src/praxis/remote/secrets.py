@@ -13,35 +13,38 @@ SecretResolver = Callable[[ExecutionRequest, Mapping[str, str]], dict[str, str]]
 VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
+def granted_scopes(request: ExecutionRequest, resource: Resource, action: str) -> tuple[str, ...]:
+    """The scopes that the dispatch of this process grants now; anything unreadable grants nothing."""
+    if not request.authority_json:
+        return ()
+    try:
+        raw = json.loads(request.authority_json)
+    except ValueError:
+        return ()
+    if not isinstance(raw, list):
+        return ()
+    current = datetime.now(timezone.utc)
+    scopes: list[str] = []
+    for grant in raw:
+        try:
+            cap = Capability.from_json(json.dumps(grant))
+        except (ValueError, TypeError):
+            continue
+        if cap.resource is not resource or action not in cap.actions or cap.recipient != request.process_id:
+            continue
+        if cap.expires_at is not None and datetime.fromisoformat(cap.expires_at) <= current:
+            continue
+        scopes.append(cap.scope)
+    return tuple(scopes)
+
+
 class WorkerSecrets:
     def __init__(self, provider: SecretProvider, redaction: RedactionPolicy | None = None):
         self.provider = provider
         self.redaction = redaction or RedactionPolicy()
 
     def granted(self, request: ExecutionRequest) -> tuple[str, ...]:
-        if not request.authority_json:
-            return ()
-        try:
-            raw = json.loads(request.authority_json)
-        except ValueError:
-            return ()
-        if not isinstance(raw, list):
-            return ()
-        current = datetime.now(timezone.utc)
-        scopes: list[str] = []
-        for grant in raw:
-            try:
-                cap = Capability.from_json(json.dumps(grant))
-            except (ValueError, TypeError):
-                continue
-            if cap.resource is not Resource.SECRET or "read" not in cap.actions:
-                continue
-            if cap.recipient != request.process_id:
-                continue
-            if cap.expires_at is not None and datetime.fromisoformat(cap.expires_at) <= current:
-                continue
-            scopes.append(cap.scope)
-        return tuple(scopes)
+        return granted_scopes(request, Resource.SECRET, "read")
 
     def environment(self, request: ExecutionRequest, bindings: Mapping[str, str]) -> dict[str, str]:
         if any(

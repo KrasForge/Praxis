@@ -21,6 +21,10 @@ def _classify(method: str, segs: list[str]) -> tuple[str, str | None]:
         return "health", pid
     if method == "POST" and segs == ["v1", "processes"]:
         return "submit", pid
+    if segs[:2] == ["v1", "graphs"]:
+        return ("submit" if method == "POST" else "graph"), pid
+    if segs in (["v1", "events"], ["v1", "receipt-key"]):
+        return segs[1], pid
     if segs[:2] == ["v1", "effects"]:
         return "approvals", pid
     return ("inspect" if len(segs) < 4 else segs[3]), pid
@@ -153,6 +157,11 @@ class Application:
                 self.service.effect_events(actor.identity, after)
                 await self.stream_events(self.service.stream_effects(actor.identity, after), receive, send)
                 return
+            if method == "GET" and segs == ["v1", "events"]:
+                after, _ = _stream_params(scope, headers)
+                self.service.all_events(actor.identity, after)
+                await self.stream_events(self.service.stream_all(actor.identity, after), receive, send)
+                return
             data = await _read_json(receive)
             if data is None:
                 return
@@ -182,6 +191,15 @@ class Application:
             case ("POST", ["v1", "processes"]):
                 res = self.service.submit(data, key, actor=actor.identity)
                 return (200 if res["duplicate"] else 202), res
+            case ("POST", ["v1", "graphs"]):
+                res = await self.service.submit_graph(data, key, actor.identity)
+                return (200 if res["duplicate"] else 202), res
+            case ("GET", ["v1", "graphs", graph_id]):
+                return 200, self.service.inspect_graph(graph_id, actor.identity)
+            case ("GET", ["v1", "receipt-key"]):
+                return 200, self.service.receipt_key()
+            case ("GET", ["v1", "processes", pid, "receipt"]):
+                return 200, self.service.receipt(pid)
             case ("GET", ["v1", "effects", "pending"]):
                 return 200, self.service.pending_effects(actor.identity)
             case ("POST", ["v1", "effects", effect_id, "decision"]):
@@ -201,7 +219,7 @@ class Application:
             case ("POST", ["v1", "processes", pid, "plan", "materialize"]):
                 return 200, await self.service.materialize_plan(pid, actor.identity)
             case ("POST", ["v1", "processes", pid, "effects", effect_id, op]):
-                return await self.service.effect_operation(pid, effect_id, op, data)
+                return await self.service.effect_operation(pid, effect_id, op, data, actor.identity)
             case _:
                 raise APIError(404, "route_not_found")
 

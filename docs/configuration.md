@@ -82,9 +82,12 @@ See [versions](versions.md).
 | --- | --- |
 | Process | `process.created`, `process.state`, `process.outcome`, `process.result`, `process.control`, `process.retry`, `process.intervention`, `process.recovery` |
 | Authority | `capability.issued`, `capability.delegated`, `capability.revoked`, `capability.decision` |
-| Workspace | `workspace.committed`, `workspace.rolled_back`, `transaction.staged`, `transaction.recovered`, `transaction.abandoned` |
-| Effects | `effect.applying`, `effect.applied` |
-| Workers | `worker.registered`, `worker.placed`, `worker.dispatch_pending`, `worker.execution_started`, `worker.execution_completed`, `worker.execution_fenced`, `worker.heartbeat`, `worker.usage`, `worker.request` |
+| Workspace | `workspace.committed`, `workspace.rolled_back`, `workspace.quarantined`, `workspace.quarantine_failed`, `transaction.staged`, `transaction.recovered`, `transaction.abandoned` |
+| Effects | `effect.applying`, `effect.applied`, `effect.compensating`, `effect.compensated` |
+| Graphs | `graph.admitted` |
+| Leases | `lease.claimed`, `lease.completed` |
+| Egress | `egress.opened`, `egress.refused` |
+| Workers | `worker.registered`, `worker.placed`, `worker.dispatch_pending`, `worker.execution_started`, `worker.execution_completed`, `worker.execution_fenced`, `worker.heartbeat`, `worker.usage`, `worker.egress`, `worker.request` |
 | Accounting | `usage.recorded` |
 | Retention | `retention.removed` |
 | Knowledge | `knowledge.published` |

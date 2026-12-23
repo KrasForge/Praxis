@@ -6,6 +6,7 @@ from typing import Any
 from praxis._shared import sha256_hex
 from praxis.kernel.authority import Authority
 from praxis.kernel.capabilities import Resource
+from praxis.kernel.contracts import Contract
 from praxis.kernel.events import Event
 from praxis.kernel.lifecycle import State
 from praxis.kernel.process import Process
@@ -181,6 +182,8 @@ class PublicationService:
             return PublicationResult("rejected", "publication_stale_result")
         if not self.policy.eligible(result):
             return PublicationResult("rejected", "publication_ineligible")
+        if self.policy.require_verified and not Contract.from_json(json.dumps(process.spec.contract)).decides:
+            return PublicationResult("rejected", "contract_required")  # approved, but nothing judged it
         if not self.authority.authorize(result.process_id, Resource.EFFECT, "apply", self.target).allowed:
             return PublicationResult("rejected", "publication_capability_denied")
         if _candidate_isolated(self.store.read_events(result.process_id)):

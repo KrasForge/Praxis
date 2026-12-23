@@ -13,7 +13,7 @@ PRINCIPAL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@+-]{0,127}")
 ACTION_ROLES = {
     "health": "health", "metrics": "health", "submit": "submit", "inspect": "read", "tree": "read", "events": "read",
     "control": "control", "interventions": "control", "approvals": "approve", "publication": "publish",
-    "effects": "publish", "plan": "approve",
+    "effects": "publish", "plan": "approve", "graph": "read", "receipt": "read", "receipt-key": "read",
 }
 
 
