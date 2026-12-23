@@ -1,5 +1,5 @@
 name: Acceptance
-# Live provider acceptance (docs/acceptance.md). Never runs on pull requests: it spends
+# Live provider acceptance (openwiki/testing/qualification.md). Never runs on pull requests: it spends
 # real credentials and, when enabled, writes to a Noesis scratch route.
 on:
   workflow_dispatch:

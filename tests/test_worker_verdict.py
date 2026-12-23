@@ -1,4 +1,4 @@
-"""A worker that advertises ``verdict`` learns whether the kernel approved its result (ADR 0009)."""
+"""A worker that advertises ``verdict`` learns whether the kernel approved its result."""
 
 import asyncio
 import json

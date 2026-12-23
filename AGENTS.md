@@ -2,8 +2,8 @@
 
 This file applies to the complete Praxis repository.
 
-- Read `README.md`, `CONTRIBUTING.md`, and the relevant document under `docs/`
-  before changing a runtime boundary. Add durable decisions under `docs/adr/`.
+- Read `README.md`, `CONTRIBUTING.md`, and the relevant page under `openwiki/`
+  before changing a runtime boundary.
 - Run `mise run check` before declaring a change complete. A focused test is
   appropriate while iterating, but structural implementation alone is not
   acceptance evidence.

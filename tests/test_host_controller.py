@@ -1,4 +1,4 @@
-"""One controller per store (ADR 0004) and client CA removal on reload."""
+"""One controller per store and client CA removal on reload."""
 
 import shutil
 import signal

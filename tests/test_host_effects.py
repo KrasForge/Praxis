@@ -1,4 +1,4 @@
-"""The effect pipeline and approval policy through the deployment host (ADR 0001, 0002)."""
+"""The effect pipeline and approval policy through the deployment host."""
 
 import asyncio
 import base64

@@ -1,4 +1,4 @@
-"""Single-operator fake-executor API factory; see docs/operations.md."""
+"""Single-operator fake-executor API factory; see openwiki/interfaces/control-plane-api.md."""
 
 import hmac
 import os

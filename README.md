@@ -13,9 +13,8 @@ Praxis is a library and an ASGI service, not an application. Modulo owns the
 interface for people. Noesis owns knowledge. Adapters hold the code for each
 model; the kernel does not.
 
-- **Status:** v1.3.0, with v1 wire contracts, version 2 graphs and receipts, and SQLite layout 3. The
-  [qualification report](docs/qualification.md) gives the coverage and the
-  deployment limits.
+- **Status:** v1.3.0, with v1 wire contracts, version 2 graphs and receipts, and SQLite layout 3. [Testing and
+  qualification](openwiki/testing/qualification.md) describes the evidence behind a release.
 - **Requires:** Python 3.11 to 3.14. Local sandboxed execution needs Linux and
   [Bubblewrap](https://github.com/containers/bubblewrap).
 - **Dependencies:** none at runtime. The kernel, the API, the client and the
@@ -123,8 +122,8 @@ restart, a retry, a remote dispatch and a recovery.
 | Effect | A write to the world outside the workspace, for example a git commit, a message or a publication. Praxis stages it and approves it apart from execution, and gives it an idempotency receipt. |
 | `ProcessGraph` | Dependencies in a DAG, with requirements for success or for a terminal state, and policies of block, fail or continue. `GraphStore` keeps them. |
 
-Read [concepts](docs/concepts.md) to see how these parts fit together. Read
-[architecture](docs/architecture.md) for the failure semantics.
+Read the [architecture](openwiki/architecture/overview.md) to see how these parts
+fit together.
 
 ## Executors
 
@@ -145,7 +144,7 @@ cancel, the kernel refuses work that has a wall limit.
 
 The three agent adapters need `isolated_worker=True`. This flag is an assertion
 by the host that something else confines the worker. The flag does not make a
-sandbox. See [isolation](docs/isolation.md).
+sandbox. See [executors and isolation](openwiki/execution/executors-and-isolation.md).
 
 ## Serving and consuming the control plane
 
@@ -174,12 +173,12 @@ view = await client.inspect(receipt.process_id)
 
 The sample server has one operator and a fake executor, on purpose. Before you
 expose it, put TLS, rate limits, deadlines and a real authorization rule in
-front of it. [Operations](docs/operations.md) and [API](docs/api.md) list what a
-host must supply.
+front of it. The [control-plane API](openwiki/interfaces/control-plane-api.md) lists
+what a host must supply.
 
 For a real deployment alongside Modulo and Noesis, `praxis.host` supplies that host:
 role-scoped client tokens with per-user delegation, mutual TLS in both directions,
-Noesis context and a manual or event-driven publication trigger — see [host](docs/host.md).
+Noesis context and a manual or event-driven publication trigger — see [host](openwiki/operations/host.md).
 
 ```sh
 python -m praxis.host token --client modulo       # client digest for host.toml (start from examples/host.toml)
@@ -189,34 +188,16 @@ uv run --with uvicorn python -m praxis.host serve --config host.toml
 
 ## Documentation
 
-The index is in [docs/](docs/README.md).
-
-| Document | Read it for |
-| --- | --- |
-| [Concepts](docs/concepts.md) | The execution model, from end to end, with code you can run |
-| [Architecture](docs/architecture.md) | The boundaries of ownership and the failure semantics |
-| [Configuration](docs/configuration.md) | The TOML keys, the precedence and the event envelopes |
-| [Control-plane API](docs/api.md) | The HTTP routes, the status codes and the SSE cursors |
-| [Client SDK](docs/client.md) | The typed flows to submit, inspect, control and stream |
-| [Operations](docs/operations.md) | How to install, serve, upgrade, back up and recover |
-| [Host](docs/host.md) | How to serve Praxis for Modulo and Noesis, with authentication, TLS and publication |
-| [Threat model](docs/threat-model.md) | The trust boundaries TM-1 to TM-9, and what they exclude |
-| [Isolation](docs/isolation.md) | The sandbox, the mounts and the output limits |
-| [Secrets](docs/secrets.md) | How to integrate a provider, and the limits of injection |
-| [Redaction](docs/redaction.md) | What Praxis removes before bytes leave the controller |
-| [Metrics](docs/metrics.md) | The stable metric names, units and label allowlists |
-| [Versions](docs/versions.md) | The version matrix for the wire and the storage, and the policy |
-| [Qualification](docs/qualification.md) | The v1.3.0 release evidence and the deployment limits |
-| [Acceptance](docs/acceptance.md) | The opt-in live checks against real providers, and their records |
-
-Start with [concepts](docs/concepts.md). Before you host native workloads, read
-the [threat model](docs/threat-model.md) and [isolation](docs/isolation.md).
+The documentation is a wiki in [openwiki/](openwiki/quickstart.md). It is generated from this
+source with [OpenWiki](https://github.com/langchain-ai/openwiki); start with the
+[quickstart](openwiki/quickstart.md). Before you host native workloads, read the
+[threat model](openwiki/security/threat-model.md).
 
 ## Development
 
 ```sh
-uv run pytest          # 441 tests
-uv run pytest acceptance -rs   # opt-in live checks; see docs/acceptance.md
+uv run pytest
+uv run pytest acceptance -rs   # opt-in live checks; see openwiki/testing/qualification.md
 uv run ruff check .
 uv run mypy            # strict, over src/
 ```
@@ -253,7 +234,7 @@ src/praxis/
   host/            Modulo/Noesis deployment host: config, auth, TLS serving, publication
   compatibility.py version matrix and negotiation
   cli.py           console entry point
-docs/              reference documentation
+openwiki/          the wiki, generated from this source
 examples/          offline demo, sample API server, host configuration
 scripts/           release qualification gate
 tests/             suites outside the package, run against the installed distribution
