@@ -1,0 +1,130 @@
+{
+ "contract": "logos.counterexample-v1",
+ "digest": "sha256:2efdf311325d3da1ee331a41c6947c18ee6cacce17a871cee232b54efced12b8",
+ "kind": "invariant",
+ "loop_to": null,
+ "minimal": true,
+ "model": "GenerationFencing",
+ "property": "NoZombieCommit",
+ "source": "tlc",
+ "steps": [
+  {
+   "action": null,
+   "index": 0,
+   "state": {
+    "commits": [],
+    "effect": "none",
+    "generation": 0,
+    "holder": "none",
+    "outside": 0,
+    "results": {
+     "set": []
+    },
+    "running": {
+     "w1": 0,
+     "w2": 0
+    }
+   }
+  },
+  {
+   "action": "Place",
+   "index": 1,
+   "state": {
+    "commits": [],
+    "effect": "none",
+    "generation": 1,
+    "holder": "w1",
+    "outside": 0,
+    "results": {
+     "set": []
+    },
+    "running": {
+     "w1": 1,
+     "w2": 0
+    }
+   }
+  },
+  {
+   "action": "DeclareLost",
+   "index": 2,
+   "state": {
+    "commits": [],
+    "effect": "none",
+    "generation": 1,
+    "holder": "none",
+    "outside": 0,
+    "results": {
+     "set": []
+    },
+    "running": {
+     "w1": 1,
+     "w2": 0
+    }
+   }
+  },
+  {
+   "action": "Place",
+   "index": 3,
+   "state": {
+    "commits": [],
+    "effect": "none",
+    "generation": 2,
+    "holder": "w2",
+    "outside": 0,
+    "results": {
+     "set": []
+    },
+    "running": {
+     "w1": 1,
+     "w2": 2
+    }
+   }
+  },
+  {
+   "action": "Deliver",
+   "index": 4,
+   "state": {
+    "commits": [],
+    "effect": "none",
+    "generation": 2,
+    "holder": "w2",
+    "outside": 0,
+    "results": {
+     "set": [
+      {
+       "gen": 1,
+       "worker": "w1"
+      }
+     ]
+    },
+    "running": {
+     "w1": 0,
+     "w2": 2
+    }
+   }
+  },
+  {
+   "action": "Commit",
+   "index": 5,
+   "state": {
+    "commits": [
+     {
+      "current": 2,
+      "gen": 1
+     }
+    ],
+    "effect": "staged",
+    "generation": 2,
+    "holder": "w2",
+    "outside": 0,
+    "results": {
+     "set": []
+    },
+    "running": {
+     "w1": 0,
+     "w2": 2
+    }
+   }
+  }
+ ]
+}

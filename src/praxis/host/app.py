@@ -21,7 +21,7 @@ from praxis.executors.local import LocalProcessExecutor
 from praxis.executors.protocol import Executor
 from praxis.host import decisions
 from praxis.host.auth import HostSecurity
-from praxis.host.config import HostConfig, HostConfigError, NoesisConfig, RemoteValidatorConfig, load_host_config
+from praxis.host.config import HostConfig, HostConfigError, LogosConfig, NoesisConfig, RemoteValidatorConfig, load_host_config
 from praxis.host.effects import HostEffects, build_adapters
 from praxis.host.limits import Limiter, Rejection
 from praxis.host.publisher import TARGET, PublicationWorker, Publisher, result_payload
@@ -44,8 +44,10 @@ from praxis.storage.graphs import GraphStore
 from praxis.storage.sqlite import SQLiteStore
 from praxis.transport.http import HTTPTransport, JSONTransport
 from praxis.validators.command import CommandValidator
+from praxis.validators.logos import LOGOS_PROOF, LogosValidator
 from praxis.validators.noesis import NoesisBundleValidator
 from praxis.validators.plan import AllowedGrant, PlanValidator
+from praxis.validators.protocol import Validator
 from praxis.validators.remote import RemoteValidator
 from praxis.workspaces.local import LocalWorkspaces
 from praxis.workspaces.retention import RetentionPolicy, RetentionReport, sweep
@@ -456,6 +458,7 @@ def restart_key(config: HostConfig) -> tuple[Any, ...]:
         None if noesis is None else (
             noesis.base_url, noesis.ingest_path, noesis.publication, noesis.memory_path, noesis.receipt_key_env,
         ),
+        None if config.logos is None else (config.logos.base_url, config.logos.path),
     )
 
 
@@ -482,6 +485,8 @@ class Host:
     lock: Any = None
     remote: RemoteRuntime | None = None
     live: dict[str, HostConfig] = field(default_factory=dict)
+    logos_transport: SwappableTransport | None = None
+    rebuild_logos: bool = True
 
     def close(self) -> None:
         self.store.close()
@@ -500,10 +505,12 @@ class Host:
             raise HostConfigError(
                 "reload",
                 "data_dir, executors, bind, TLS mode, limits, retention, effect adapters, validators, remote workers and "
-                "Noesis origin/publication/memory/receipt-key changes require a restart",
+                "Noesis origin/publication/memory/receipt-key and Logos origin changes require a restart",
             )
         changes: list[str] = []
-        transport = token = None
+        transport = token = proofs = None
+        if config.logos is not None and self.logos_transport is not None and self.rebuild_logos:
+            proofs = logos_transport(config.logos, self.environ, self.redaction)
         if config.noesis is not None and self.noesis_transport is not None and self.rebuild_noesis:
             token = noesis_token(config.noesis, self.environ)
             transport = noesis_http_transport(config.noesis, token)
@@ -521,6 +528,9 @@ class Host:
             self.redaction.register(token)
             self.noesis_transport.current = transport
             changes.append("noesis credentials")
+        if proofs is not None and self.logos_transport is not None:
+            self.logos_transport.current = proofs
+            changes.append("logos credentials")
         if config.clients != self.config.clients:
             changes.append("clients")
         if config.effect_policy != self.config.effect_policy:
@@ -673,6 +683,14 @@ def noesis_http_transport(config: NoesisConfig, token: str) -> HTTPTransport:
     )
 
 
+def logos_transport(config: LogosConfig, environ: Mapping[str, str], redaction: RedactionPolicy) -> HTTPTransport:
+    token = read_secret_token(config.token_env, config.token_file, environ, "logos credential")
+    assert token is not None
+    redaction.register(token)
+    context = client_ssl_context(config.ca_file, config.client_certfile, config.client_keyfile) if config.base_url.startswith("https://") else None
+    return HTTPTransport(config.base_url, headers={"Authorization": "Bearer " + token}, timeout=config.timeout_seconds, ssl_context=context)
+
+
 def retention_sweep(
     config: HostConfig,
     store: SQLiteStore,
@@ -705,6 +723,7 @@ def build_host(
     effect_adapters: Mapping[EffectKind, EffectAdapter] | None = None,
     remote_transports: Mapping[str, JSONTransport] | None = None,
     redaction: RedactionPolicy | None = None,
+    logos: JSONTransport | None = None,
 ) -> Host:
     env = os.environ if environ is None else environ
     root = Path(config.data_dir).resolve()
@@ -712,7 +731,7 @@ def build_host(
     lock = acquire_controller(root)
     try:
         return _build_host(
-            config, root, lock, env, executors, noesis_transport, config_path, effect_adapters, remote_transports, redaction,
+            config, root, lock, env, executors, noesis_transport, config_path, effect_adapters, remote_transports, redaction, logos,
         )
     except BaseException:
         release_controller(lock)
@@ -730,6 +749,7 @@ def _build_host(
     effect_adapters: Mapping[EffectKind, EffectAdapter] | None,
     remote_transports: Mapping[str, JSONTransport] | None = None,
     redaction: RedactionPolicy | None = None,
+    logos: JSONTransport | None = None,
 ) -> Host:
     workspaces = LocalWorkspaces(root / "workspaces")
     registry: dict[str, Executor] = {}
@@ -758,13 +778,18 @@ def _build_host(
             transport = SwappableTransport(noesis_transport)
         providers["noesis"] = DomainScopedProvider(NoesisContextProvider(transport), config.noesis.context_domains)
     live: dict[str, HostConfig] = {"config": config}
+    validators: dict[str, Validator] = {
+        "plan": PlanValidator(lambda: frozenset(registry) | remote_names, lambda pid: kernel.budgets.limits.get(pid), lambda: allowlist(live["config"])),
+        "noesis-bundle": NoesisBundleValidator(CommandValidator(authority)),
+        **{entry.name: RemoteValidator(ValidatorTransport(entry, env, redaction), entry.path) for entry in config.validators},
+    }
+    proofs: SwappableTransport | None = None
+    if config.logos is not None:
+        proofs = SwappableTransport(logos_transport(config.logos, env, redaction) if logos is None else logos)
+        validators[LOGOS_PROOF] = LogosValidator(proofs, config.logos.path)
     kernel = Kernel(
         store, workspaces, registry, authority=authority, context_providers=providers,
-        validators={
-            "plan": PlanValidator(lambda: frozenset(registry) | remote_names, lambda pid: kernel.budgets.limits.get(pid), lambda: allowlist(live["config"])),
-            "noesis-bundle": NoesisBundleValidator(CommandValidator(authority)),
-            **{entry.name: RemoteValidator(ValidatorTransport(entry, env, redaction), entry.path) for entry in config.validators},
-        },
+        validators=validators,
     )
     kernel.recover_records()
     security = HostSecurity(config, kernel)
@@ -814,6 +839,7 @@ def _build_host(
         publisher, worker, providers, transport, noesis_transport is None, config_path, env,
     )
     host.live, host.lock, host.remote = live, lock, remote
+    host.logos_transport, host.rebuild_logos = proofs, logos is None
     if remote is not None:
         app.workers, app.remote = remote.app, remote
         app.recovery.append(remote.resume)

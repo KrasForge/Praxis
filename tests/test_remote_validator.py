@@ -212,6 +212,7 @@ def test_both_sides_show_a_certificate_and_a_renewed_one_counts(tmp_path):
     ("https://morphe.morphe.svc:8250", {}),
     ("https://morphe.morphe.svc:8250", {"ca_file": "/ca.pem"}),
     ("http://127.0.0.1:1", {"name": "plan"}),
+    ("http://127.0.0.1:1", {"name": "logos-proof"}),
     ("http://127.0.0.1:1", {"name": "Morphe"}),
     ("http://127.0.0.1:1", {"token_env": None}),
     ("http://127.0.0.1:1", {"path": None}),
