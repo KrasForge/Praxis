@@ -19,3 +19,4 @@ the decision.
 | [0006](0006-retention-excludes-the-journal.md) | Retention removes files, never the journal | Accepted |
 | [0007](0007-signed-reviewer-decisions.md) | Reviewers decide effects with signed statements | Accepted |
 | [0008](0008-fail-closed-hardening-for-1.3.md) | Fail-closed hardening at the environment, wire and visibility boundaries | Accepted |
+| [0009](0009-automatic-approval-needs-fresh-proofs.md) | An automatic approval can depend on proofs from Logos | Proposed |

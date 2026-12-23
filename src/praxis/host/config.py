@@ -18,7 +18,7 @@ EFFECT_POLICIES = frozenset({"auto", "human", "deny"})
 APPROVER = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}(/([A-Za-z0-9][A-Za-z0-9._@+-]{0,127}|\*))?")
 EXECUTORS = frozenset({"fake", "local"})
 PUBLICATION_MODES = frozenset({"off", "manual", "auto"})
-BUILTIN_VALIDATORS = frozenset({"plan", "noesis-bundle"})
+BUILTIN_VALIDATORS = frozenset({"plan", "noesis-bundle", "logos-proof"})
 CLIENT_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 ENV_NAME = re.compile(r"[A-Z_][A-Z0-9_]*")
@@ -74,6 +74,18 @@ class NoesisConfig:
     context_domains: frozenset[str] | None = None
     memory_path: str = "/memory/assertions"
     receipt_key_env: str | None = None
+
+
+@dataclass(frozen=True)
+class LogosConfig:
+    base_url: str
+    token_env: str | None = None
+    token_file: str | None = None
+    ca_file: str | None = None
+    client_certfile: str | None = None
+    client_keyfile: str | None = None
+    path: str = "/mcp"
+    timeout_seconds: float = 120.0
 
 
 @dataclass(frozen=True)
@@ -142,6 +154,8 @@ class EffectPolicyRule:
     approvers: tuple[str, ...] = ()
     expires_seconds: int | None = None
     separate_submitter: bool = False
+    proofs: tuple[str, ...] = ()  # an automatic approval needs these from Logos, fresh and passing
+    escalate_to: tuple[str, ...] = ()  # who decides when they are not
 
     def matches(self, kind: str, target: str) -> bool:
         if kind != self.kind:
@@ -155,7 +169,7 @@ class EffectPolicyRule:
     def approver(self, identity: str) -> bool:
         return any(
             p == identity or (p.endswith("/*") and identity.startswith(p[:-1]) and len(identity) > len(p) - 1)
-            for p in self.approvers
+            for p in (self.escalate_to if self.policy == "auto" else self.approvers)
         )
 
 
@@ -186,6 +200,7 @@ class HostConfig:
     decision_signers: tuple[DecisionSigner, ...] = ()
     remote: RemoteConfig | None = None
     validators: tuple[RemoteValidatorConfig, ...] = ()
+    logos: LogosConfig | None = None
 
     def effect_rule(self, kind: str, target: str) -> EffectPolicyRule | None:
         return max((r for r in self.effect_policy if r.matches(kind, target)), key=lambda r: r.specificity, default=None)
@@ -218,12 +233,16 @@ def load_host_config(path: Path) -> HostConfig:
 def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
     _closed("root", data, {
         "data_dir", "executors", "server", "clients", "noesis", "limits", "retention",
-        "effects", "effect_policy", "planning", "decision_signers", "remote", "validators",
+        "effects", "effect_policy", "planning", "decision_signers", "remote", "validators", "logos",
     })
     data_dir = _path("data_dir", data.get("data_dir"))
     if data_dir is None:
         raise HostConfigError("data_dir", "required")
     executors = _unique_choice("executors", data.get("executors", ["fake"]), EXECUTORS)
+    logos = None if "logos" not in data else _logos(data["logos"])
+    rules = _effect_policy(data.get("effect_policy", []))
+    if logos is None and any(r.proofs for r in rules):
+        raise HostConfigError("effect_policy", "proofs require [logos]")
     return HostConfig(
         data_dir,
         _clients(data.get("clients")),
@@ -233,11 +252,12 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
         _limits(data.get("limits", {})),
         _retention(data.get("retention", {})),
         _effects(data.get("effects", [])),
-        _effect_policy(data.get("effect_policy", [])),
+        rules,
         _planning(data.get("planning", {})),
         _decision_signers(data.get("decision_signers", [])),
         _remote(data.get("remote"), executors),
         _validators(data.get("validators", [])),
+        logos,
     )
 
 
@@ -340,6 +360,21 @@ def _noesis(data: Any) -> NoesisConfig:
         base_url, token_env, token_file, ca_file, client_cert, client_key,
         ingest_path, publication, timeout, None if domains is None else frozenset(domains), memory_path, receipt_key_env,
     )
+
+
+def _logos(data: Any) -> LogosConfig:
+    _closed("logos", data, {
+        "base_url", "token_env", "token_file", "ca_file", "client_certfile", "client_keyfile", "path", "timeout_seconds",
+    })
+    base_url, scheme = _http_origin("logos.base_url", data.get("base_url"), "non-loopback Logos requires https")
+    token_env = _opt_env("logos.token_env", data.get("token_env"))
+    token_file = _path("logos.token_file", data.get("token_file"))
+    if (token_env is None) == (token_file is None):
+        raise HostConfigError("logos.token_env", "configure exactly one of token_env or token_file")
+    path = _abs_path("logos.path", data.get("path", "/mcp"))
+    timeout = _num_range("logos.timeout_seconds", data.get("timeout_seconds", 120.0), 0, 600, strict_low=True)
+    ca_file, client_cert, client_key = _client_tls("logos", data, scheme)
+    return LogosConfig(base_url, token_env, token_file, ca_file, client_cert, client_key, path, timeout)
 
 
 def _limits(data: Any) -> LimitsConfig:
@@ -469,7 +504,7 @@ def _effect_policy(data: Any) -> tuple[EffectPolicyRule, ...]:
     rules = []
     for i, item in enumerate(data):
         f = f"effect_policy[{i}]"
-        _closed(f, item, {"kind", "target", "policy", "approvers", "expires_seconds", "separate_submitter"})
+        _closed(f, item, {"kind", "target", "policy", "approvers", "expires_seconds", "separate_submitter", "proofs", "escalate_to"})
         kind, target, policy = item.get("kind"), item.get("target"), item.get("policy")
         if kind not in EFFECT_KINDS:
             raise HostConfigError(f + ".kind", "expected one of " + ", ".join(sorted(EFFECT_KINDS)))
@@ -488,10 +523,21 @@ def _effect_policy(data: Any) -> tuple[EffectPolicyRule, ...]:
             raise HostConfigError(f + ".approvers", "human policy requires approvers")
         if policy != "human" and approvers:
             raise HostConfigError(f + ".approvers", "only human policy has approvers")
+        proofs, escalate = item.get("proofs", []), item.get("escalate_to", [])
+        if not isinstance(proofs, list) or len(set(map(str, proofs))) != len(proofs) or any(not isinstance(p, str) or not p for p in proofs):
+            raise HostConfigError(f + ".proofs", "expected unique proof names")
+        if proofs and policy != "auto":
+            raise HostConfigError(f + ".proofs", "only auto policy depends on proofs")
+        if (not isinstance(escalate, list) or len(set(map(str, escalate))) != len(escalate)
+                or any(not isinstance(a, str) or not APPROVER.fullmatch(a) for a in escalate)):
+            raise HostConfigError(f + ".escalate_to", "expected unique client, client/user or client/* names")
+        if bool(escalate) != bool(proofs):
+            raise HostConfigError(f + ".escalate_to", "proofs and escalate_to belong together")
         raw_exp = item.get("expires_seconds")
         expires = None if raw_exp is None else _int_range(f + ".expires_seconds", raw_exp, 1, 31_536_000)
         rules.append(EffectPolicyRule(kind, target, policy, tuple(approvers), expires,
-                                      _bool(f + ".separate_submitter", item.get("separate_submitter", False))))
+                                      _bool(f + ".separate_submitter", item.get("separate_submitter", False)),
+                                      tuple(proofs), tuple(escalate)))
     if len({(r.kind, r.target) for r in rules}) != len(rules):
         raise HostConfigError("effect_policy", "duplicate kind and target")
     return tuple(rules)

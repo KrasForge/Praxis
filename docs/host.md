@@ -46,6 +46,9 @@ is closed: unknown keys and unsafe combinations are rejected at load time.
 | `noesis.ingest_path` | Default `/documents/ingest` (Noesis `document-ingest-v1`) |
 | `noesis.publication` | `off`, `manual` (default) or `auto` |
 | `noesis.context_domains` | Optional allowlist of Noesis domains specs may request context from |
+| `logos.base_url`, `logos.token_env` / `logos.token_file` | Logos origin and its bearer token; `https` unless loopback. See [Proofs from Logos](#proofs-from-logos) |
+| `logos.ca_file`, `logos.client_certfile`, `logos.client_keyfile` | Private CA and client certificate for Logos |
+| `logos.path`, `logos.timeout_seconds` | Default `/mcp` and 120; a proof that is not cached yet has to run first |
 | `[limits]` | Optional admission limits; see [Limits and deadlines](#limits-and-deadlines) |
 | `[[effects]]` | Effect adapters, one per kind; see [Effects and approvals](#effects-and-approvals) |
 | `[[effect_policy]]` | Approval rules for proposed effects; deny by default |
@@ -164,6 +167,44 @@ payload as sorted compact JSON). The signed person must be an approver under
 `[[effect_policy]]`. Replaying a settled decision returns the stored response
 without executing again; a different statement under the same `idempotencyKey`
 answers 409.
+
+## Proofs from Logos
+
+Logos keeps formal proofs of rules in this system and the digests of the files each proof
+speaks about. When `[logos]` is configured, the validator `logos-proof` is registered:
+
+```json
+{"check_id": "fencing", "validator": "logos-proof",
+ "parameters": {"proofs": ["GenerationFencing"], "repository": "Praxis", "root": "", "allow_bounded": true}}
+```
+
+It sends the digests of the files in the verified snapshot (below `root`, never their
+content) and passes only if Logos calls every proof `FRESH` for them and its receipt says
+`PROVEN_UNBOUNDED` or, unless `allow_bounded` is false, `VERIFIED_BOUNDED`.
+
+| Reason | Status | Meaning |
+| --- | --- | --- |
+| `logos_proofs_fresh` | pass | |
+| `logos_proof_stale` | fail | A file changed since the proof, or is not in the snapshot |
+| `logos_proof_not_passing` | fail | Refuted, unknown or timed out |
+| `logos_unavailable`, `logos_answer_invalid` | unavailable | |
+
+The proofs, statuses and receipt digests are the check's `stdout`, for a reviewer.
+A task chooses its own contract, so the check alone does not bind it. An operator can:
+
+```toml
+[[effect_policy]]
+kind = "git_commit"
+target = "praxis"
+policy = "auto"
+proofs = ["GenerationFencing"]     # needed for the automatic approval
+escalate_to = ["modulo/*"]         # who decides when they are missing
+```
+
+The effect is approved automatically only if a `logos-proof` check of the whole workspace
+passed for these proofs. Otherwise it waits for `escalate_to`, like an effect of a `human`
+rule, with the reason `policy:proof_not_fresh:...`. A required check that fails stops the
+result altogether; to let people decide, make it advisory (`"required": false`).
 
 ## Remote workers
 
@@ -446,6 +487,7 @@ another ASGI server. It applies:
 - the Noesis credential (from `token_file`; environment variables cannot change in a
   running process), CA and client certificate, swapped as one transport;
 - `noesis.context_domains`;
+- the Logos credential and certificates;
 - `[[effect_policy]]` and the `[planning]` allowlist.
 
 Everything is read and validated before anything changes, so an invalid file, an

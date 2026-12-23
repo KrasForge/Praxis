@@ -1,5 +1,6 @@
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
+import json
 import logging
 import ssl
 
@@ -11,11 +12,13 @@ from praxis.effects.git import GitCommitAdapter
 from praxis.effects.webhook import WebhookMessageAdapter
 from praxis.host.config import EffectAdapterConfig, EffectPolicyRule, HostConfig
 from praxis.kernel.capabilities import Resource
+from praxis.kernel.contracts import Contract
 from praxis.kernel.effect_service import EffectAdapter, EffectPolicy, EffectService
 from praxis.kernel.effects import Effect, EffectKind, EffectStatus
 from praxis.kernel.runtime import Kernel
 from praxis.observability.redaction import RedactionPolicy
 from praxis.transport.http import HTTPTransport
+from praxis.validators.logos import proven
 
 logger = logging.getLogger("praxis.host")
 
@@ -85,7 +88,8 @@ class HostEffects:
 
     def may_decide(self, actor: str, effect: Effect) -> bool:
         rule = self.rule(effect)
-        if rule is None or rule.policy != "human" or not rule.approver(actor):
+        # An effect of an "auto" rule waits for a decision only when its proofs were not there.
+        if rule is None or rule.policy == "deny" or not rule.approver(actor):
             return False
         return not (rule.separate_submitter and self.owner(effect.process_id) == actor)
 
@@ -95,8 +99,9 @@ class HostEffects:
             raise RuntimeError("effect service not attached")
         for effect in effects:
             rule = self.rule(effect)
+            escalated = rule is not None and not set(rule.proofs) <= self._proven(process_id)
             if rule is not None and rule.policy != "deny":
-                self._grant(effect)
+                self._grant(effect, automatic=rule.policy == "auto" and not escalated)
             staged = service.stage(effect)
             if staged.status != EffectStatus.PROPOSED or staged.version != 0:
                 continue
@@ -105,7 +110,7 @@ class HostEffects:
                     staged.effect_id, staged.version, actor=staged.process_id,
                     reason="policy:deny" if rule is not None else "policy:no_rule",
                 )
-            elif rule.policy == "auto":
+            elif rule.policy == "auto" and not escalated:
                 service.resolve_approval(
                     staged.effect_id, staged.version, True, actor=staged.process_id,
                     reason=f"policy:{rule.kind}:{rule.target}", expires_at=self.expires_at(staged),
@@ -113,16 +118,19 @@ class HostEffects:
             else:
                 service.apply_policy(
                     staged.effect_id, staged.version, EffectPolicy.HUMAN,
-                    actor=staged.process_id, reason=f"policy:{rule.kind}:{rule.target}",
+                    actor=staged.process_id, reason=("policy:proof_not_fresh:" if escalated else "policy:") + f"{rule.kind}:{rule.target}",
                 )
 
-    def _grant(self, effect: Effect) -> None:
+    def _proven(self, process_id: str) -> frozenset[str]:
+        contract = Contract.from_json(json.dumps(self.kernel.processes[process_id].spec.contract))
+        return proven(contract, self.kernel.verification.get(process_id))
+
+    def _grant(self, effect: Effect, *, automatic: bool) -> None:
         needed = [
             (Resource.EFFECT, "stage", effect.target),
             (effect.authority.resource, effect.authority.action, effect.authority.scope),
         ]
-        rule = self.rule(effect)
-        if rule is not None and rule.policy == "auto":
+        if automatic:
             needed.append((Resource.EFFECT, "approve", effect.target))
         for res, act, scope in needed:
             self._require(effect, res, act, scope)
