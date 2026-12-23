@@ -49,6 +49,7 @@ from praxis.storage.graphs import GraphStore
 from praxis.storage.sqlite import SQLiteStore
 from praxis.transport.http import HTTPTransport, JSONTransport
 from praxis.validators.command import CommandValidator
+from praxis.validators.laplace import LAPLACE_REPLAY, LaplaceReplayValidator
 from praxis.validators.logos import LOGOS_PROOF, LogosValidator
 from praxis.validators.noesis import NoesisBundleValidator
 from praxis.validators.plan import AllowedGrant, PlanValidator
@@ -487,6 +488,7 @@ def restart_key(config: HostConfig) -> tuple[Any, ...]:
             noesis.base_url, noesis.ingest_path, noesis.publication, noesis.memory_path, noesis.receipt_key_env,
         ),
         None if config.logos is None else (config.logos.base_url, config.logos.path),
+        config.laplace,
     )
 
 
@@ -556,7 +558,7 @@ class Host:
             raise HostConfigError(
                 "reload",
                 "data_dir, executors, bind, TLS mode, limits, sandbox, retention, effect adapters, validators, remote workers and "
-                "Noesis origin/publication/memory/receipt-key and Logos origin changes require a restart",
+                "Noesis origin/publication/memory/receipt-key, Logos origin and Laplace changes require a restart",
             )
         changes: list[str] = []
         transport = token = proofs = None
@@ -854,6 +856,11 @@ def _build_host(
     if config.logos is not None:
         proofs = SwappableTransport(logos_transport(config.logos, env, redaction) if logos is None else logos)
         validators[LOGOS_PROOF] = LogosValidator(proofs, config.logos.path)
+    if config.laplace is not None:
+        lap = config.laplace
+        validators[LAPLACE_REPLAY] = LaplaceReplayValidator(
+            lap.command, timeout=lap.timeout_seconds, allow_build=lap.allow_build, limits=config.sandbox,
+        )
     kernel = Kernel(
         store, workspaces, registry, authority=authority, context_providers=providers,
         validators=validators,

@@ -27,3 +27,4 @@ the decision.
 | [0014](0014-sandbox-limits-and-brokered-egress.md) | The sandbox has hard limits, and one checked way out | Accepted |
 | [0015](0015-compensation.md) | An applied effect can be taken back once | Accepted |
 | [0016](0016-signed-receipts.md) | A finished process has a signed receipt | Accepted |
+| [0017](0017-try-native-repairs-in-laplace.md) | A native repair is tried in Laplace before it is published | Accepted |

@@ -49,6 +49,8 @@ is closed: unknown keys and unsafe combinations are rejected at load time.
 | `logos.base_url`, `logos.token_env` / `logos.token_file` | Logos origin and its bearer token; `https` unless loopback. See [Proofs from Logos](#proofs-from-logos) |
 | `logos.ca_file`, `logos.client_certfile`, `logos.client_keyfile` | Private CA and client certificate for Logos |
 | `logos.path`, `logos.timeout_seconds` | Default `/mcp` and 120; a proof that is not cached yet has to run first |
+| `laplace.command` | The command line of Laplace's `tools/laplace-check`, starting with an absolute path. See [Repairs tried in Laplace](#repairs-tried-in-laplace) |
+| `laplace.timeout_seconds`, `laplace.allow_build` | Default 900, for all runs of one check; default false |
 | `[limits]` | Optional admission limits; see [Limits and deadlines](#limits-and-deadlines) |
 | `[[effects]]` | Effect adapters, one per kind; see [Effects and approvals](#effects-and-approvals) |
 | `[[effect_policy]]` | Approval rules for proposed effects; deny by default |
@@ -213,6 +215,55 @@ The effect is approved automatically only if a `logos-proof` check of the whole 
 passed for these proofs. Otherwise it waits for `escalate_to`, like an effect of a `human`
 rule, with the reason `policy:proof_not_fresh:...`. A required check that fails stops the
 result altogether; to let people decide, make it advisory (`"required": false`).
+
+## Repairs tried in Laplace
+
+[Laplace](https://github.com/KrasForge/Laplace) records a native x86-64 Linux program in a
+virtual machine and replays the recording. When `[laplace]` is configured, the validator
+`laplace-replay` is registered. It says whether a program of the verified snapshot still
+fails:
+
+```toml
+[laplace]
+command = ["/usr/bin/env", "QEMU_ACCEL=kvm", "/opt/laplace/tools/laplace-check"]
+allow_build = true
+```
+
+```json
+{"check_id": "repair", "validator": "laplace-replay",
+ "parameters": {"build": ["/bin/sh", "-c", "export PATH; gcc -O1 -g -pthread server.c -o server"],
+                "target": "server", "args": ["/in/crash.bin"], "files": {"crash.bin": "/in/crash.bin"},
+                "seeds": [1, 16]}}
+```
+
+| Parameter | |
+| --- | --- |
+| `target` | The program, a path in the workspace. Required |
+| `args`, `files` | Its arguments, and the files it gets: path in the workspace to path in the machine |
+| `seeds` | First and last schedule seed, at most 64; default `[1, 4]`. The program runs once for each |
+| `stop_after`, `beside` | For a program that never ends: it is good when it still runs after that many keyframes. Programs of Laplace that run at the same time |
+| `run_seconds`, `build_seconds` | Default 60 for each run, and 120 |
+| `build` | A command that makes `target`, with an absolute path. The sandbox sets no `PATH`, which compilers need; a shell has a default that it can export. It has no `/etc` either: where `/usr/bin/ld` is a link into `/etc/alternatives` (Fedora), add `-fuse-ld=bfd`. It needs `allow_build` |
+
+It works on a disposable copy of the snapshot. The program runs only in the virtual
+machine, which has no network. The build runs in the sandbox of the `local` executor, also
+without a network. `allow_build` is off by default because a host that only dispatches to
+workers otherwise runs no commands of a task. Checks take turns, because each machine
+needs its memory.
+
+| Reason | Status | Meaning |
+| --- | --- | --- |
+| `laplace_replay_clean` | pass | Every run is good, and every recording replayed byte-exact |
+| `laplace_program_failed` | fail | It crashed, ended with another status than 0, or did not end |
+| `laplace_replay_diverged` | fail | A recording did not replay byte-exact, so it proves nothing |
+| `laplace_build_failed`, `laplace_target_missing` | fail | |
+| `laplace_could_not_try` | error | For example, `target` is not an x86-64 program |
+| `laplace_unavailable`, `laplace_deadline_exceeded`, `laplace_answer_invalid`, `laplace_build_not_allowed` | unavailable | |
+
+Laplace's receipt is the check's `stdout`. It counts only for the digest of this program,
+these arguments and these seeds. A pass says that these schedules did not break the
+program, not that none does; choose seeds that broke it before the repair, and more. As
+with proofs, a task chooses its own contract.
 
 ## Remote workers
 
