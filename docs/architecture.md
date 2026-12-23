@@ -68,6 +68,10 @@ and renews a heartbeat lease. DistributedScheduler reserves the capacity and
 sends versioned bundles of the workspace. It fences a stale result before a
 canonical commit.
 
+A worker that advertises the feature `verdict` also learns what became of its
+result: after the process is settled, the scheduler sends `approved` for the
+attempt ([ADR 0009](adr/0009-tell-a-worker-the-verdict.md)).
+
 An acknowledgement that Praxis lost is uncertain. It is not proof of failure. If
 the old worker can still run, recovery needs positive confirmation that the work
 stopped before Praxis moves it.

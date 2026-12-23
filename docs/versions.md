@@ -32,6 +32,11 @@ silently. An executor must also advertise each feature explicitly. A protocol
 version that agrees does not imply support for a checkpoint or for a
 cancellation.
 
+A worker can ask the registry with the operation `features` which features the
+host knows. It must not advertise another one, because the host then rejects the
+heartbeat. An older host answers `unsupported_registry_operation`. It knows
+`dispatch`, `events`, `results`, `cancel`, `reconnect` and `checkpoint`.
+
 A top-level schema is closed: an unknown field fails validation. An optional
 field that has a specified default supports an older v1 document. Praxis does
 not promise to read arbitrary newer fields. A sender that targets a known older

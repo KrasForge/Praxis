@@ -10,7 +10,7 @@ from praxis.compatibility import negotiate
 from praxis.executors.features import ExecutorFeatures
 from praxis.remote.workers import WorkerError, WorkerRegistry
 
-_FEATURES = frozenset({"dispatch", "events", "results", "cancel", "reconnect", "checkpoint"})
+_FEATURES = frozenset({"dispatch", "events", "results", "cancel", "reconnect", "checkpoint", "verdict"})
 
 
 @dataclass(frozen=True)
@@ -129,6 +129,7 @@ class Heartbeats:
 _REGISTRY_FIELDS: dict[str, frozenset[str]] = {
     "register": frozenset({"operation", "worker_id", "incarnation", "protocol_version", "protocol_versions", "replace_generation"}),
     "heartbeat": frozenset({"operation", "worker_id", "generation", "sequence", "capabilities"}),
+    "features": frozenset({"operation"}),
 }
 
 
@@ -147,6 +148,8 @@ class RegistryRPC:
                 data["worker_id"], data["incarnation"], ver, credential, replace_generation=data.get("replace_generation")
             )
             return {"worker": asdict(worker)}
+        if op == "features":  # what a worker may advertise here: an unknown feature fails its heartbeat
+            return {"features": sorted(_FEATURES)}
         if op == "heartbeat":
             caps = WorkerCapabilities.from_json(json.dumps(data["capabilities"]))
             self.heartbeats.heartbeat(data["worker_id"], data["generation"], data["sequence"], caps, credential)
