@@ -5,7 +5,7 @@ description: How a contract judges the exact snapshot of an output, which valida
 tags: [verification, contract, validator, quarantine]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:37:35.345Z
+    at: 2026-12-23T23:56:39.993Z
 sources:
   - id: openwiki-source-b90d7a52da78d337c7f6b6ad
     resource: repo://src/praxis/kernel/contracts.py
@@ -21,7 +21,7 @@ sources:
     resource: repo://src/praxis/validators/remote.py
   - id: openwiki-source-ae0d5eeaf622a8b5330d4047
     resource: repo://src/praxis/workspaces/quarantine.py
-generated: { by: "claude-code", at: "2026-12-23T21:37:35.345Z" }
+generated: { by: "claude-code", at: "2026-12-23T23:56:39.993Z" }
 ---
 
 # Verification and quarantine
@@ -54,7 +54,8 @@ An exception in a validator becomes `error`. It never becomes a pass.
 | --- | --- |
 | `CommandValidator` | Runs a command in the local sandbox on a fresh copy of the files. Exit code 0 passes. |
 | `RemoteValidator` | Sends the snapshot to a service. The answer must repeat the exact process, attempt, snapshot and check IDs. |
-| `LogosValidator`, `NoesisBundleValidator` | See [Noesis and Logos](../integrations/noesis-and-logos.md). |
+| `LogosValidator`, `NoesisBundleValidator` | See [Noesis, Logos and Laplace](../integrations/noesis-and-logos.md). |
+| `LaplaceReplayValidator` | Tries a native program under chosen schedules; see [Laplace](../integrations/noesis-and-logos.md#repairs-tried-in-laplace). |
 | `PlanValidator` | Checks a plan document; see [graphs and plans](graphs-and-planning.md). |
 
 A validator implements `validate(source, check)` and returns a `CheckResult` with the same check ID. A different ID counts as an error. Validators are trusted: one that lies can approve bad output.

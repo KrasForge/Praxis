@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:21e9c46740cc73e209c5d242ec93a090dac49d2ef1f30e1c2ab565ed374c111c",
+  "pageVersion": "sha256:b8984d3d8da66a22e81cc3305cd0725d8e08f596c85eda74e8eaf1ff2d361270",
   "claims": [
     {
       "id": "claim_36c4bf1940144ffe9426c5f1fb002e0f",
@@ -89,7 +89,7 @@
       "statement": "The receipt signing key is a file in the data directory of the host.",
       "evidence": [
         {
-          "resource": "repo://src/praxis/host/app.py#L903-L903",
+          "resource": "repo://src/praxis/host/app.py#L910-L910",
           "version": "repo-lines-v1:sha256:d9bb80afbad1787665df74fabacef99dc4583bcd23de01275d8c71288caaf8e8:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDliYjgwYWZiYWQxNzg3NjY1ZGY3NGZhYmFjZWY5OWRjNDU4M2JjZDIzZGUwMTI3NWQ4YzcxMjg4Y2FhZjhlOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDliYjgwYWZiYWQxNzg3NjY1ZGY3NGZhYmFjZWY5OWRjNDU4M2JjZDIzZGUwMTI3NWQ4YzcxMjg4Y2FhZjhlOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzE4ZmY2MWZmZWY2Y2FkM2QzNGZkZWUwOWE0ZTVmMGU1ZjkwOTdhMTBjYzFmYTFiZmRjZDgzZDk2YzA0NGNiOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzQxNDFiNDZjMGZlYThiZjY0OTU5OGUwMzAwN2ViNWU5OTdmY2ViZDQxZTk0NzVkNTZkMzliZWRkN2ZlM2M2MSJ9"
         },
         {
@@ -97,10 +97,24 @@
           "version": "repo-lines-v1:sha256:8527abe4c9c6ced74167cbdc4bde6bd0c4d1343efb3b71bbd5b8687f58836a1c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyMGI0NTNmNWUwYzkyZDVmNmMyNTFhNWVhMTk2MGQ3MmYzYmQwNzk1NmFlODU3ZGEyMGUzMWE4OGM1NTk2OWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4ZWUzZDNhYzhjYTE4YjEwNTAxZWU2MmQ2NDc2ZGZmZmEzZWIxOWUyNmYxYmFiMDdiNDRkMTkxZDIzMzRjMGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI3NWE4Y2E0NzNkZWNlZmI2ZjcwY2M0YTZmNDg2MWJhNzNmYTQzNTlhMjBmOGFmYTExODdiOGU3OTk0ZjFlOGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM1MTk5M2RiZmEyYmQxY2RmZDQzMDhjYWQ3YzUzYWU0ODEwZTU0OWMzMjQzYWU5MzEwNWE2ZWRlODc3NzVhZGQifQ"
         }
       ]
+    },
+    {
+      "id": "claim_d947c0c928734de7bed47159d49f9ba5",
+      "statement": "The Laplace check passes only for the tried seeds and runs a build command only if the operator allows it.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/validators/laplace.py#L116-L117",
+          "version": "repo-lines-v1:sha256:772df4b7192fe9ae02a2f7d5ec8ba78047b36f8103f708d93519d082e173ae40:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjIzN2U3NmRiNGNhOTZhZDRkNDA2YWEwYTcxOWE2ODFlOTg3N2Y4OTRkMmFlNzVmMDE2YTkwODE4YmJlZWQzYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZmYzZTcwMzEzNzVlYWU0MDI4M2VlZjRhOGI2NGY5ZWE0ZmIzNjA1ZjExZjA1MDE5NDliYzJjZTRiNTA2NzE4MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMWMxMDVhMzE3MmY2ZjA5NmJkYzk3MjI1N2Y5NWNkODFmNDM2MTdlYTZhNzlkYTdkOGVkYzQ1OWJjZTVhMWMyZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNWU4NDQxMWU4NmUxMTdhMzA5ZTA1MDI2MWE0NzMxZTQyMTgwNjc4MmUzY2EwZGI0NjExNGY1NjBjNzQ4MDhlOCJ9"
+        },
+        {
+          "resource": "repo://src/praxis/validators/laplace.py#L220-L226",
+          "version": "repo-lines-v1:sha256:a226b79567245032a0d3ee7a631e6bc829c5b50d3f6d0b41c64a73623e58d432:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGM5ZDVhYzQwZjk1NTNlNjFjMThjYmQ3ZjZiYmVlZTIwOGFmZTY2NmFkNDk1NzY1ZGRiYjZjZjM3OTgzYjgwNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZmY1MTMyYzk5NzY0NTNiZDM0ZTBhYmQ3MGI1MWRjNjhjMzYxMWJkYTMzNjljYzFmNmM1NTE2ZWQ1OTNiN2M5MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDZmM2EzMmRjY2ZiM2Y4YmEzZTFjODM5ODExNjM2NTEwZGNlZmMwMDU0YWUwMWQ4ZjJlMDMzZjg2MjVmZGI4MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T21:37:35.345Z"
+    "at": "2026-12-23T23:56:39.993Z"
   }
 }

@@ -5,7 +5,7 @@ description: What Praxis is, how to run a first verified task and a host, and wh
 tags: [quickstart, overview, getting-started]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:37:35.345Z
+    at: 2026-12-23T23:56:39.993Z
 sources:
   - id: openwiki-source-05ccef8d4cf1698187f20464
     resource: repo://pyproject.toml
@@ -15,7 +15,7 @@ sources:
     resource: repo://src/praxis/host/app.py
   - id: openwiki-source-ae0d5eeaf622a8b5330d4047
     resource: repo://src/praxis/workspaces/quarantine.py
-generated: { by: "claude-code", at: "2026-12-23T21:37:35.345Z" }
+generated: { by: "claude-code", at: "2026-12-23T23:56:39.993Z" }
 ---
 
 # Quickstart
@@ -69,7 +69,7 @@ uv run praxis submit task.json --token-file ./host/praxis.token --key first
 uv run praxis events --token-file ./host/praxis.token
 ```
 
-The `command` validator is available in `praxis run` but not in the host. On the host, use `plan`, `noesis-bundle`, `logos-proof` or a configured remote validator; a check with an unknown validator does not pass. For this example, remove `invariants`.
+The `command` validator is available in `praxis run` but not in the host. On the host, use `plan`, `noesis-bundle`, `logos-proof`, `laplace-replay` or a configured remote validator; a check with an unknown validator does not pass. For this example, remove `invariants`.
 
 ## Where to read on
 
@@ -87,7 +87,7 @@ The `command` validator is available in `praxis run` but not in the host. On the
 | How do I use more machines? | [Remote workers](execution/remote-workers.md) |
 | Which HTTP routes and commands exist? | [API](interfaces/control-plane-api.md), [clients and command line](interfaces/client-and-cli.md) |
 | How do I operate it? | [Host](operations/host.md), [observability](operations/observability.md) |
-| How does it work with Noesis and Logos? | [Integrations](integrations/noesis-and-logos.md) |
+| How does it work with Noesis, Logos and Laplace? | [Integrations](integrations/noesis-and-logos.md) |
 | What is protected, and what is not? | [Threat model](security/threat-model.md) |
 | How is it tested? | [Tests and qualification](testing/qualification.md) |
 

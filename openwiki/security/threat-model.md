@@ -5,7 +5,7 @@ description: What Praxis protects, the nine boundaries TM-1 to TM-9 that code an
 tags: [security, threat-model, trust, isolation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:37:35.345Z
+    at: 2026-12-23T23:56:39.993Z
 sources:
   - id: openwiki-source-8d9363a84970cc3598dfba61
     resource: repo://src/praxis/api/auth.py
@@ -19,6 +19,8 @@ sources:
     resource: repo://src/praxis/kernel/receipts.py
   - id: openwiki-source-d60c50fa76b0256460c56069
     resource: repo://src/praxis/remote/egress.py
+  - id: openwiki-source-67bc65098412134f60ffacc1
+    resource: repo://src/praxis/validators/laplace.py
   - id: openwiki-source-b492a050e3df110c31580b6d
     resource: repo://tests/test_adversarial_authority.py
   - id: openwiki-source-b4232985cead345ef0cf0c4f
@@ -29,7 +31,7 @@ sources:
     resource: repo://tests/test_remote_adversarial.py
   - id: openwiki-source-09608c8fec7af03241ba5c6c
     resource: repo://tests/test_secrets.py
-generated: { by: "claude-code", at: "2026-12-23T21:37:35.345Z" }
+generated: { by: "claude-code", at: "2026-12-23T23:56:39.993Z" }
 ---
 
 # Threat model
@@ -71,6 +73,7 @@ Details: [authority](../concepts/authority.md), [API](../interfaces/control-plan
 - **A granted host is a way out for data.** The proxy decides where, not what.
 - **Whoever can write to the data directory controls Praxis.** The journal is not signed. Receipts are, but the key is in the same directory.
 - **A receipt proves what Praxis recorded.** It does not prove that a validator was right.
+- **A clean Laplace check covers the seeds that were tried.** Other schedules can still break the program. With `allow_build`, the host also runs build commands from contracts, in the sandbox.
 - **Unregistered secrets are not redacted.**
 - **Workers report their own connections.** A compromised worker can leave some out.
 

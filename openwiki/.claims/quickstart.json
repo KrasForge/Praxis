@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:8ccc3c54d73ae6e9ae6fd55e0b82ac2e6099e90259aa39610c7a55dca356f978",
+  "pageVersion": "sha256:cf6ed114e7d28b14dba732313d593a7b5be92036903bf709f4dafbaeebbb8e72",
   "claims": [
     {
       "id": "claim_4fbcfe3962484c80afcc08a8f5607a17",
@@ -24,11 +24,11 @@
     },
     {
       "id": "claim_7b94856492ce4b089d02c1a2ad800e6d",
-      "statement": "The host registers the plan and noesis-bundle validators, configured remote validators and, with Logos, the proof validator, but no command validator.",
+      "statement": "The host registers the plan and noesis-bundle validators, configured remote validators and, when configured, the proof validator of Logos and the replay validator of Laplace, but no command validator.",
       "evidence": [
         {
-          "resource": "repo://src/praxis/host/app.py#L848-L856",
-          "version": "repo-lines-v1:sha256:4abf1bcf4c9cbbe43f139874464e522b4e681417612aa9bbb46ae6f05e48ed56:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjJiNmM1Zjk4MDg1NjAyZDllNDY3ZTAwZDlhYThhNWZmOTNmMmJmZmE1NzljYTBlOTFlN2VhYTc5MzkyZTlmMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMGQzYzhlNDcyMGY3NDA4Y2EwNjIwZThkM2NiOGEzOWU5ZjZjNTJjZWQ3NjUxNzA0NDFiOTNkZWJhOTNkZTBhZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODRjMDY5ZDQ3ZGY5NTMwY2NmYWQxMDg2OTJiNGVlMmRjZDQxOWJjMDYwY2JhZmM0ZTAyM2FmN2QyZGIxYTMyNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDhkNTc1Yjg4ZWI5ZGRlZTY3MmFlZDk5M2Y4ZTYwMDcxYmI2YWM1YWE2YzE1MDhjZGVkMjU5YTFmMjZkZTdmMCJ9"
+          "resource": "repo://src/praxis/host/app.py#L850-L863",
+          "version": "repo-lines-v1:sha256:2b43a9de88ecc61f7bdee2bf2707ea17400c2e0be8295d17d3ea2c60af172742:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYyYjZjNWY5ODA4NTYwMmQ5ZTQ2N2UwMGQ5YWE4YTVmZjkzZjJiZmZhNTc5Y2EwZTkxZTdlYWE3OTM5MmU5ZjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MDlhNTNhNjE4ZDAyOGUxZDMwMDBjMGE3YWJjZWVjYmU1ZmIzN2Y0ZTUxMWVmZTQ2NjQzZmFkNmU2Njg3MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg0YzA2OWQ0N2RmOTUzMGNjZmFkMTA4NjkyYjRlZTJkY2Q0MTliYzA2MGNiYWZjNGUwMjNhZjdkMmRiMWEzMjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA4ZDU3NWI4OGViOWRkZWU2NzJhZWQ5OTNmOGU2MDA3MWJiNmFjNWFhNmMxNTA4Y2RlZDI1OWExZjI2ZGU3ZjAifQ"
         }
       ]
     },
@@ -55,6 +55,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T21:37:35.345Z"
+    "at": "2026-12-23T23:56:39.993Z"
   }
 }

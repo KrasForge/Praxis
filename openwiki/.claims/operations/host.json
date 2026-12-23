@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:0472a4a161c757494e49eff9d6dca085ae0c31b79037df472a97da297abcfd5e",
+  "pageVersion": "sha256:fd564992547652c9d79179f466a3ac9a6acacfb7aee71a53e76c8675a89c087b",
   "claims": [
     {
       "id": "claim_a42a2dad3e54416893b3c0e890f44dfc",
       "statement": "Host configuration tables are closed: an unknown field is an error.",
       "evidence": [
         {
-          "resource": "repo://src/praxis/host/config.py#L239-L244",
-          "version": "repo-lines-v1:sha256:e103bb8cc0eddd082f83d8e3ee0d2793608d5cae053b421972737a8934b61806:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTk2NDlhYWI0MDJmNTZlY2FmMGY0ZDNiOTA3YjhkOGU5ZWQ4ODI1MDAxNjc4YmY5NGEwZjU1ZGNjMDU3YzNjNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjQ3NWU5NGE5MDRhYzQ5YjMxNTRkNDY3MmE2NmU4NjI5Yjg2ZGFjNzRlM2UyOTM3YmU2OTI3YWUzZGExMWM1MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNmI1MWUxNDBmMDJkMmM0NDlkMTBiNWUxY2FjNzkzNDM3NWJiOGE0ZTA4M2QyMTE4M2Q2NDA2MmE3ODk5MGM2OCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzJkYmY3NmMwYzRiOWI3MjFlYzk5YmViNDA5OTUzYjk0NWI0YjhlY2E4YjBlMjlhOWE1ZDQ1ZTJmM2JmMzhlYSJ9"
+          "resource": "repo://src/praxis/host/config.py#L249-L254",
+          "version": "repo-lines-v1:sha256:fad5e7b377a682a6636b7fc7c5010cbaba82ca2e462b1e86a8a4083baf4cda29:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTk2NDlhYWI0MDJmNTZlY2FmMGY0ZDNiOTA3YjhkOGU5ZWQ4ODI1MDAxNjc4YmY5NGEwZjU1ZGNjMDU3YzNjNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjQ3NWU5NGE5MDRhYzQ5YjMxNTRkNDY3MmE2NmU4NjI5Yjg2ZGFjNzRlM2UyOTM3YmU2OTI3YWUzZGExMWM1MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNmI1MWUxNDBmMDJkMmM0NDlkMTBiNWUxY2FjNzkzNDM3NWJiOGE0ZTA4M2QyMTE4M2Q2NDA2MmE3ODk5MGM2OCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzJkYmY3NmMwYzRiOWI3MjFlYzk5YmViNDA5OTUzYjk0NWI0YjhlY2E4YjBlMjlhOWE1ZDQ1ZTJmM2JmMzhlYSJ9"
         },
         {
-          "resource": "repo://src/praxis/host/config.py#L600-L605",
+          "resource": "repo://src/praxis/host/config.py#L624-L629",
           "version": "repo-lines-v1:sha256:bfdec2decb8a908211883df6f76eaea211c1a42ad36205c43c09ac08f182550e:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjE0MjlhNTU3ZjVmNTJkMzQxZjVlOGNlZDkyMDY5OGVmYzA5NWExY2MxMDI1MjMyNjQyYTdjMjllZTYwODYzZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTJmOTE3NjFmOTM0MjYyMzMyMjE2NGM4NzBiZTFmMTZiODk3NjYxNDMyNjRiYjQyNTIwMDI1OGQ5NGQyMjI1YyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOGNjNmFhZGU2NDlhNWEzMzI0MGMxYzNjZGFjZGRjNTZhZjNhMGVhZTliYWYzNTUzMjZmMTkzOTUwZTVmZGMyNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYThmMmNjNmEwYTBjZjc3MjMyY2YzOGZiYzljMTYxM2Y3NjA1ODc3NmMyMzhmNDQ0NDI2NTIyNDE2ZTliZDFlZSJ9"
         }
       ]
@@ -25,7 +25,7 @@
           "version": "repo-lines-v1:sha256:6672097ca0a48630f7f3deb5a7a39141ff5f7b5c80f52ebf4ad211fdfbf12a1c:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiN2NiMzYwNmQ1Mzk4MjlhYTBhNGMwZGFkNjg4YTg2MDEzN2ViMGE3OTE5YTQwYmJjOTBmNzU2OTc3OGZmZWZlMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjc0NDNmYzM3ZTI5NzhkZDY0MjkxMzJmMjE5YzVjZDdmZGYxOTk3Nzg1MTM5MDBjZDg0NWU2MmE4ODkyMzk4OSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDlmOTMwODNjMTk3MTIxYjk4MjcwMGJhOGFmYWJkMTcyMmNmMWQzZTc0MDQ1MDllODBlZmEyNzI0N2Y2MmYwNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjI0NzcxM2NjNGM0ODgxNTUyODBhODc3NDYwMjQ4MTcyN2M0Njc5ZWRlMjhkMzA2ZjRlZDUxZTZjYmQzNTg4YSJ9"
         },
         {
-          "resource": "repo://src/praxis/host/config.py#L345-L366",
+          "resource": "repo://src/praxis/host/config.py#L356-L377",
           "version": "repo-lines-v1:sha256:0d7b8dbe0886b6c53e4a49bffbea06cefbceb540989a104d6b61479522cea53a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIzZjVmZmI2MjkxYzBiMTI3NzYwY2FjZjUxZTI3NzI2NzM0ZTE0MTM0YTIyMDcwNzU0YzI5MWNlN2NlZDcxNjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdhNGViYjY4MzVhNGFlYTM0MDQ4MzU3NmE4MGQ0MzExZGIwOGMxZWRmNmZjNjU2M2MwY2JkNThiOGVkY2Y3ZDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU3ZjVhMjllMzM0ODIxM2I4MzgzYzY4YTJjZTQwYjQzNGFhNzU0ODlkYWMyNDE2MDAzNTcwZDEwZjg0MjJkMGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY4MDdmNTY2YTYzZjk2YjA5ZjJjMzI2NTU5N2NjNTMyOGI0Y2Q3MTZmZWZlZDAxZWY0M2ZmZTI4OTJlMTA4NzEifQ"
         }
       ]
@@ -49,7 +49,7 @@
       "statement": "A non-loopback address requires TLS or an upstream that terminates it.",
       "evidence": [
         {
-          "resource": "repo://src/praxis/host/config.py#L334-L342",
+          "resource": "repo://src/praxis/host/config.py#L345-L353",
           "version": "repo-lines-v1:sha256:97de8928c5027bdcd22b4ad0fa764ad9f1e3d02ff37db58101ef6328ba3e48c3:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjJkMTU1Y2YzYzdjODFhNzQxYTdhNzQ3OTNkZWZjYzkwMGM4YTgyY2Q4YTY4ZjIwYTljZGNkYzg4YjgxZmVjYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjQyNmM1ZWI4YWJhM2E4OWI4MDJhNWY5NjI0Yzc0M2FkMzkwMzIxZTQwNmMxM2Q4MzM2NDkwMTJmZGRiM2MzZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzkyZTMwMGYzMzY1OWRhYWMzZWEyOTg4ZDEyNWVlMjk5NzMwODM1NDgwZTgwMWVhMDBjOWVkYmYyZDk2MDE3YiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMmFlZjdiZTZkZmY3OGUxMTkzMTZkZDVlNjBmNWE2OGQ5NDRlMWI2YjRlOTA0NTdjNDAyMmFlOWJkM2U0MjU3OSJ9"
         }
       ]
@@ -59,7 +59,7 @@
       "statement": "Client certificates are required when a client CA is configured, with TLS 1.2 as the minimum.",
       "evidence": [
         {
-          "resource": "repo://src/praxis/host/app.py#L660-L668",
+          "resource": "repo://src/praxis/host/app.py#L662-L670",
           "version": "repo-lines-v1:sha256:6f44c4f4b621a6470b3055c1cf80595f798e6006980d361591c54dd280e991ae:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZWY2ZWFhNjdkNTM4ZDE3NjllNjIwZTJmZWVkYThkNGQ0OGU1ODFlYTY3YTdkNTQ2MzJhM2UwNTg4YjllNjQ1OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMGM0ZGQzMDdmMjY1ZGQ1NDQxZmVmYjgzYTQ1YzZiZDY1MjBkZTc5NjNlZjNlYzk3M2M0ZjU5YzQ2Y2U2Y2Q2MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2QzZjZhNWZjYzFiNzg3MzE2N2UyNzQ3MjQ0YTljYjA5OTM3NjVmNDA5OWNkN2NhN2VlM2FkOGM2NmNkOWRlMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNWRhOGRiMzI1OTIzOWQ2ZGViNDgxMzk2ZWQyZTNiNGZkMGY1NmJlM2JhYWI2OTZmOTIzNDgyN2NmYjI4MTgyNSJ9"
         }
       ]
@@ -69,7 +69,7 @@
       "statement": "One controller holds an exclusive lock on the data directory.",
       "evidence": [
         {
-          "resource": "repo://src/praxis/host/app.py#L630-L637",
+          "resource": "repo://src/praxis/host/app.py#L632-L639",
           "version": "repo-lines-v1:sha256:cdf2da52530a78092a401e73bd4dbb0bde377d55f599bb10fa28a56e3905c1d4:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGY4N2YyMTQyNjU4Y2I5OGU1NGFlZmU3NzY3ZTE5N2NhY2MyMTUxMzQzYWNkZmQ0YWU4MTEyYjNkNjM0OTVmYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNWI4OTYyYTUwNzcwMWVlYjdjN2QxNjZhMTQ3YWU2NTJkNjBiMjE3ZDZlZjBiZDQyOWQzYzZlYjZhZjA2ODFjMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNmVmYWMzNGYzODRjYzk1MjYwY2NkYTRkZDg0OWVkY2I4NzIyYzU2NjRkYzZjNjI0M2JkZDMwNjg1ODVkYzVlNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzE5MTE2MmI5ZmI1OTk1YmZiNzRhZjlkZWFjZTkwNzBkMTk0ZGE2MGYzMTUxMWZiYTA0NmE5NDBhZjFmMjc0YyJ9"
         }
       ]
@@ -79,16 +79,12 @@
       "statement": "A reload with a change that needs a restart is rejected as a whole.",
       "evidence": [
         {
-          "resource": "repo://src/praxis/host/app.py#L476-L490",
-          "version": "repo-lines-v1:sha256:8541806f229c89d5f371b725988acac46a5766b65035cd6329d4f657248f6764:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1NDAzNzRjY2Y1ZTQ4OTM5MmE1ZGVhMmJkMjU0NjI5NDBiMTlmZTI2MGMzMTgzNzc2MDc3ZGZiZDYyZjFkYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcwNDlmZDM4NTAyNzA5YzYzOTc0NTMyMDcyYzU2NmY0MjgxMzEyNjc0YTY5ODk0NmU0MTRlYzk1ZmFmNmExMjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZjMWYwMmZkN2VjMWQ0NjJjMGNiODE4Yjk0OGZmZTRmNzE1YjJjMmM0MzI2MzBjMjMyZGZlMzRkNDI3NDNmYTkifQ"
+          "resource": "repo://src/praxis/host/app.py#L477-L492",
+          "version": "repo-lines-v1:sha256:593f49f5a1d5754310294fa50fbb0bf846843ef97dbb3419479fb5b71b758d7b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1NDAzNzRjY2Y1ZTQ4OTM5MmE1ZGVhMmJkMjU0NjI5NDBiMTlmZTI2MGMzMTgzNzc2MDc3ZGZiZDYyZjFkYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcwNDlmZDM4NTAyNzA5YzYzOTc0NTMyMDcyYzU2NmY0MjgxMzEyNjc0YTY5ODk0NmU0MTRlYzk1ZmFmNmExMjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZjMWYwMmZkN2VjMWQ0NjJjMGNiODE4Yjk0OGZmZTRmNzE1YjJjMmM0MzI2MzBjMjMyZGZlMzRkNDI3NDNmYTkifQ"
         },
         {
-          "resource": "repo://src/praxis/host/app.py#L550-L560",
-          "version": "repo-lines-v1:sha256:6949562d0cf2fd511752d5b644d9363342241e1a70ce0e5fd897b633a6fbabab:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjZTg3NWFhMTljOGE2ZjdmNjMzZmRhNzEyZTQ4OTBhODM0NTdkMDI1NTEyNDNlMTEyNmUyMzgwNWM5OWYwNjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MDMyZTk2NGQwOTMyMzUxZTVkMTg1MjY5MjgxYjE3MWEzYTA5YjA4YjI4NmU2NjFlYTQ3MDMyM2M4MmViNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImViYjU0MDgxYzU3ZGY5YzM1NzVmYjE0MjNlNjM1YzQ0MDhkMGVjNWYyOWZhNmFmZTAzZTM5ZTA3NWYzMDhmOWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI3NzRkMTI5NjEyMTE5Zjg2MmRiYzMzYzFiMzdjOTJlZGIyZGFlZTNmMDYzYzNlNjAzOGRjMjllZmVkODZjZDcifQ"
-        },
-        {
-          "resource": "repo://src/praxis/host/app.py#L619-L623",
-          "version": "repo-lines-v1:sha256:fc69e70b7e52ac2338ca87b24343fbd694f0655d2deeb6e76fb3f6afc7076224:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODUzNmQ1MjVlNDFlNzU0ZjI4MjZkMDQ1YmExZTY5NDJiMGU0NDlkNzI1MjcwN2E3MzNjZGQwMzY0ZWVjN2M5ZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjZkYmRiOTBlY2ZmMGI1NzhkMzdhODM3Yzk1MWU5NjQ0NGE3OGRiNGVlMDU0MWRlOWIwMDFjMzQ2MzMyMWFjMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2Y2ZDc1Mzc5NTM4MDE0N2E0YjNkOTM4YmVjOWIyNzYyOTM1Mzc3NDZkMjA4ZjgyMzJhOTRkZjMwZmNlY2Y3MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODUwMzY2OWI0YTgxNTk3YTE2OTQ4Njg0YWYwZjgzZjdkMDk1ZTk4ZmIyYTAxZDI1YmJhODUzMjM4OTFlZjEwMSJ9"
+          "resource": "repo://src/praxis/host/app.py#L551-L562",
+          "version": "repo-lines-v1:sha256:2b71500b7d3d1d00e303641c8c017f80526b69ffe161881683a15971e1642827:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MDMyZTk2NGQwOTMyMzUxZTVkMTg1MjY5MjgxYjE3MWEzYTA5YjA4YjI4NmU2NjFlYTQ3MDMyM2M4MmViNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJkODBiNjgxOTYxNWNhNzI2MzcxNjJmNGEyMzdhMTE3ZDU1YWU1YTg0MjFhNTk2OWFjOGMzYmYxNTE3MjMxMzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI3NzRkMTI5NjEyMTE5Zjg2MmRiYzMzYzFiMzdjOTJlZGIyZGFlZTNmMDYzYzNlNjAzOGRjMjllZmVkODZjZDcifQ"
         }
       ]
     },
@@ -97,7 +93,7 @@
       "statement": "A request that exceeds the time limit is answered with 503 while its task continues.",
       "evidence": [
         {
-          "resource": "repo://src/praxis/host/app.py#L344-L362",
+          "resource": "repo://src/praxis/host/app.py#L345-L363",
           "version": "repo-lines-v1:sha256:abb498c88288686be95c82e6ae98cbbe25ca25cc4d356c947c99d677045718f8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5YmYzZGIyZjkzNzZkNWFlNWQ3NWFiMGEyYTIyMWJjNWI5NjE1ZjY1ZmEzZGE0ZDMyNzhhNzg0MDVmOWUzODQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcyYWU3Y2I2NTBmNTRjODllNTFhZWU1OWY1YTQ2ZTBmMDM0NDRmOTI2N2E1OWQwNTAwNDhiNTRmODA2N2Q2ODciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYyY2E1YjViMjVjNDExMWMyNmMwNjRjYzExMGJkZDNkY2YxYmMzZTVmMzMxNjM5NmM2MzhhMjhhMmUyMGZiNzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM4YzE3YWE1N2E3ZGViYzUyYWU3ODkyOGJhODI0ZDMzNzYyN2ZmZTMwOGJkMTkwZGI3NTVlNGUwODQ3MTAyNTQifQ"
         }
       ]
@@ -107,7 +103,7 @@
       "statement": "The limiter is created only if one of five settings is present, which do not include the two later per-client settings.",
       "evidence": [
         {
-          "resource": "repo://src/praxis/host/app.py#L906-L908",
+          "resource": "repo://src/praxis/host/app.py#L913-L915",
           "version": "repo-lines-v1:sha256:4b76291f35be1c154e3ec4de801283fe5cf4430c077dd686d1ea64e68c32ed78:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNmZmZTc1OThlOGJkZDg4YjhjZTFlZjMxY2ZlMTBhYTBjMzRmNzJiMTllZjBmMGVjM2Y4M2RmMTAzMDliZGI2MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMmQwMDQ3YzAyNGU2N2MwYjFiNmNmMGZiMDhjYjMyMjQ1MjZjOTg2N2ZmMTU0Y2JhMjExN2Y4NWUxNDZhZmFhYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWY0NzQzZDQ1ZjM0MWE2NGRmOTZiZjM5NmQxYWRkMDhiNWE4YzhjM2U1NGIzZWIwZmVlYThkYzkxNWI5ZTBlOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTRhMDI4Mjk3ZmE4ZTc2NTE1ZTMwZTliYWJjYmJmOTc2OGNmNTY0MjU0NDQ4NDY1Y2M4NmMxNTc2MzhjNjkyYyJ9"
         }
       ]
@@ -117,19 +113,19 @@
       "statement": "The host opens its data directory with mode 0700 and keeps the database, workspaces, canonical directories and receipt key there.",
       "evidence": [
         {
-          "resource": "repo://src/praxis/host/app.py#L794-L797",
+          "resource": "repo://src/praxis/host/app.py#L796-L799",
           "version": "repo-lines-v1:sha256:6840d90afd59e253cd237960dfac0f90eceb8ba6591b5ad939ebdf5050ff2a98:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDVlMDg1ZTQyNzI5YTc3MWFkNDljMTQxY2E5N2QxZWJhMjI3ZmM1ODRhZGZmNGM0ODhhMTAyNGM0ZjI0MTNmZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTVkNmE0ZTA0YjNiNzI1ZjEyYTUxNTBlMDI1NmM3ZmU1NjE0ZWQ5MmRkNjQ3OTJiYTZjNTRiY2I2NjkyZmUxNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmY3NjAyMmE3ZmE5NDgwZjFmZDE5YTk3NzI2MzAwNmY1MzBiMGE0ZmRkMzVhMjhmZTdiOWUxYjA4YWYxOTVlYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGRkMzNjZjJjYzRkMTZiNjQ0ZjAxNzI2NWI5YWMyY2M1MWU0ZjcwZTUwNzVlZDVmNzQxMjE1OGEyNmE3N2FiNyJ9"
         },
         {
-          "resource": "repo://src/praxis/host/app.py#L820-L820",
+          "resource": "repo://src/praxis/host/app.py#L822-L822",
           "version": "repo-lines-v1:sha256:8c2e3c3e2233a972511bf17b05ae45881041461490781c7727d11b012369a4cd:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGMyZTNjM2UyMjMzYTk3MjUxMWJmMTdiMDVhZTQ1ODgxMDQxNDYxNDkwNzgxYzc3MjdkMTFiMDEyMzY5YTRjZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOGMyZTNjM2UyMjMzYTk3MjUxMWJmMTdiMDVhZTQ1ODgxMDQxNDYxNDkwNzgxYzc3MjdkMTFiMDEyMzY5YTRjZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmY3NjAyMmE3ZmE5NDgwZjFmZDE5YTk3NzI2MzAwNmY1MzBiMGE0ZmRkMzVhMjhmZTdiOWUxYjA4YWYxOTVlYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2ZlNzM0YzBlOTIwZmE5ZjBmMjRhZjE0NzliYjllMDQxYmVhZWEzMzc5ZGEyOGFkZTU4NmZkNGRhN2ZhZmVhOCJ9"
         },
         {
-          "resource": "repo://src/praxis/host/app.py#L833-L833",
+          "resource": "repo://src/praxis/host/app.py#L835-L835",
           "version": "repo-lines-v1:sha256:da95e443f84f9ff68981bfe111c52026434caf0b02f42f007182dbf0b9d52378:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGE5NWU0NDNmODRmOWZmNjg5ODFiZmUxMTFjNTIwMjY0MzRjYWYwYjAyZjQyZjAwNzE4MmRiZjBiOWQ1MjM3OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGE5NWU0NDNmODRmOWZmNjg5ODFiZmUxMTFjNTIwMjY0MzRjYWYwYjAyZjQyZjAwNzE4MmRiZjBiOWQ1MjM3OCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjlkNWYwYjQwNWQwNjk4ZWNjYjRmNGM5NDc2NGExNTAyNWYzZWE1NTZjNDM4ZGQzOWQ2NDAyZTAxZWI1ZWQyZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjVkNGRiYjlhYmE4ZDIwYjJjYjhiMTQwMGQ5YTVkYTlmNGViMTRkMjYxMDhjOGU0MTZkODIzMDU2NTMxZDU0MiJ9"
         },
         {
-          "resource": "repo://src/praxis/host/app.py#L899-L903",
+          "resource": "repo://src/praxis/host/app.py#L906-L910",
           "version": "repo-lines-v1:sha256:07ccf9f08b4ae0630d14f760d90e9ca2aa0973ccad2368d3d51fcf0e9934d36c:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiM2QzODhjNGFhYmRlOTQ4OWIwNGRiZjg3ZDRkYTBkNDlhMWY0NWNjYzIxMDc2MjE1MTRhODFhMzlhZTYxNTk1MSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDliYjgwYWZiYWQxNzg3NjY1ZGY3NGZhYmFjZWY5OWRjNDU4M2JjZDIzZGUwMTI3NWQ4YzcxMjg4Y2FhZjhlOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjMzZmVkMGJhZDM3OGRiNWMwMDZhYzUyZWE5NjRjMmM5MDFlZGFmYzhlMGY4MGFiNzY3NTdjYzQzMzE2YzM0ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzQxNDFiNDZjMGZlYThiZjY0OTU5OGUwMzAwN2ViNWU5OTdmY2ViZDQxZTk0NzVkNTZkMzliZWRkN2ZlM2M2MSJ9"
         }
       ]
@@ -139,7 +135,7 @@
       "statement": "At start the host proposes effects of completed processes again and only warns about uncertain ones.",
       "evidence": [
         {
-          "resource": "repo://src/praxis/host/app.py#L873-L877",
+          "resource": "repo://src/praxis/host/app.py#L880-L884",
           "version": "repo-lines-v1:sha256:6f6be31a3bceeaa4b7cd76b40f6d015ff1fa828b6e155f76ce6a49a7dfa345f2:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTI3MTA3NmNmNmYxMDlkMTY0MzliYmYwNzJlMTM0MzM3NjBiMGRkZDBiMzA3ZmU1MzM3ZDE3NTU0NGQ1ODIxOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjhjNjQ3M2ZiMWU4OTlmMGYyMTc4MzY1NWM2NDlhZTgzYmVjODgwN2IyMTNhOGU1YjNjZjRjODc4MmIxOGQ0NCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjE0ZjBkYWRkNjA5NzM4ZmFiMzNmN2U2MWNiZDJlNDdkYTZjNTJkMzc3MDZhNDVmM2FjZGIxMTBlNWZlMjdiNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMWFiZThhNmViZGIxMGMwN2U0MDA0YjU5OTFhOTUyOWFhNTZhYjE0NzRlOGE0Y2JlMjcyYjBhZjBhNWJjMDM5YyJ9"
         }
       ]
@@ -179,6 +175,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T21:46:14.034Z"
+    "at": "2026-12-23T23:56:39.993Z"
   }
 }

@@ -5,7 +5,7 @@ description: Commands, configuration tables, client roles, TLS, limits, reload, 
 tags: [host, configuration, tls, roles, operations]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:46:14.034Z
+    at: 2026-12-23T23:56:39.993Z
 sources:
   - id: openwiki-source-6bc105d0782b9852615ca577
     resource: repo://deploy/oci/Dockerfile
@@ -19,7 +19,7 @@ sources:
     resource: repo://src/praxis/host/config.py
   - id: openwiki-source-0a4eb0f78eb64bd39f0763f5
     resource: repo://src/praxis/kernel/runtime.py
-generated: { by: "claude-code", at: "2026-12-23T21:46:00.332Z" }
+generated: { by: "claude-code", at: "2026-12-23T23:56:39.993Z" }
 ---
 
 # Operating the host
@@ -48,7 +48,7 @@ Unknown keys are errors.
 | `[[effects]]`, `[[effect_policy]]`, `[[decision_signers]]` | [Effects](../concepts/effects-and-approvals.md) |
 | `[planning]` | What a verified plan may request |
 | `[remote]` | [Workers](../execution/remote-workers.md) |
-| `[noesis]`, `[logos]`, `[[validators]]` | [Integrations](../integrations/noesis-and-logos.md) and remote validators |
+| `[noesis]`, `[logos]`, `[laplace]`, `[[validators]]` | [Integrations](../integrations/noesis-and-logos.md) and remote validators |
 | `[retention]` | [Cleanup](../workflows/publication-and-retention.md) |
 
 Without `[authority]`, graph nodes may write their own output and nothing else.
