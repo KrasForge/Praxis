@@ -1,6 +1,6 @@
 # Praxis in two ways:
 #   default   the single-operator API with the FakeExecutor (no host code execution), port 8000
-#   host      `python -m praxis.host serve --config FILE`: clients, roles, mutual TLS (docs/host.md)
+#   host      `python -m praxis.host serve --config FILE`: clients, roles, mutual TLS (docs/operations/host.md)
 FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
 
 ENV PYTHONUNBUFFERED=1 \

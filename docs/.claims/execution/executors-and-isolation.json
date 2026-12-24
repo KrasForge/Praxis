@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:8b3d761ead325bb4375bd02ba170e90fc1c266e5c9c6d653fd204dc4dabd61bf",
+  "claims": [
+    {
+      "id": "claim_f171c23240cd4ab5a86bc909ea1ae279",
+      "statement": "Executors implement start, signal, checkpoint, restore, cancel and collect_result, and a control cannot be applied if it is unsupported.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/executors/protocol.py#L35-L43",
+          "version": "repo-lines-v1:sha256:7589cff86214994518997c497d1d216c507bc45e00fe76d866454eecbba54b32:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjY5YTEzOTc1YzI1NmVjODMyMGUyMDE2MDgzYzk2ZGY2MzdjYTNkMzViZWJkZTIzMTRiZWUzYTQ3MTFiNTZjYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTg1Mzk1ODliZjZlMGU1MmU2NTkzMTBmOTZmZTQ5ZjUyNmMxMWUxM2ZkMjQxYjdlNWNiZTc3ZWNjZjVjMzdjMiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmNhOGIwZjdjNGE4NjEyODI5ZjJjOGE3Nzg4ZWE1YTNlZTgyMTM1NmExYjMxOWNkZTkzNWM3MzgyNmQ3MDU2ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzBjZTNmMjRhYjQ3YzJmNWE5ZDMzN2YzNzdlZDg1NzNmYTU2NTg0MDc2NDAyZjFhZjA1NGEzZGVkNjE5NDYyZiJ9"
+        },
+        {
+          "resource": "repo://src/praxis/executors/protocol.py#L69-L84",
+          "version": "repo-lines-v1:sha256:bec3c3bf2a4153ae67b27093086c1dade1bb99ddaa995aeb935f88063632b29e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwMzA2OWQzZjMyN2IwY2ZkMWQwODcyNzRlYzI3NTY1ODU0ZDg1MmIzMjI1NTNkMzkwMmM4OWY1M2YwMDBlZGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwMWE2ZjFhMDc1OTdiZWY1OWZhMDVkNzExOTkyMGExZjNiNTZiY2M2ZWIzYzE1NmFhYzc5OWU5OTgyNDU0ZWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFkMGU4ZDNiZmFlMjQ4NDc1MTNkODFkN2QzYjhmN2EwMjJjYWRiY2QwYjIyYmY4MWI2MTVkMmMzNWZmOGRlZDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQzYzYyNWY5MWRmYjhlNGMzZDFlYjFjN2NjNDU3NWNjOGE1NWJhOGE2N2E4ZmM1MjA1MjYwYTBiZDgyYTgyYjIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_f8aedb53f0904b8fbece8143c12d7992",
+      "statement": "An outcome cannot be completed with a nonzero exit code.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/executors/outcomes.py#L37-L38",
+          "version": "repo-lines-v1:sha256:f4f88fb5d05a59d1913c088cb6a50842ebf8bee4483d8bafd6a07e35e62a5825:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGNlZWEwZmQ3NjAyYWExNGU1ODM5Y2M4ZTdhYmQ4NzFjNDY5ZjI5Y2QzNmE2MDliMzFkNzAwN2ZkNjg4NTQzZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTIwNTQ5YmQzNzJjZDY1OGYwNmZlOTlhZGNmYmQxZmQ2ZDZlNDM5ZTc5NGE0YzhhMmEzZjRhMGJiMTdkNmU1NCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODVmZWM5ZDk5Y2Q2NTIwYjdiY2UyMmQyNjMwNDVjZmQ1ZTRjYjlkMzZlMzdjYzU4M2FlYzJkNGQ2YTkxYjJlZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODM4NzU5MjdjY2Y4YzM4NDc3NDc1NDY2YjEzZTU3MmMyOGUwNDY1MTdmM2JiODVlYWIzMWRlMmNkNDA3NjQ3MyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_15829f0b776140d5949ab039635a2536",
+      "statement": "The sandbox unshares all namespaces, drops all capabilities, mounts the runtime read-only and binds only the workspace writable.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/executors/isolation.py#L49-L76",
+          "version": "repo-lines-v1:sha256:e4160b19c6b419a652964965dd40f274c02d380e48efc9f355b094caed6c5473:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM5ZjcxOWNhZGVlNjEzYjM1NTVlMTE0NGM4Yjc3NWVkYTUwMDk1NTgxN2QxZDUxMmM5MjIxNzU5YTUwMzMxZDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwOWUzYjY5ZmJiMGVlOGZkZjVhZWE4YmZhNDU3YzE2MjRiZmI3Mzc0YjE2OTliMzhmNWNlZTY0YzZkYjk0MDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFhYjMzOWEzYmZiN2ZhOWQxMmViN2EzYzYwYmFmOTMwNjk0ODU1NjhmYmNlYmNkYzA0YjI4MDUwNzMzMjQ5MzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZlMmY4N2NlN2UxYjI3YTUzNjlhM2JiMmU3NDQxOGIwMzExYzU2OGVlZGVjOWRjNmRlNDQ2NmQ1OGUxMGI3YjUifQ"
+        },
+        {
+          "resource": "repo://src/praxis/executors/isolation.py#L8-L9",
+          "version": "repo-lines-v1:sha256:35bb0dfe4609337a90b4d0ed2f19e3ba698bf426373aec68d0e1ca7b85c1d562:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiM2ViZThkMmRkNzBmYjkzNGU0NTAzYjFlMzAzZGY3YzBjZWRlZTBkNWQ0YTNkMjVkMDU1MzhmMmEwMWI2ZDQ2MSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDBhNzA5ZjAwMGI3ZjRkZjJmMTk4OWM5MzMwOGY4NmZiM2VmZjRkYjc3YzkyMzQ2M2E4Y2E5MmE1MmQwNDJiNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjVjYWZlMGZjNTZkOWE0ZGRlYTY2ZWY5NGYxMzA5MzE4M2QxN2NhYmUxNWUzYmVkMTRlYzY3MDEyMzliMDI0MiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWM3NjZlODYxOTRlMTJmNjMwY2RlZGI4MGZkN2I4NTY0ZDdjYmVhYjg5Mjc3M2U5NmExYzE4NGJiM2Y0Mjk4NCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_7310e08cb3094177a377d63fa322923a",
+      "statement": "Without Bubblewrap the local executor refuses to start the command.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/executors/isolation.py#L43-L45",
+          "version": "repo-lines-v1:sha256:328251d57d17a5870d4801ab2eb9c3ca76a7b53748c81d3452c5fad9f1f4bcea:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTc1NjQyNmViNGI4NWVkNzQ5ZWVjYWM1MWYxNGIxN2NmNjQ2N2NlNjIwMjc3ZTkwODFiYjI2OTZhZmQ2MjYxMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTM5NTMxZTEwM2ExMWFkMDljYzY5NDlhNTEzN2UyNjNjMWMwNWVmNjM4Y2M3OGJhMzM4OTU1YWZiODg3YTA3YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzk0YzVlY2FmMTllMGU4ZGNmMWNiMzA2NjU2ZmZjOWEwYWZkN2EyNDBhZDVlMjE2MTRlYzc5Y2U3ZjZlNDRlMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWFiMzM5YTNiZmI3ZmE5ZDEyZWI3YTNjNjBiYWY5MzA2OTQ4NTU2OGZiY2ViY2RjMDRiMjgwNTA3MzMyNDkzNiJ9"
+        },
+        {
+          "resource": "repo://src/praxis/executors/local.py#L199-L202",
+          "version": "repo-lines-v1:sha256:20c9b035efc83ae6c6c320269154d9bf2334116273b2c6fa8b2f0d1f8a66a092:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzM4YTQ0Mjg5ZTQ2YTJkNjNhZWJmMjgyNjA0NTFjYmI2ZTE3NDA2MzExMWZkMjUwN2M3ZDFmMjA4ZGYyM2I0NCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmNlOWU0YTg0NzA1ZjhjODk4ZWE2MTU5ZWE4YmY2OGJkZmJkZmY5NDJmMzg1M2IyYjA4NzliZTE1OWZmNGVhMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTM4ZDAwYzU0YWQxMTk2YzA1NWMwZjkyODViMDZkNWY3YzE2N2UyNjJmODBjZjVmY2E2ZTAwN2NkOWYyY2QyYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTViNmFjYzVkNjQ0ODliYmJiYzQ1N2IyZjBmYjJhZWY2MTkxNzMwYjcxZTRlYTEyMmZmN2Q0NThmZWFkMjVlZCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_f3459fdb913e48ccaf57b26e33d59f97",
+      "statement": "The environment of a sandboxed command is passed through a private file descriptor and not through the command line.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/executors/isolation.py#L78-L89",
+          "version": "repo-lines-v1:sha256:70711ff893aee1b20738526cbba5f202d0d61c82eeb143d3d98e242262cd3008:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3NTk2NTQwZDFlNGQ0YmYyYTM5MjllN2Y1MzZiZTlhNjg1MGNhNzNlM2IxNTY4YmFhYmY4N2NlOThmOWEwZjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhMDlhODljY2Q5ZjEzYTdlMjBmZGUyZjE0MzY0YTQxMzIxYTgxZDdkYjljNTc0NjcxYWNhY2VmYjI3ZDkyNjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAyYTQzZjNlNjUwZDkxYTQwY2Y2MTBjNmQ5OWI1NDY3NTcwMWZkMDk5NzgwZWJmMGQ3YjJkOWIwNmU5NmFiODUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzMzBhZmYwNTU0ODNmNWIwZmFlNTY3NjJiMjk3MmJkYjgwZDYyNmY5N2M0YTU1NWFlY2IxZDJjZDYyOTk4Y2EifQ"
+        },
+        {
+          "resource": "repo://src/praxis/executors/local.py#L228-L235",
+          "version": "repo-lines-v1:sha256:4764c583d292c31b127c0b6d39b56d5d265930594797d49bedb6fcc8bd74005b:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDViMjZjYzEzMDEzOWJiNGQ2ZWEyYWY0Y2I2ZWUyN2Q4ZjA4NjcxZGYxOWM4MDg5YjU5ZjAwMjZkMDJlNWYyOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTAwNTFmZjUyYjViMGZhNjViMzFlMTYwYzgzMTRiM2ViMmY2OTM2ZThjOGI0YjgxYzcyNmYxMGUyNzYxNTVhOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMWYzM2JjMTNiZmNjOGM0MWY1OTMzYmYxMTRlY2Q3MDYzMjczZDE0ZTFhOWFjNjcyZWUwNDlkZWIwYjk2ZWVkZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTliYTg0NTQyMTlkODU1MWUwMTcxMzFmOWJkNzQzNWE2MGViNGNiOTUwN2YyNTI0Y2VmYWViZWZjZmUxN2Q1MyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_e3f17795f7fb4d25b7087fd8491862bd",
+      "statement": "Environment variables that affect loaders, runtimes or proxies are refused.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/executors/environment.py#L11-L22",
+          "version": "repo-lines-v1:sha256:70c05217e3e2580c814534fc288316dd0b820ad4a0f3061c65a5d900c2b910e5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM0MjhhZmI2YzBmOWVmZTdlNjhiM2Y2OWIzZGMxNTJlYTZmMGYzOTAwYWFkZjk4ZGRhZGZmMWRkNGE2OWYxNGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2MTNmOWJmMDFhMjBmMjlmMDkyYTVhMTU0MzAwYTM2MTY1MTdkYmZhNjRhZDIwYzc5Yzg5NWQ5MjRkMjcyMTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIzMDU2ZTc5NDMzZTFjYjQ1ZTU1MGYwNTg1M2E1OTNlNDhmNWY0OWYyZTU3NTZlOWFkMjdkMjI0YjJmZGIzOTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI4OTBjYzRiZDAyMTU3MWVlZTgzYTVkNDYzOGZkOWYzMjAxZmQzNTFiNzQ3NGY0YzBmMTFlMWQxZTQ5ZTM0ZWIifQ"
+        },
+        {
+          "resource": "repo://src/praxis/executors/local.py#L155-L156",
+          "version": "repo-lines-v1:sha256:6bdc118e50d930592dadb566f7f973edb57f3e6bfbb7c889963e08b8915bde9f:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGI4NGZjNDgzNTRlMmYzNzFiMTQ2NzllYzk5Nzk4ZWE2ZjI4NmVkN2QwYTlkODBhZjc1YzY3ZDU2ZjhiOTcwNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTllNjIyMzdkZWIyODdmNzhlZDcwOWVmZDczOWZhY2QxYTMyNDQxZDc4OTI0MDJiYzllOWIwN2UyNjVjMWE0YyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWZmYWIxZGU5YzgzMzhjMDg3ZTcyZTQwNGJiNjYzNTBkOTFjNDU1ZDUyMjQwNzk1NWNkMjY0NGE1NjZjODMyMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDE1MWZmYTQyNGViMDczNzAzZTY5OGI1OTc3MjkxZmUzMGQ1ZTBkMTMwNWFhOGJjOThjYzg0Mjc5Yjk0ZmIwMCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_69fc10e8d1874c7e809f0c49091444b9",
+      "statement": "Sandbox limits are hard limits per process, and a grant can only lower them.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/executors/limits.py#L13-L41",
+          "version": "repo-lines-v1:sha256:74d0e80664e0b02a46c673e79e12c9784a02aeefdcc00f053039c27ca9c8a55f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjN2IxNjA3NWM3MGJmZmJmN2FlN2FjMDU3ZTNjY2VjOTY4ZmE3MjU4OGU5YzFkMzEwOTJkNmE0ZWNmMTA2MDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhYWU4YTBjYTc2Zjk4ZjdiN2RjNzk4NDk1MWQ2M2U1N2RiM2M2NDU1NzljYTUxYmFkNmE1MzlkNjE0ZWRiYmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcwY2UzZjI0YWI0N2MyZjVhOWQzMzdmMzc3ZWQ4NTczZmE1NjU4NDA3NjQwMmYxYWYwNTRhM2RlZDYxOTQ2MmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_0e7ca577a6a245e985a56361b7281ba0",
+      "statement": "The egress proxy accepts only CONNECT to port 443 of a granted host and checks the grant for each connection.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/executors/egress.py#L105-L124",
+          "version": "repo-lines-v1:sha256:7aa2bb19dbd477914a349ac2d6a1fa73aa74a85bab9dfabf69eb728cb6d67bf6:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjljNTZkNTFjYzg5NDhjNzQ2MGU3NTY4ZTQ5YzExMmI2NDk1MDQ2NmY4YjA3OTYyODIxYTNhNjdiY2VhODQxNjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBjOTljNmJmZGIyM2VhNmEyYzVmOWM4NzBhOWFiNTlhNmRlYzFkNDRjNjlhNDc1YjBmNjVkNzY5ZGEyZmMwZDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiNWRjZmVjY2IzZjRlYTE0YTliOTFjZTJmYzgwMThmZTJhNjNhM2QzOGQ4NGY3Yjk0MDZjMTc2MGYwMzEzMDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyNWRjOGVjNTk3Y2U0ODQwZTdkMjRjZjNiNWEwMDQwNDhjZDA5NDUyOWM4ODY0MjI4NGI2NGE1YjY0NzYyMGUifQ"
+        },
+        {
+          "resource": "repo://src/praxis/executors/egress.py#L130-L136",
+          "version": "repo-lines-v1:sha256:f0189bec83596cbae769d6bc63b23d6c49e004403ebbb344f0aa1ec24988abcb:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOWZkN2EwN2E4M2RkMTk5NmZiNTE2ODRiNDJhZWNhZjRlOTBmYjc4YmE3MjMwZTU0MmVkN2JkMDFkNDIzMDFiZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjk2NTIzOGI2OTZjZmE2NDNhNGZiZDcyNGE5ZDA5YThmM2Q0ODRjZmE4N2U2NzBjZDEzMDAyYTU3NzdiM2Y3OSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjJkM2Y5OGZjYjc1MDA5ZGYxMmYxOWU2ZTk5ZGE3OGYxYmY1ZmEzMjhhODMzYmRhOTk4NjUxNmUwNGFlNjRmZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMGY1ZGI2MjlkMjRmZTIwZDkwNDNmNjgzMTZlMzJlNGJiMTVkMTBiNDcxZTI5MmQ3OTgyYjVjYTBjNTY2YjM1MiJ9"
+        },
+        {
+          "resource": "repo://src/praxis/executors/egress.py#L186-L193",
+          "version": "repo-lines-v1:sha256:e38519c36b8112a129fe80ac39e6ca8730d5d94b7b7955d03c5faddbf6ec1531:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDhmZmMwMzA3ZWRmMTk5NmRmMGU1Nzc1YmNhNmU4YzAzNzA5MjI4YzIzMTQ0ZGNiNzAxZTAyNzBlYjYyODU4YSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNWU3YmNkMzZlZjUzYjQ0NTIzZTY1ZTk4ZDE5NDQ5OTNlMGZmMTc0NmY1NTM2YzFhNTExNzQ2ZjNlMDFlNzU2ZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDM1ZjFhMzY4ZmUwYmY1OWU2NzlmYjFiOGFlNjU0MGEyNTE1ODFlODQ5ZDJmMWMzYmE4OGU4YTc2ODI5MzJkNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2ZiYmVmZTAwNGYwNzA2ZDU3MmQwMTc4NWFjYzcxMjI1MTk4MDQ0NDJjZGE4MjExNTgzMzA1NjUyNTFlMjFkYSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_3977dd5ad2eb49b9a2268d8aa7cb39ba",
+      "statement": "The proxy refuses loopback and link-local results and connects to the address that it checked.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/executors/egress.py#L194-L214",
+          "version": "repo-lines-v1:sha256:379f86411cb84c018af72c7dbed374edc870e809ca1a2f9cc4e45acb71c8fd94:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1NjljYjA5MjgwZWUwNzgxOTQ1ZTQ4ZDQwNDFiZDJkZmFhZTY5MWFkMmVhYmY1ZDNjYmEwODQ2YzcyMTZjYWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVlN2JjZDM2ZWY1M2I0NDUyM2U2NWU5OGQxOTQ0OTkzZTBmZjE3NDZmNTUzNmMxYTUxMTc0NmYzZTAxZTc1NmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkNzQ2MTRhMDc0NTMwZDc1Zjk0ZTU0NGQ1NTNmM2JmYzc2NDAyMjI3ZmFhNTA3YmUyMmUxMmZjOGJlNWQ1NmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU2ODE1YjIxYTg1YTcxNDI0NGYzMTM0MDgwYjg0Y2E5MmU2NGFmMmUyOWIyOGE1MzllZWQ4MmYyNDQzOWE4MWEifQ"
+        },
+        {
+          "resource": "repo://src/praxis/executors/egress.py#L86-L91",
+          "version": "repo-lines-v1:sha256:4f828b2dc2b0c62876dc4f631d1c1bc2fcecaac537fda9d93a45e43df133f0a0:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTg1YzAzZDNhYmYwNTFiYTEzZDFlODg1ZmY3MWNhYWJjNDIzZGY0OGZhZTI4ZmMzMjc0MDI0ZTM4ZDEzMDQzNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGZmMzc5OTgyNjdmOWNmZDU1MTFiNjJlOGNhNmQyZWM3MWZkZjkzYTU4Njk1ZmQyM2Q3NjRiNzAxNWIzM2NlNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZGU3NTc1YzNiNzc3NmNmMmY5YzJiZmJjYTQ0ZjIxNDgxM2E3ODI3ZWFhOWMzODQ1NGM3MDNiNjg5YTc0NDM4NiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzBjZTNmMjRhYjQ3YzJmNWE5ZDMzN2YzNzdlZDg1NzNmYTU2NTg0MDc2NDAyZjFhZjA1NGEzZGVkNjE5NDYyZiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_a5573c08e6dd42a49a914e2ef6a982f4",
+      "statement": "The Codex, Claude and DeepSeek adapters refuse to start unless the operator asserts an isolated worker.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/executors/claude.py#L50-L53",
+          "version": "repo-lines-v1:sha256:80e33fd8875b5df4686c4d000481116293cbf8b263247165901f6c31d6520d65:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZWEzZWI3NjMxNGQwOTZiNjdkOTlkODM3YWJiNDNiOTZhYTE4ODljNzUzZWRlYTNmNTMxZDZkOGEyNzY2NDI1OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGUyODUyOGE4MzRjMzY1OWY4ZjhlNGNhOGUzNWNlZjhmOTg5MDQzMjBhODlkY2NjN2NlMzRlYWZlZjFjOTllNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWJlY2I2NTFkM2EzYjMzNWEzZjUzYjAyMmI3YTE3ZjA3ODA1NjYzYzU5NzRkODFjYjgzYWQ3MGZlOGZiY2U2NiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNGYzYTZkOThiMDczN2Q1Mjk5YThhMjMzMzViZjkwMmRiMDNkZjJiNzBhOTk2NzZmMDc5MDZmZTMxMmIwNjM2YyJ9"
+        },
+        {
+          "resource": "repo://src/praxis/executors/codex.py#L58-L62",
+          "version": "repo-lines-v1:sha256:58d10a30610b3762f1e2beefcde6caf08cd2a4f50866005e7e8001000f40274f:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDMwNzA1NTJlMjYzYjUzOGJlZDk3Y2RmMmJlMjQxZDU4ZWZlOTIzYzdkMGMzYjAzM2U0MWQxZTNmMWQyNjY1MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGUyODUyOGE4MzRjMzY1OWY4ZjhlNGNhOGUzNWNlZjhmOTg5MDQzMjBhODlkY2NjN2NlMzRlYWZlZjFjOTllNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzRlZTUxZmE2MTIyMzBlZTY0ZTNhYThlYmMwNWFlZjhhMjQ3MzY5ZjI1MDdmNmUwMzY5ZDEwOWY4NWZlODZmMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZmFiYmRjNzc0ZGRiYzdkODVkNTRmNDgzYTUxM2VmMmVhZDlkM2YwYmNhNTFkMDBhMjMxMTQ1ZGRlNzhmNWZlOCJ9"
+        },
+        {
+          "resource": "repo://src/praxis/executors/deepseek.py#L58-L60",
+          "version": "repo-lines-v1:sha256:15c347a6bb2c2e697c766fa825801864daf7d6fe3bb9f70dcf921ebe0a18e04f:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMWYxNmM5ODA0ZmRkYjIyZGE2NWIzNGYwODIwZmUxMmYzODAwNjA4OTdhMjhiZDE3ZWJmOTAwNzFjMmI4ZTllOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGUyODUyOGE4MzRjMzY1OWY4ZjhlNGNhOGUzNWNlZjhmOTg5MDQzMjBhODlkY2NjN2NlMzRlYWZlZjFjOTllNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWJlY2I2NTFkM2EzYjMzNWEzZjUzYjAyMmI3YTE3ZjA3ODA1NjYzYzU5NzRkODFjYjgzYWQ3MGZlOGZiY2U2NiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTE1OWQ0NDljMjdlMjIwMThjN2IxNGZiNjc1NzhjNTI1YTc3YzgxNGMwNmQ4YTllNDU1ZDFhNTVkYjliYTcwMSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_edbef4a8797e4f969bd7b1aacbc909ab",
+      "statement": "The Claude adapter starts without tools.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/executors/claude.py#L58-L68",
+          "version": "repo-lines-v1:sha256:785fc1f86b6f07a8ca1b19e40992ea4ab6d0a2e317ffb688e85f2f3152303b19:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYwZTM5YmNkODk3NGRlNzhiN2EyMTAyMmIwODViNGEyYzllYWViNmY0MDAyMTM4ODI2MmI1MmZhYzI1NTljMzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MDMyZTk2NGQwOTMyMzUxZTVkMTg1MjY5MjgxYjE3MWEzYTA5YjA4YjI4NmU2NjFlYTQ3MDMyM2M4MmViNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhNmEzN2NmMWJlN2MwNTg5MDNmNzM1MjFjYTE4ZGU4NzdjMjQ0MjA2MTZkZDk0OGRjNzg0YTYzNGZjZTBkNDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM4NThhOWQxM2U2NDI4ZGFlMjJlNzQzNDBmYzVjNTNiMWFhNjFkODlmZjY2OTE5ZmE4NTlhYTkxODlmZjQyMTAifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-24T00:06:19.553Z"
+  }
+}
