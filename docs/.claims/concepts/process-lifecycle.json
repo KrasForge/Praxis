@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3d03da131811f44d9a8667bc1081d22e2963333e62c5d19cd7059c8b2fc3cb29",
+  "pageVersion": "sha256:d36244e61cbe91fb15fb181f74eef747dee48af7d16b6e8a0f5a36c9c7a96a73",
   "claims": [
     {
       "id": "claim_62e9e385ec1d455fa105e53d35440442",
@@ -100,17 +100,17 @@
     },
     {
       "id": "claim_118680dd574248e891c05013ab333c5a",
-      "statement": "Recovery loads a process that was running locally with its stored state and does not move it to a terminal one.",
+      "statement": "After recovery, interrupted in-process work is failed as host_restarted and retryable, and an earlier journaled outcome other than completed is kept.",
       "evidence": [
         {
-          "resource": "repo://src/praxis/kernel/runtime.py#L860-L893",
-          "version": "repo-lines-v1:sha256:a781a5fe544b1f9acdc3be9556db420d53584f4ba21eee65133e2c6dcb2d77db:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNkYWE0MTQyYzY2YzBmOTZjODNiMDc3NmI2OGVhMjZiYzU4Yjk2Mzg5ZTYzNDg0NzM2MmVlYWY4MDE1ZGMyMGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkYThlYWIwN2QzNTc5YjRjMTg4Y2FmZjcyNjQzNDdlZGY4YWFmY2UxYzQxNDA2MDIxMGJmNTMzYjYyYjNiNzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1YTRlZGQ1MTgzZmNkM2Q4ZmU3MWYxN2UxZjBhNzU4MWY3YTMyNWQwZTgwOWQwNDdlYWVhMTYyOTRlY2E4NDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM1NzVmMTA1Y2JjMjMxYjViYWViYTRmNGJlNjA0Y2YwOWRhZDJlYzBlNjkzYzc3NzAxMGU2ZmNjNDRjNDkyMjEifQ"
+          "resource": "repo://src/praxis/kernel/runtime.py#L895-L933",
+          "version": "repo-lines-v1:sha256:c8ad15722ae7f2041230bb193e84de8ca71b61f465003f83b71a9e7d3f746261:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM5MTZiZDA4Yzg3MjRiMzY4M2I3NjJlNGEwMTg5ODRmNzcxN2U0ZTNiM2MwODQ0N2VlYmRlZTVlNGE5NTI4YzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwZGZkYmU0MzI0YmI5ZTMxM2ExZjVhNTA5Y2Q1ZWRmM2NjODkxMTJlMDBiNzVjYTE5MGMwMTFmYjE1Y2I0NGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNlMTRjNmM2OWY2NjEwMmM3ODNhN2RhNzViZmY2NDk1NjZjNWViYTJlNmI3ZWM1OGM1NGMzZTZjMTg0OTBhYmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM1NzVmMTA1Y2JjMjMxYjViYWViYTRmNGJlNjA0Y2YwOWRhZDJlYzBlNjkzYzc3NzAxMGU2ZmNjNDRjNDkyMjEifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-24T00:06:19.553Z"
+    "at": "2026-12-24T00:22:25.940Z"
   }
 }

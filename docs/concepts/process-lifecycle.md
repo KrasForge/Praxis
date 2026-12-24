@@ -5,7 +5,7 @@ description: States and transitions of a process, how a run settles, and how sig
 tags: [process, state, retry, recovery, budget]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-24T00:06:19.553Z
+    at: 2026-12-24T00:22:25.940Z
 sources:
   - id: openwiki-source-7ca5b1c5a094b2aa789abd77
     resource: repo://src/praxis/kernel/allocation.py
@@ -17,7 +17,7 @@ sources:
     resource: repo://src/praxis/kernel/retry.py
   - id: openwiki-source-0a4eb0f78eb64bd39f0763f5
     resource: repo://src/praxis/kernel/runtime.py
-generated: { by: "claude-code", at: "2026-12-23T21:46:00.332Z" }
+generated: { by: "claude-code", at: "2026-12-24T00:22:25.940Z" }
 ---
 
 # Process lifecycle
@@ -68,4 +68,6 @@ A budget can limit tokens, cost, wall time, CPU time and tool calls. A child nee
 
 ## After a restart
 
-`recover_records` loads all processes and replays the journal: capabilities, revocations, usage, outcomes and grants. It refuses to run while work is active. It does not settle a local process whose program died with the host: that one stays `running` (see [operating the host](../operations/host.md)). A canonical directory that has disappeared is marked as lost and not created again, because a new empty one would hide the loss. Staged transactions are resumed only if the approval, the baseline revision and the snapshot still match; otherwise they are abandoned with a reason.
+`recover_records` loads all processes and replays the journal: capabilities, revocations, usage, outcomes and grants. It refuses to run while work is active. A canonical directory that has disappeared is marked as lost and not created again, because a new empty one would hide the loss. Staged transactions are resumed only if the approval, the baseline revision and the snapshot still match; otherwise they are abandoned with a reason.
+
+`settle_interrupted` then fails the processes whose executor ran inside the old kernel, with the reason `host_restarted`. An outcome that was already in the journal is kept, except `completed`, because its verdict was lost. The host calls this at each start; `praxis run` does not.

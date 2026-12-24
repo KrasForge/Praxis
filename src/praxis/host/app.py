@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import fcntl
 import hashlib
 import json
@@ -19,11 +19,12 @@ from praxis.effects import require_reconcilable
 from praxis.executors.egress import EgressGrants
 from praxis.executors.fake import FakeExecutor
 from praxis.executors.local import LocalProcessExecutor
-from praxis.executors.protocol import Executor
+from praxis.executors.protocol import Executor, GenerationSource
+from praxis.executors.remote import RemoteExecutor
 from praxis.host import decisions
 from praxis.host.auth import HostSecurity
 from praxis.host.config import (
-    HostConfig, HostConfigError, LogosConfig, NoesisConfig, RemoteValidatorConfig, ServerConfig, load_host_config,
+    HostConfig, HostConfigError, LimitsConfig, LogosConfig, NoesisConfig, RemoteValidatorConfig, ServerConfig, load_host_config,
 )
 from praxis.host.effects import HostEffects, build_adapters
 from praxis.host.limits import Limiter, Rejection
@@ -866,6 +867,9 @@ def _build_host(
         validators=validators,
     )
     kernel.recover_records()
+    in_process = {name for name, ex in registry.items() if not isinstance(ex, (RemoteExecutor, GenerationSource))}
+    for pid in kernel.settle_interrupted(in_process):
+        logger.warning("process %s was running when the host stopped; it failed and can be retried if that is safe", pid)
     security = HostSecurity(config, kernel)
     policy = HostEffects(kernel, config, security.owner)
     effects = EffectService(store, authority, approvers=policy)
@@ -911,7 +915,7 @@ def _build_host(
     if remote is not None:
         control.health.workers = remote.heartbeats
     lim = config.limits
-    limited = any(v is not None for v in (lim.requests_per_minute, lim.client_requests_per_minute, lim.submit_per_minute, lim.max_streams, lim.request_timeout_seconds))
+    limited = lim != replace(LimitsConfig(), exempt_admin=lim.exempt_admin)
     app = HostApplication(Application(control, security.hooks(), redaction), security, publisher, worker, Limiter(lim) if limited else None)
     host = Host(
         config, store, kernel, authority, security, app, control, redaction,

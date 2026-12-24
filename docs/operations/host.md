@@ -5,12 +5,10 @@ description: Commands, configuration tables, client roles, TLS, limits, reload, 
 tags: [host, configuration, tls, roles, operations]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-24T00:06:19.553Z
+    at: 2026-12-24T00:22:25.940Z
 sources:
   - id: openwiki-source-6bc105d0782b9852615ca577
     resource: repo://deploy/oci/Dockerfile
-  - id: openwiki-source-9006b27d88454e678fa9cf6b
-    resource: repo://src/praxis/executors/local.py
   - id: openwiki-source-a461f372c46b23106625df90
     resource: repo://src/praxis/host/app.py
   - id: openwiki-source-8ec211f928f2a9795e41adb3
@@ -19,7 +17,7 @@ sources:
     resource: repo://src/praxis/host/config.py
   - id: openwiki-source-0a4eb0f78eb64bd39f0763f5
     resource: repo://src/praxis/kernel/runtime.py
-generated: { by: "claude-code", at: "2026-12-23T23:56:39.993Z" }
+generated: { by: "claude-code", at: "2026-12-24T00:22:25.940Z" }
 ---
 
 # Operating the host
@@ -77,13 +75,11 @@ Everything else needs a restart. A reload that is invalid or contains such a cha
 
 Rates are token buckets per acting identity or, with the `client_` prefix, per client. Admins are exempt by default. A request over `request_timeout_seconds` is answered with 503 `request_timeout`, but its work goes on: repeat a submission only with the same idempotency key.
 
-`client_submit_per_minute` and `client_max_streams` take effect only if at least one other rate, stream or timeout limit is set.
-
 ## Restart
 
 At start the host recovers processes, resubmits proposals of completed processes, and logs effects that are uncertain. It never sends those again; use `reconcile`. Then it continues queued work, plans and graphs.
 
-**Known gap:** a local process that was running when the host was killed keeps the state `running` after the restart, although its program is gone. `cancel` answers `attempt_not_found`, and `retry` is refused because the process did not fail. Submit the task again under a new idempotency key. Before a planned stop, wait for local work to end or cancel it. Leased work does not have this gap; see [remote workers](../execution/remote-workers.md).
+Work that ran inside the host when it stopped is `failed` with the reason `host_restarted`, because its program is gone. It can be retried, unless it already published something or sent an effect that is not replay-safe. Leased work fails as `lease_host_restarted`, and dispatched work stays with its worker; see [remote workers](../execution/remote-workers.md).
 
 ## Backup
 
