@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import fcntl
 import hashlib
 import json
@@ -19,11 +19,12 @@ from praxis.effects import require_reconcilable
 from praxis.executors.egress import EgressGrants
 from praxis.executors.fake import FakeExecutor
 from praxis.executors.local import LocalProcessExecutor
-from praxis.executors.protocol import Executor
+from praxis.executors.protocol import Executor, GenerationSource
+from praxis.executors.remote import RemoteExecutor
 from praxis.host import decisions
 from praxis.host.auth import HostSecurity
 from praxis.host.config import (
-    HostConfig, HostConfigError, LogosConfig, NoesisConfig, RemoteValidatorConfig, ServerConfig, load_host_config,
+    HostConfig, HostConfigError, LimitsConfig, LogosConfig, NoesisConfig, RemoteValidatorConfig, ServerConfig, load_host_config,
 )
 from praxis.host.effects import HostEffects, build_adapters
 from praxis.host.limits import Limiter, Rejection
@@ -50,6 +51,7 @@ from praxis.storage.graphs import GraphStore
 from praxis.storage.sqlite import SQLiteStore
 from praxis.transport.http import HTTPTransport, JSONTransport
 from praxis.validators.command import CommandValidator
+from praxis.validators.laplace import LAPLACE_REPLAY, LaplaceReplayValidator
 from praxis.validators.logos import LOGOS_PROOF, LogosValidator
 from praxis.validators.noesis import NoesisBundleValidator
 from praxis.validators.plan import AllowedGrant, PlanValidator
@@ -551,6 +553,7 @@ def restart_key(config: HostConfig) -> tuple[Any, ...]:
             noesis.base_url, noesis.ingest_path, noesis.publication, noesis.memory_path, noesis.receipt_key_env,
         ),
         None if config.logos is None else (config.logos.base_url, config.logos.path),
+        config.laplace,
     )
 
 
@@ -620,7 +623,7 @@ class Host:
             raise HostConfigError(
                 "reload",
                 "data_dir, executors, bind, TLS mode, limits, sandbox, retention, effect adapters, validators, remote workers and "
-                "Noesis origin/publication/memory/receipt-key and Logos origin changes require a restart",
+                "Noesis origin/publication/memory/receipt-key, Logos origin and Laplace changes require a restart",
             )
         changes: list[str] = []
         transport = token = proofs = None
@@ -920,11 +923,19 @@ def _build_host(
     if config.logos is not None:
         proofs = SwappableTransport(logos_transport(config.logos, env, redaction) if logos is None else logos)
         validators[LOGOS_PROOF] = LogosValidator(proofs, config.logos.path)
+    if config.laplace is not None:
+        lap = config.laplace
+        validators[LAPLACE_REPLAY] = LaplaceReplayValidator(
+            lap.command, timeout=lap.timeout_seconds, allow_build=lap.allow_build, limits=config.sandbox,
+        )
     kernel = Kernel(
         store, workspaces, registry, authority=authority, context_providers=providers,
         validators=validators,
     )
     kernel.recover_records()
+    in_process = {name for name, ex in registry.items() if not isinstance(ex, (RemoteExecutor, GenerationSource))}
+    for pid in kernel.settle_interrupted(in_process):
+        logger.warning("process %s was running when the host stopped; it failed and can be retried if that is safe", pid)
     security = HostSecurity(config, kernel)
     policy = HostEffects(kernel, config, security.owner)
     effects = EffectService(store, authority, approvers=policy)
@@ -973,7 +984,7 @@ def _build_host(
     if remote is not None:
         control.health.workers = remote.heartbeats
     lim = config.limits
-    limited = any(v is not None for v in (lim.requests_per_minute, lim.client_requests_per_minute, lim.submit_per_minute, lim.max_streams, lim.request_timeout_seconds))
+    limited = lim != replace(LimitsConfig(), exempt_admin=lim.exempt_admin)
     app = HostApplication(Application(control, security.hooks(), redaction), security, publisher, worker, Limiter(lim) if limited else None)
     host = Host(
         config, store, kernel, authority, security, app, control, redaction,

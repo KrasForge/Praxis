@@ -18,8 +18,8 @@ authority, recovery, or publication path works.
   behavior explicit.
 - Add regression tests for bug fixes and adversarial tests for trust-boundary
   changes.
-- Put durable architecture decisions in `docs/adr/NNNN-short-title.md`; do not
-  rewrite an accepted decision—supersede it.
+- Explain a durable architecture decision in the commit or pull request that makes
+  it. The pages under `docs/` are generated from the source by OpenWiki.
 - Document configuration variable names and safe defaults. Never commit live
   tokens, secret values, private keys, provider payloads, or production data.
 - Do not commit `.venv`, caches, coverage, build output, temporary workspaces,

@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:927c84758a4d6856ed8aa90647e40a39a60b0673ec57f21d52eeec16c8ece3c5",
+  "claims": [
+    {
+      "id": "claim_fe03d797678a48ccb0a336b4efc3029f",
+      "statement": "Kernel.create refuses a process spec that carries capabilities.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L238-L239",
+          "version": "repo-lines-v1:sha256:8d92bfc9d3cf27c92c400dbde6694757eaad6f5fdf9a3326ebfde8f669b6b200:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTExZjkzYzdhNzhjYTU0ODY2MWQxZWZhZDhhNDhmZTg1ZTExNzA5ZGE0YzQ3OTM1MmE4NTc1NjJkNGJlZTAyYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMmJiZWQ5MTRlMmVjYzdhZGIzYmVhZmM1ZWMzZWY1ZmZkYjRlZTA5MjdjZDEzMGVhMjg4MzY1ZjIyM2RlNGVkMiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZThhYTU3NWE0MTBiMGE3ZmQ0ZWU3YjM0MzYxMzAxOTE0YTJlZjQ5MDQxZmY2MTA3ZWJmYTkxNTc5ZGY4MTg1YSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzMwMTczYjczMmRkYmY3NTBhYzFjYWY5ZDQ5NGUzNjUxNTcxOGJmMTI1OTYwZTUxMWUyYzhhYmI0MDUzYTRmYiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_10a2d3f641d64e0384d156e025ee8b09",
+      "statement": "Every authorization walks the capability chain and denies on revocation, expiry, widening or a root that the kernel did not issue.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/authority.py#L109-L146",
+          "version": "repo-lines-v1:sha256:997780207e25ba234ab344ea360ccc3beef52602c04000471e86e01192bc1d4b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjNDAyNjNkY2U2OTcxOTQ2NzM2M2UzODEyN2EwMzIxYjFhNDY3MjhhNWYwZmY5OGE0NTNlYjIzYWJmMzRmODgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhOWY4MDhjM2Y0ZDQ3MTFhOWIzNDZiNzEwMjBlZWQ3ZmQ0OGMyMzIxNGYxY2Q5ODU5ZTYyZmUzNGI1MDAxODMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzMDlhZGExY2Q3ZTYxODM3NDBkNmQ1N2ZmZWFjNzk4NzM4MGQ0Y2ZmYmVmODg2N2E0YTVlZjI4ZmVmODlmYzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE4NzA4N2VhMGFjZDFhZTFkM2Q1OTAxNjQyYmNmNGIxYTkwOGE0MTFlOWJhZGRhZDIxYTAzYTQ3NGQ4NzM1NjEifQ"
+        },
+        {
+          "resource": "repo://src/praxis/kernel/authority.py#L49-L69",
+          "version": "repo-lines-v1:sha256:6758a260be081f116c9b1ddda48761d0c4383d069ae90e4768e1818d2bc2e7b4:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjM2FkNWVhNmQ0NzcyMzRjNzcyMjdkOTM2MjNhYjNkMTYxNzYyZTFmYjg5YWJjODgwYTIzNTE3YWVhY2M4ZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVkNmNkMzljOWYwY2Y5OThlOGQxNjQ5YmYxOTczYWUxMGZhZmEyYWIwMDlkZjRmYjcxZDkzNjk2OTBkYWI0ZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRhZGMwZmM0ZWRhMGFhZTQzOTI3ODI3MTgyYjY1NzBmMDE1ODc2NTkzZjI0ZTg4NGI5ZTQxMjZjODE5NjMzY2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg2MzllMDBmYmExNTU3ZTYyZmI1YmZmN2JhYTZkY2E5MzZmMjZmM2U4NDkzYmFkYWExZjczMDU0ZWIyYTA3NzMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_d698e1c2020245a790db7afc52093d54",
+      "statement": "Delegation is limited to a direct child process and may not widen the parent capability.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/authority.py#L156-L201",
+          "version": "repo-lines-v1:sha256:20d961cd84cf806992d059867a0ed439732e3975d4d352c77aeb58731ffd9370:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyYjI1YzViYzQxNmNiNTQ4NTI2NWFiZDYzYzZiOWJmN2RlMWRiZjIwYTM0ZGM3ZjEyZWQ3Yjc1NzlkY2M1NzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk5NzU2YWJlYjhmNDE5ZTE3OGNkODRkZmFiMWMyNDFkMGNiOTlhMzBlNmI4OGM4ZjdjMWY2ZDMyZjdlNzhiNWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2NTk1NWYyOTFkMTMxNzQ3NTBjNzUzZGY0NmNkNmRhNGQxMzczNTIyZTIxY2FkOTgxOTM5MTg3NDU1MWFiNjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQxZGE2Mjg0MTZmNzZmMjgyYjMxYTkwZjczOTAwOWMwMjY5NGFlNjBkNTk4ZTliYTRhZDE4ZThhZjk5NGYyZTYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a5435d1f15254d4a8409714d8be18062",
+      "statement": "Execution defaults grant execute and control plus basic workspace actions, but not commit.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/authority.py#L10-L11",
+          "version": "repo-lines-v1:sha256:7a2ce25e87975b94c4a2832e23a3bc054869ed34cbbda5bf8ac4d8c60bd1d374:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTJhZGI5YzcxMGRkMjdhYjQ5MzAwYzg0ZDkxNGM5OGNlOWUyN2EyZGI5MTZiYzk5ZTRiMmFiOWZjY2ExNDhjMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMmY0ZWUxOTRhNGFlNWY0ZjIwNjk5MTdmNzZjNWE1Njg5YjlhODhmOWRhYzRhMWQ0YzczY2FiYjBlOGEyMGM5MiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODhkZjgwNDBkZDBlMTExYTU3ZGU3NGYyY2ExZWJlZjVjNTgwYzM2MWU1NjRhNjZlZWVjNDNlZDBlZjZkMWI4ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzBjZTNmMjRhYjQ3YzJmNWE5ZDMzN2YzNzdlZDg1NzNmYTU2NTg0MDc2NDAyZjFhZjA1NGEzZGVkNjE5NDYyZiJ9"
+        },
+        {
+          "resource": "repo://src/praxis/kernel/authority.py#L71-L80",
+          "version": "repo-lines-v1:sha256:a31ec3a4e07560404de91d788960bf36935d3b7faef9e8b9cf86d0f8aa4a34c9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkZWIyZThmN2IxMjRmZjEzMjYwMGEzMzlhZTgxN2U0ZDc3ZTY1NTBmY2NjMzE3YTViZGNjYjk1ZWU0ZmJlZjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg2ODc2M2FjNTU0MzM2Mzk3N2Q0MGE1ZDJjZmJhYThlZGNkNDRjZGE4Y2I4NDA3M2JjN2VlY2FkMjljNmExY2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFkNzJkMzc0MDRhMGMwZmVhZDJjNDczNTcyN2NhMWZhNGI1N2RiN2IwNjVhZWZkYTlkNDIwYjdkODU0ODllZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFjMTAyYzE2YWFiYTI2MTRjYjRjZmZlOGE1ZDA3ZWEwZjRhYmFhZTJjMGU0NWZiNDM2NzhiZTMyM2IwMDcwMTkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_21e2d7b2641e42968240985d332d22c9",
+      "statement": "A grant request that exceeds the delegator raises authority_escalation and is not cut down.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/grants.py#L144-L151",
+          "version": "repo-lines-v1:sha256:a39d5d86ab1ac3cd86c7b7b181249def1bee9c1e7a64c608a62cfbbc70706dc2:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODMzNTdmYzUxODc0ZTEwODYwOGYyZjFmZGY4Y2NiNzQ0MGY3MzhhYTFhMWQ3NTA0YjA1MTQyNzRhMmQ3NzZiZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjM5Y2JkZTg3OWY0ZDFlOGJjMWFkNTRkMmViN2UyZTM1ZTc1ZTE2NTAwMjA2OTBkMzI2NmNhZDdlMmFlYjAxMiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjgwYjNkOWJhOWYyNDM0NzNhOWY5OGQ1NzVkZjU1YzA3N2RhZGM3MTg5Njc5ZmUzNGMyYWFiOTgxMzU3OWYyOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMTFmNzJiZTdmNWRhMGMyYjQ2Njc2YWI0NWI3ZGEzZDU3MjRhZGJlNTgyOTQ4YjQxODVmNmI4OTE1YmMwOWY1NiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_c666ff5f8c804a0b96d737ce24df9f0b",
+      "statement": "The meet of two grants keeps only entries covered by both sides and the lower of the limits.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/grants.py#L124-L132",
+          "version": "repo-lines-v1:sha256:f532d14788effaad94dc9caa7e193653f0b4fc4905109cec968cead44dbc9bbb:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjQxYjNhMjAwOTgyNjNmOTFjZGMxYjgzZjM0YTY2NWI4NjAxOGYxZGRjZDNkODNkOGM5NDJiY2Q4NzBiZDI0MCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjdmZjNmMDZkYmI4NmI2NzYyMmUxN2VlYzEwZmJmMjEyNmYyZjVjN2FmMTk3MDMyZGVmMjNjODU0NWM2ZDZkNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjFmYjJiNjBjYWJjMGExOWIyYjk4MWU3MWU1N2U2ZWRkZjczYmUwMTE1ZjQ3MzdiYmIwOGZkNThjZTUzNmY1MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzg4NWJjZjgyNDZjZjJjNGNmZDRhNmUzMTEyYTE2OWQ3NmMyZjE0Yjg4ZGU4ZTQyYmEyMTlmNmJlYzNkMTliMCJ9"
+        },
+        {
+          "resource": "repo://src/praxis/kernel/grants.py#L90-L91",
+          "version": "repo-lines-v1:sha256:987484b4a5579186e582dc6d31580183461aabe0ab9a491777c6f30ffbb82bfd:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjliZjBjMDQxZGI1OTAxNjc0ZWVkZmExYWYxMWRmNTEzNzYwMTAyODhhNjZmMTQ3YmM5ZDFhMTJlYTlmMTQ2ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGVjZTJiY2ZiMTU3NjU3YmY4NWE1M2ZiMmRiOTJlYzMwN2I1ZTA0MmRlODdhODkyY2MwNDI1MTZlZjNkZThjNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjg1NjAwNTA5ZGYzMDg5ZjYxYzM1YzA1OTJmMzdlOTEyZjBlMGEzMjgxY2UzMmYxZGUxZDY1YzRhNWE3ZTAwMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzBjZTNmMjRhYjQ3YzJmNWE5ZDMzN2YzNzdlZDg1NzNmYTU2NTg0MDc2NDAyZjFhZjA1NGEzZGVkNjE5NDYyZiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_2f13f8792e484212bb6ba954b4878851",
+      "statement": "Output that changes paths outside the stage-write grant fails with stage_write_denied and is quarantined.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L403-L408",
+          "version": "repo-lines-v1:sha256:8c7377b111821a2e17d47ee50d302df7567c3bc42ce9765ed92075ecb11a85db:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjEwYzUxOTI1YTYwOWNjMTc5Yjg1NzJiMTk5Y2Q2ODE3ZTRkNmVjYWNiZjM0ZTk5MjIxMmUyMWMwNzE2ZWFjOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMWQwYjhlYmJmYWE2YzA0ZWE4NjYwODcyNjVlNjg2MjI1ZDNiMjE4YzVjMTk0NWM1ZTI4NTczYTZiN2Y2Y2IzMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzE3ODY4OWRmMmUzOTBlZmM1ODA1NTExYzBkNDIwN2YzODBjOGI2YTQ2ODBmMDg5NTVjYTlmMmQwOTYzYmFhYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjI3ZmJjMDZkOTkyNDYyZmRlOGEwMGEwNDZhNjE3ODg1NTg5N2Q0YTdlYTVkNzgwNTkzOWU5NDk4MmQ1MmU0MiJ9"
+        },
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L88-L96",
+          "version": "repo-lines-v1:sha256:c8bc0e69e8ca93cd40f12e4212434511ba61eee3793ea5a495294b29a79bf172:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzA2Yzg4NjQ2ZjY1N2ZjOTVhZTlmYmQ3ZTg1YjVjYTUyNjc0MzdkZmMyZmIzNzE3MTJmZjZkZDNiODc3ZTI4YSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzBjMWYxODhmMTQyZWQ3YTgyNDY4MGIyMDcxNzJjNTUxOWJjNjE0YTQ4ZmRhN2NmMTY3ZWRiOGRkZjc5OTU2YyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWY0OGEyMTQ5Mjk1ZTI5OThlNTk0Y2NlMzg3YmIwYTliOGZiZDFlZjYxNGI4NTJlNjM4YTBlNGUxZDdkM2FlMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2M3ZWNhNjY1ZjQ1MGJmYTJjMDYyM2RjZTYzMzA2ZGIyNjBlZTljODIwYjUwMmQ5Mzg3YWNiMDhkZDU1MTJhMSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_87b85b13d4c04b67bbe498ddc61cb1ed",
+      "statement": "Secret access authorizes every requested secret before it resolves the first one and registers each value for redaction.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/secrets.py#L23-L51",
+          "version": "repo-lines-v1:sha256:3e12b96b30b9f246bca5cbd88dc78d5d3a969cd89f2ed65785f5633d61ee55e2:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEzYWFkYmYwNzZlMmRlNmMyZjk3NDQyNjhlYWMxMWJhMDhjYjFkZjk5NDdmY2IxMjU2MThlZjVjZGNmMjk2ZjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdjMjdmNWY4ODY2NDdjZGI0MjkwYmRmMjBlNTk4MGRhZWY3M2ExZmFhNDQyNjE3YzZiMjc2NjcxMDkyMzQyMDYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhNzU0M2QyYmFhZDk4MjBkMTI5MTRjMDYwZGI4ZjE3NGIyZWU2MWNmNmNiY2ZhYjM2ZTc5Y2QzZjU5YzFjY2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-24T00:06:19.553Z"
+  }
+}

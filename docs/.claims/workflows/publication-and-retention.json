@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:76ca68ec2d37492e5e1222eda62a73ed125f39136451af7e58cf439056792f92",
+  "claims": [
+    {
+      "id": "claim_321604800c6942b7848c1b992f2af528",
+      "statement": "Snapshots are content-addressed, refuse symlinks and special files, and detect files that change while being read.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/workspaces/local.py#L178-L188",
+          "version": "repo-lines-v1:sha256:f95be6b1fe4c4c30a2c3da07a7602aa184f7fce45645a585b1f7abd7f322b943:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjMjA2MDczY2QxOWU5ZTA3MmFhZTM3ZThhNGYzNDQ5MDQ2MTI2Yzc2OTYyMDZhOGNlOTg4MDIwMDE0Nzg1ZGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMyZDY3MDAyYjQ2M2RmNDdlMTdiMmU5YWFmZWJlZjE3YTY5Mzc5MzE1OThiMjU2MDEzM2ZlY2Y1NTViYjNmNTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ2NTMwNDkzZjg5YmNiMmNlNzcyYmRlYjg4N2FjMzgzZmU5NWQxODhkNjM1NzMwZThmNjc5MTM4MjM2Mjk0YjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMyZmIyMDU2NDBmODMzNzEyODEwNjIzNGJhZjhhY2JhNDE2NjkyNTQ2NmI1NDVkMzY4ODA2YzdhZjU1ZGIyMGQifQ"
+        },
+        {
+          "resource": "repo://src/praxis/workspaces/local.py#L87-L124",
+          "version": "repo-lines-v1:sha256:cbfd601575ee2f7aa5cc649bc69113bcb452040be919dde730fc1abcf0009ca3:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ5N2MwMWRhMDFlMDg4ZDgwOTE4ODQ3NDk0NDA1NjVjMjI2NjFiY2M5NzQ5NjZiMWFhNzJkODUzNzEwN2NiYzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4NGU1OGZiYWRiZDkwYmJmZDZlZjk0MTQ2MDNmMWFjNjgwNmYzYWI4MjUyNTJlMjIyOTAzZTg2M2MwN2Y0NWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYwZTM0ZjdhMzg2M2E0YmY0NTZiZDc4NThiODczNDlmNTE1OTZkYTIzN2QzNzc2MzRiMmRlOTg1ZDhkMDIwZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBkMGRiMzgyM2VjNTc0NTFlNTcyY2RjMmMzM2I0NTkxNmE1NzkyMmVkYzg2MjI0NDM5YThmN2JkNmMxZjhiYzQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_7113af87e3274d38965ec3536f23f344",
+      "statement": "A commit requires the approved snapshot to be the current one and the canonical directory to be unchanged since the baseline.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/workspaces/transaction.py#L178-L189",
+          "version": "repo-lines-v1:sha256:db426ef0ab71e227d8c223df1958c1e7e710da850e07d4b91ea6315a55878078:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1NTQ4MTYwYzgyNjRlOTY3MTM2NDI0NGI3ZTdlMzkwNjRiMmQ5MmJiMDA0NmMyMjMyOWY2NjIxODAzNmFkYmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2OWUxOGNiMjFhZjc1ZmQ1NDg2ZDY0YWE0YzMyM2Q4YjRkOWM1OTgyY2UxZTY3YTU0YWYzYjM1NGE4MjY3MGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcyZGI5MzNiMmIxMGRjZDQ1YzYzMjIxNGM1YzQ0MmQ2MTY3ZThmMGRkMDk0OTVjYWRlMTZmYTBiYmRkNDcyOTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjczNzg5YTliYmY1YjZjNDMxNmFiYWY4MzJjOTdjN2I0ZjEwMTczZTAyNjUyZGUwOTE3ZDI0MTE2YjlmMDA5YWYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_8d3383a77ff34dda9bd2b8df90d59046",
+      "statement": "A commit syncs the new version and then replaces the current symlink in one operation.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/workspaces/transaction.py#L219-L225",
+          "version": "repo-lines-v1:sha256:35a869cfc9a62e35b5579b767669cfc12ce35cea951b379cf8f2bc0c1ef60782:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzA5MTgwOGZmZTFlNmRkY2ZlNzg1ZGZkZTM2MTQ3MDRkM2VkNDc4Zjc5OGZiZThkMmFhYTEzODVmYTdmMjEyOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjA0ODkxNWQ1Yzg3NjQ4MzIwNGNmNmQ3ZjFiNzYzNTQ5ZjliNmUyMDUzZmNjYzVlOWMzYTYxMzE0MDExZjE0YyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOGE5MGY3MWVkNWFmM2VjYjIzMTZjOGY3NDM5MTVlYWNlNzNlMWQ1YTVhMjNmN2RiZWE5MDgwODc2MWMwZWZlMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZmJmZDQyYmQ1MjBjZDcwYjhjOTAzODAxMzgxOWFlM2RjMzVhZWE0MTBjOGM1MDVlMDIyNTNiMzEwN2Q5MTNmYSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_1884ce25dc9d4572bbd3cc00aedd330c",
+      "statement": "The reserved .praxis directory is removed from a tree before it is published.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/workspaces/transaction.py#L199-L208",
+          "version": "repo-lines-v1:sha256:cb88f89239af76ccc292eadfaf67ea9551b722a167eeefcb87fc5e6f84fb6791:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBjMGQxNDljMmY3MmJmNGVmOWZkNGU4NTAxOWEwMjRmMGU5MjY2NDQyNTc0ODA1NWI1MWUxM2IwZWFmNGNmZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEzNTJiMGU0MjljNDJhM2ExNmEyNTQ4MmQxNjI2YTRkZDdkNmE4NDZhMmJkOTExNmE3YmI0OGZlOGQxMTE1M2YiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI1NWE1YmI3N2RlNDVhNGU2YjgwMGFjMjk3MWJlNGUzODk1ZGI4OTBiODI2OTY0MWJiZTZjMjcyNDdkNTYxNGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI4YTNlOTU3OWRlYzcyMzQ2YjEyMTVhNjgwOTQ0ZmZiYjkxMjc1OTZkYzg0NWQ2YWU0OGQxOTFmYzY4ZDMxMWQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_08fbfd6eadb04fcabcab5ad4fafcd21e",
+      "statement": "At recovery a commit that is on disk but not in the journal is added to the journal.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/runtime.py#L895-L904",
+          "version": "repo-lines-v1:sha256:7ab7ee64977912590d1c4d245e5f0102bb2d12097a93ef5056aed90c0ec70958:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiYWQ2NjY1NzA5NTM4NTI2NjkwZmRiYzRlODRiYzEyZTExMDBiOTllNGMwNmVjZWVmZWM0ZjQ1OGRiZTMxOGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUyNmJjNDA0NmNiOWZhY2UyMzExNjQxZTZjMDViYTVmMGQ1ZDEyNjY1OWRmZjEyMDgwM2M5YWI3Y2Q1MzU4NjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNlMTRjNmM2OWY2NjEwMmM3ODNhN2RhNzViZmY2NDk1NjZjNWViYTJlNmI3ZWM1OGM1NGMzZTZjMTg0OTBhYmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkYjQ3Y2Y0MjY1OWY4M2VmMjVhZDI5NzU0NDNiNWM0MThhNmUzMThkZTZlOTZmZTgxMzA0MjkxNzgzODg2YjQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_17b94cd8b6cb4555a825396336f293d5",
+      "statement": "A published revision cannot be rolled back through the transaction.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/workspaces/transaction.py#L243-L245",
+          "version": "repo-lines-v1:sha256:d137abf3bafdf91486eff52fd94164d0d1c8ecfe45ce2a689989bf07ca1524f0:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzdkNGYwY2I1NmJlZGY5MDM4N2Q4ZjkyYzdkM2E0ZDllNmRmOWJkNGY4Y2I5NDEwM2VhNGM5YWM2NDFkOGZlYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTM5MWJhNDJlYTRlNTIzZDM2NGNjZjhmMWE3NWRmNDY3ZTk2YWQ0ZmZhMDhmYjEwMDEyNjc5ZDlhNmEzMDMyZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzAzZTMyYWNmOWZiNjllNjVkNzAwYWIxNDhkYjgxZjczYWRjZTdiYjcxMzUxMmYyODliZDQ3ZTIwNjRiYjNkNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjk2NzYwMDQzZTE2YzU3MjhkZjYwZjQ0MDcyMTE1ZWM5ODlhMTY3MzhhMjA0ZTA4ZTk5ODQyZDQzMTVkZjIxZSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_84f396265940451ab53cd15d68b1b1ec",
+      "statement": "The retention sweep is a dry run by default and does nothing for unset limits.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/workspaces/retention.py#L357-L375",
+          "version": "repo-lines-v1:sha256:189b68b90fe7f8c6f82a3dc27dd0bd198530b3a08f61f6b6740860bb48b13e77:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1ZTgxYzc2MTJhNTYzODgzZWY0MWNiZDkwMWRhYjFjYTc4MjViNTAyMWI0NDNiNjEzYTEzNzIxZTgyNTFlYzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMyZjc5YmNkODkzZjQ1Y2YyZTlhNzk5ZGViYzdiZDkzM2ZjODA4NzRmNjM1ZWRjNjcxODNmMzE1NGE4ZDc2NWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQxZGVlYjc0M2ZmNzVmNjliMTE2NTgyMjExYzFhNzNmNjJhNWI1MGE0MzM5OGYwZjIzMDZhMzNlOTk1M2EzMGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVmNzQ3NDQwOGI0ZGQ1ZmE3ZWI1Mzg0ZmEyOTc0ODBjNWVlYjU3ZWI1MmVmZmRmNmY2YWM2MjRlY2QwZDBkYTQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_4461ea5d13064ac08c9a45d3f0b805a7",
+      "statement": "Workspaces of active processes, staged transactions and uncertain effects are kept.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/workspaces/retention.py#L189-L201",
+          "version": "repo-lines-v1:sha256:74832483d9cfa472f07a6b36e1a8daa74b0e36749b0791317c44be4d676a1430:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgwMjcyZDY3ZGNjY2JhMTg3YmVkNmRiZDQzNTBiOWM1ODExMTczNjZhODY2NjY1NTBhZWI1MThmZWFmYTdhYjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlN2M5NTdiY2I0NGZiNjczYzk4YjAwNTBhNzVkMzgwODJkYjgxZDkxOGRlMzEzYTNmMDdjMTIzNTMwNmQ3ZWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUxODJjMWNiOTY4YWM5NDJjMTI5ZGU1Y2I4YjEzNzFjY2QyYzc0NWUzMjRlY2E1NzI2YjNlY2Q2MDdiMzc4ZTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiMGU3OGNlMzc5YzY2ZTcyNTcwMWM2NjA0OWEzZmQwZjE0NGZmYjA4YmMyNTU1MDUzYjA0OWMxOGUwMjZmMmEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_2990049710eb45d2b131444bebbf47d1",
+      "statement": "Snapshots needed by staged transactions, checkpoints, active artifact effects or unmaterialized plans are kept.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/workspaces/retention.py#L261-L282",
+          "version": "repo-lines-v1:sha256:84fad8350c9bdf4c77c68b12e64b68ab160dab7f654e81f4e4f7fa5d377e65d1:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI5MThjODIwZGRiMmZjYzdkYjRlNjQ2N2M3M2M1YTY0NWFjNTMzODgyMTExMWJiNTdlYjZmMDE3OTA0MTc1MjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjExZTlkNmI2MGQ4MDg1ODEzYTdmZTY3NzEwMWFhNTdlOWRiMGU5NmIwNWQ3MDE4NTYyMTUzMTg4MGJhZDY3M2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk2NjZlNjE1NWY3MTUzMTFlYWFmYjBmYWJkZmNlMTg4N2ZkNzI0NDlmMThmZmM3MjdiZDI0NjgzMTAyZWIwZDMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU1YzM4YzE0MzliOTA5YTE5MTU1OTcwMDAxNDA5MTQzMGNmM2Y5ZGUyMjdkNzhhNzYwYTI3ZDQ1NDM1YmVkNTEifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-24T00:06:19.553Z"
+  }
+}

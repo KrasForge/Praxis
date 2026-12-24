@@ -20,7 +20,7 @@ EFFECT_POLICIES = frozenset({"auto", "human", "deny"})
 APPROVER = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}(/([A-Za-z0-9][A-Za-z0-9._@+-]{0,127}|\*))?")
 EXECUTORS = frozenset({"fake", "local"})
 PUBLICATION_MODES = frozenset({"off", "manual", "auto"})
-BUILTIN_VALIDATORS = frozenset({"plan", "noesis-bundle", "logos-proof"})
+BUILTIN_VALIDATORS = frozenset({"plan", "noesis-bundle", "logos-proof", "laplace-replay"})
 CLIENT_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 EVENT_TYPE = re.compile(r"[a-z][a-z0-9_-]{0,63}(\.[a-z][a-z0-9_-]{0,63}){1,7}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -89,6 +89,15 @@ class LogosConfig:
     client_keyfile: str | None = None
     path: str = "/mcp"
     timeout_seconds: float = 120.0
+
+
+@dataclass(frozen=True)
+class LaplaceConfig:
+    """``command`` starts Laplace's ``laplace-check``; ``allow_build`` lets a check run a build command first."""
+
+    command: tuple[str, ...]
+    timeout_seconds: float = 900.0
+    allow_build: bool = False
 
 
 @dataclass(frozen=True)
@@ -226,6 +235,7 @@ class HostConfig:
     logos: LogosConfig | None = None
     event_signers: tuple[EventSigner, ...] = ()
     triggers: TriggersConfig = TriggersConfig()
+    laplace: LaplaceConfig | None = None
 
     def effect_rule(self, kind: str, target: str) -> EffectPolicyRule | None:
         return max((r for r in self.effect_policy if r.matches(kind, target)), key=lambda r: r.specificity, default=None)
@@ -258,7 +268,7 @@ def load_host_config(path: Path) -> HostConfig:
 def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
     _closed("root", data, {
         "data_dir", "executors", "server", "clients", "noesis", "limits", "retention",
-        "effects", "effect_policy", "planning", "decision_signers", "remote", "validators", "logos",
+        "effects", "effect_policy", "planning", "decision_signers", "remote", "validators", "logos", "laplace",
         "worker_server", "sandbox", "authority", "event_signers", "triggers",
     })
     data_dir = _path("data_dir", data.get("data_dir"))
@@ -296,6 +306,7 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
         logos,
         _event_signers(data.get("event_signers", [])),
         _triggers(data.get("triggers", {})),
+        None if "laplace" not in data else _laplace(data["laplace"]),
     )
 
 
@@ -452,6 +463,19 @@ def _logos(data: Any) -> LogosConfig:
     timeout = _num_range("logos.timeout_seconds", data.get("timeout_seconds", 120.0), 0, 600, strict_low=True)
     ca_file, client_cert, client_key = _client_tls("logos", data, scheme)
     return LogosConfig(base_url, token_env, token_file, ca_file, client_cert, client_key, path, timeout)
+
+
+def _laplace(data: Any) -> LaplaceConfig:
+    _closed("laplace", data, {"command", "timeout_seconds", "allow_build"})
+    command = data.get("command")
+    if not isinstance(command, list) or not command or any(not isinstance(x, str) or not x or "\x00" in x for x in command):
+        raise HostConfigError("laplace.command", "expected nonempty array of strings")
+    _abs_path("laplace.command", command[0])
+    return LaplaceConfig(
+        tuple(command),
+        _num_range("laplace.timeout_seconds", data.get("timeout_seconds", 900.0), 0, 7200, strict_low=True),
+        _bool("laplace.allow_build", data.get("allow_build", False)),
+    )
 
 
 def _limits(data: Any) -> LimitsConfig:

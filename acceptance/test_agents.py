@@ -2,7 +2,7 @@
 
 Each adapter needs its credential, its CLI or SDK, and PRAXIS_ACCEPTANCE_ISOLATED_WORKER=1:
 the operator's assertion that this runner is a disposable, independently confined worker.
-The adapters' ``isolated_worker=True`` flag creates no sandbox (docs/isolation.md).
+The adapters' ``isolated_worker=True`` flag creates no sandbox (docs/execution/executors-and-isolation.md).
 """
 
 import asyncio

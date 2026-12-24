@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:25e3d49015a836f89cd66aa9677e8f95a7d6d40ba4f04cc4254913bfe5a50ee6",
+  "claims": [
+    {
+      "id": "claim_01c9fcba2e534a66b8ffb193327562c3",
+      "statement": "A worker that leases opens no port, and an executor name is either dispatched or leased.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/host/remote.py#L116-L117",
+          "version": "repo-lines-v1:sha256:a8ce7b792101b057908e58e45db8dadb1b82ad0ea3995c823c062928b324bc9a:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzI1OWVhMDNlMzU4MWRlNzYzNjlhYWE1Y2M4MjE3OTM0N2Q5ZDM0ODgwNTVhNzc2ZjY2OTY3MTRiNGI2ZDVhMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTQzMzMzMDJlMTM3Y2ZkZTcyZDc3OGJiZGNlYmZhM2ZkODE3ZjE0YzkwNjllODBmMjRmYzM5YjhlYzkyMTA5MCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNWEyNGY0YmJjMGY5MjliNDJiNTg5OWQ0N2JhNjI5ZDRmNzg1MWM4ZjBkMGEyODQ3NzcxN2M1NDk0ZTBhNWFhNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTM2OGI4YWNlNWY4MzkyODM3MjE1NWM1NWU5NWYxMzAzMDZmNjNjMzA2MGU3NDI5YmU0ZjI3MzZhOWNiMWViZCJ9"
+        },
+        {
+          "resource": "repo://src/praxis/host/remote.py#L351-L355",
+          "version": "repo-lines-v1:sha256:2730987db5ec08bc3a5a8210325c0135df66a8a1577ac705906a9339a173f7ce:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzQ5NDZkYmFkYjNiYTZlN2VlNzFlZmYwMzE0M2U2YjY1M2ZmMmE2YmI0NGYwM2Y0OGQxNGFhOGZlOTdkZWFhYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjQ5MjA4OTM3NmJmNjRiMzYxMTQxMzc5ZDkzZmE1NGU0MzZkNGM5NTMzYzJjYzI3YTRjZDA2OTgxYTYzYWYwOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODdhZjU1MDI2NzkwYmM1NjcwYmU1NWU4ZGUyMTgzZTBiN2QwNDQwNmFlNGZkNmMwMzM1YzRkZDU3YWUxZjg2OCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMTAzMTRmZWNiZTYyOWNjYTQ1ZjEwNDI1MTM1OTRiYTllYWYzZWY3N2ZmY2U1ZTJjODllN2ZkYjIyY2FiNTRiYSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_663017c4b3b04fb2b42f7db0866cfe88",
+      "statement": "Restarting a worker replaces its generation, and heartbeats need the current generation and a higher sequence.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/remote/heartbeat.py#L91-L105",
+          "version": "repo-lines-v1:sha256:bc4f24f8f234772fbf387084ed53581d0fce03b809a5894c2b414b406bb1fb92:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZiOWU2ZTMzMmQ2ZjdhMDQ2NTIyNWY1YjFmZGExMGNhNmExYTQ3ZDQ3Y2M5N2I5YmFkNDRmYzA2Y2ZmMjZlOWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE3NmE3YTdlZTVmNjdlNWQwMmQ1ODExNjM2ODNmYTU1MDdmYzM0NTIzYjZkZTRkMjFiOTU4M2VmZWQ5NWY5Y2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAwNzc5ZDc4NzYwZmVkNDJjZmRmZTY5YWNkNjA5OTgxMzU2MGU1ODAwMGVlZjk2MTY5NDUzMGI4ZGZkN2UyNDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMzM2FmYWRkYWZlMzFkZjM5OWI0MmU0ZWEyZGVlMDlhMTM4OGY4ODE3MDI3YTA0MjlmNDMyOTE3MDAxYjc3MDkifQ"
+        },
+        {
+          "resource": "repo://src/praxis/remote/workers.py#L68-L92",
+          "version": "repo-lines-v1:sha256:53e0f8215bad9992f73a03e840614a7e665dd58857e033a98dd1811607d19c89:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxZTBhMjQ2ODcyNzJiNWVhZTM0ZDBmZWZmYzBjNTBlMWRkNmMyMzFhNmI0ZjZmYjdkOTU0MjIzODEzMDE5ODMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc1ZDc2NmMyYTVjZDJmYzUyMjhkNjg3NjFhZTkwMzkwNTJiNTk0NDQ2ZjVhNjAwYWZlMWU5OWFhY2M0YTU0NDYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAzY2Q5NTdlNDRlZDk0MGMzZWZlMWFiMTU2N2Q2YzUxMzI0YTk0MDVkNTMzMjA5NDU4MGQxOTVjNjcxNDIwZTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEyM2IwMzVlZGNlMjI0YTI4YmQ2NzdjZDBmOTBmNWVjZWJiYWExYjZjMWU2YjBkYjYzOGU3ZjMwNmM5M2U0YTMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_b17c8be823204aaeb2a251e0c1718bb2",
+      "statement": "Only the current holder of a generation can complete a lease; the settlement and its event are stored in one transaction.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/remote/leases.py#L178-L206",
+          "version": "repo-lines-v1:sha256:fe16646bb612ae3ac97d96d2a2df8830b2a2d063a2fb39f9c95a3d7e2a32442b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJhZThjODM1ZmVmNTEyODgwYzZmZWY4N2IyYjg4MmIyZjRhMTQzYjM5MjljMjVjYTYxZDM0ZjdjMjJlYmJiNDkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJiYThlZmMyZTkxNmY1OTI2MGYzZjgwZWM1NDJhMzZlMDg1YjgzMTc3YjhjOTQ5YjlmZDhlMzE1NDkxODM5MzciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRlYWI2YzQ5ZjMwNTBlZWNmMzBmODRlNTQzYTEwZmY2NzhiM2I2YTNjMmI1YzBjNGI3MjUwZDBlMDVhZTU2NTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZlODBmZTVhMmIzMjY3ZWU3MmMxOTZmMDkzM2M5MGU4MDVmNzY0ZWM3ZTFlMzNmNGI3ODRiMWUyNzBiYmU2ZjMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_4cb6e7323bd1479c9a3f58ba1c26ddfb",
+      "statement": "A claim is possible only when no lease for the attempt is active or the active one has expired, and it issues a new generation.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/remote/leases.py#L132-L165",
+          "version": "repo-lines-v1:sha256:ffee6c5c59d89affd966da240f5e527e26ff1f9162f1cb4976edb0432ce2a797:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ3NTU4NmRjYmI4YjllZjE5OWRlYjlmMDc0YmQ1ODkxMTVkMjgyMDIwY2Y2MGUwYmUzYmUxYjE1N2I1NGIxYWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlN2M5NTdiY2I0NGZiNjczYzk4YjAwNTBhNzVkMzgwODJkYjgxZDkxOGRlMzEzYTNmMDdjMTIzNTMwNmQ3ZWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYzMTMzYzRjZjNjNzk1MWVkODMxMjQ0MzZjYjM3NzJiNGUyZTBkNjk5NDNlNjlkYzI1ODVmMDY0OTU1OWRhNTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdlYTM1MGIzMTFhOTY2ZGUxZTMzMzk5NjM3MTgwYzg0ZmZlMWZjZjE0NzgxNGY5YjRjZDcwNWIyNTQ0OTQ2MDYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_0bd80991df01454b97c32b7f6b1b6b72",
+      "statement": "After five claims a process ends with lease_attempts_exhausted.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/remote/leases.py#L146-L149",
+          "version": "repo-lines-v1:sha256:c4a0e21909736d768dc57e6784b74d3a1ac667af3b480fd496f6935654a5a379:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjUzY2M5OGZhMmUzOWZiOWRlZjQ0NGVlYjE1N2FmYzMyYWQ5NWM1YWUwM2VmZTIxMGM3MDkxOTgzZDlhNjFmMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWQ4YTllOWMzMjUyODIwYzY1YTgxNjUyMGI4ZGI0OTMyMjgwODQ5ZWM4YzdkMmViNjI3MmFmZGZlYmUwNTljMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjI2YWYxOGJmYzJiYmY0MDJmNTE1NmZjYmNjMzRjZDA4MmIzZmNmNWJjNDUyNjg3NjFiZWEzYWUyNjNjNGNlYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmZhZjhjOGI3ZmU5ZWI2YWQ4Mjk3ZThmMjNiNjZjOGQ5OWMxZTllZDkyMTFkNGYxZGY5MDNkODA5ZWM5Yjc5NiJ9"
+        },
+        {
+          "resource": "repo://src/praxis/remote/leases.py#L33-L33",
+          "version": "repo-lines-v1:sha256:8a1846ab1e011996a1bc1e75825e3804e86a19f487d93152f5e44ccc8bec8fb4:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGExODQ2YWIxZTAxMTk5NmExYmMxZTc1ODI1ZTM4MDRlODZhMTlmNDg3ZDkzMTUyZjVlNDRjY2M4YmVjOGZiNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOGExODQ2YWIxZTAxMTk5NmExYmMxZTc1ODI1ZTM4MDRlODZhMTlmNDg3ZDkzMTUyZjVlNDRjY2M4YmVjOGZiNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmI2YWYzY2M1OTc0Y2YwYTZmNzViMTcyNzBjMDhkODBjYjY4MDM5YmVmMTQ5NDQ4MmZjMWVmNzIwNmE4ZTM0MiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTM1NDZmYmQxZDcwN2RhM2RmYTk1ZWYyYTVjNTMwOWE3M2M5YTM3MDY4YzExMjA4NWRlM2U3YTkzNGVhNDJkMCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_3a886439996149d4b5ea4d34818f0705",
+      "statement": "After a host restart, open leases are tombstoned and their processes fail as retryable.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/remote/leases.py#L64-L76",
+          "version": "repo-lines-v1:sha256:1603cbc078a6411992d47d76b6a3bb51e8f39824c67d10fec30dd0a39e02a080:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRlM2ZkMmM0YzljMDVjNDA2MDkzYmFhMjY1ZDRjZDQyMGNjYzc2YTZjNzIyOTkzZmU3NGZjZTJiYWIzYjY1ZDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmNmM0YTUwYTU5ZDUzNDEyNjAzMjMzZGVkODU2YmNlN2FlZjkwYzM0NTM1MTBmMjYyNzFjNDlkNTUzMjc1NjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY5NzRkOWUyODkzOGFiYTAzMTA2ZWNjNDMzN2ViMmEyMmY4YzI3Y2MxYjA3MzdkZDIwN2Y4ZDk3OTU0YTQxNTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFhMGRjMTQwNTE1YjRhNjA5NTAwNWQ4YmVjNDMwYjc1MzU0MjJiYjE1MjAxNDlhOGQyMGEzNWY5NWRlMGFkNjYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_185d37d51311475a912a72ef497c47b8",
+      "statement": "A worker cancels work that it can no longer renew, measured on its own monotonic clock.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/remote/lease_worker.py#L43-L64",
+          "version": "repo-lines-v1:sha256:d40acd5d366bce9a23146059057c87ad28faa04318bd9774eb8700d0920bbc04:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjNDk3MWNiM2ZiMjExZmVkNzdkNDQzNjE0YmQyOWRiYzAwMDBhYzE5NzgwY2NmZjJmOTY1MWMwMmE0MWZlZWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3ZDQ3MzkwZjJlOTA4MDI2YjAzYjlhZDg2YTlmMWYyY2NiYWUxYzhjYTY2ZWJjMDVmYWViNzEwMmY1NWYzNGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQwYTI0OTEyYWIyZTNlZGExMjBlZmYwYWU3MDcyM2IxZTdmNzRjMDVlYTExMTA0YTI4NTNmMTMxMWY1NmI3ZjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI5MDE4NGE5OTRmOGZjNTI2OTMzMjc0NzkyNGY3MjhhYTFmNDI2NGMzNzcyNTY3ZGU4OWYxYWUyMWU5MzI5OWEifQ"
+        },
+        {
+          "resource": "repo://src/praxis/remote/lease_worker.py#L78-L83",
+          "version": "repo-lines-v1:sha256:dc69a8148b31a4d873c2cdc291bc1096b79e66366d5d880015c35619f6414d1f:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzcyNzZkNTI3YzNkOTA2YWRjOWE1ZWQ1YmMyMThmNmEwNWM3YTlmODEwOTgwMDhmNTVjYWZjYzNmZmIwNGZjMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzBkZTMzZDQzMTY0NDE4ZmI4MDMzZDc1YzZkZTk1YTk5YTZmOWEzOGJlM2E0M2Q4NGY4MGIwMmYyODllYTVkOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTY4ODBiNzhhOGNlZWU3YzcyNjRkNzRhNjQyNTVhYzcyNjBiZTQ1MmFkZGY4N2Q1MTJmOGQ4OWQzYzI5MmM0YyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMTY3N2FlZDNjNGI5NDhkYTcxM2IwOTcwYjgwMTdiNTViN2NjN2NiNzgwNjEwOTUyNGRlZDczOTZiYjA2OWMwNiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_376747ed35f24041a5f45286238a102f",
+      "statement": "The host validates process, attempt, worker, generation, lineage, trace and cursor of each remote event.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/executors/remote.py#L124-L140",
+          "version": "repo-lines-v1:sha256:fecec88651f2bfa6480f4011958ed2d8a5d6362d028aacebe94d022826178962:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdjOTBjMzJiODkzNWI3NGU2NDg3ZDFjYzk0NmNkOWY1M2JjNWZlMjA0NzRjZTcxOGEyYWIwMWVjZWQ3N2IxZmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdhNWM2MzcxMmY0NzEwZTllMWRjNmI5Y2JiZmZlMTRmY2ViNDQzZmJmNmQwMWE5MGQ4YjRiMjZlODJhODAxMzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUxODFlZmRjZGJjZWJlM2U3NmZlZmExMzMwNmY0YzY4ODE0M2Q4ZjIwYmZlYTRmMGRhZTEwZWEzYTc5MjRiOWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI5ZDQ5N2Q2NmFlZDg5MWYxOThmZDUxMTVhZGQ0OGJlN2FmMzFjN2Q3NmVhMWRhNTRmZGRmYWNiN2YwODA2YzgifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_3cd63ada28f145879b48550aa568d72f",
+      "statement": "A transport failure while collecting a dispatched result gives a partial outcome.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/executors/remote.py#L204-L207",
+          "version": "repo-lines-v1:sha256:9b96bb858abf96ccef0636f5f1885a4ee83d1c496bba30a75496301dd18e5a4c:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWZhOWQxZjI4NGRmZjIwNDI4MDJlOWVjMGZmMGJjYTc2NWJhYzE3ZTljNDkwMDJmODUyYTVjMzJhZjdhOTlkZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTFjNTE4Mjk0NTM2YzY1NTVlNjVkM2FmMjU2ZTk3ODg0ZjQ4ODdlMzVkNWUxNWM2ZmVjOTgzZGFhZWYwNDQwMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiN2E3NDk2ZjgyZDRiMDBkMDNlM2FlZDU1MmI2Y2YyNTY5NGZlMTJiMTdmOTJhOWRkMzk5YzU4OWE0MTc2ZTYxOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOWE0MDY1M2EwMTQ4ZWFmMjQ1MGRlODczMDBkMjM0YjMzNGExZmU1ODE4ZjE2MmYzMjM3MzM0MThjOTM1NzhhZCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_42bf565483624f77b9c9d54de684338b",
+      "statement": "Orphaned work is relocated only after the stop of the old worker was confirmed and if no commit or unsafe effect happened.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/remote/recovery.py#L117-L128",
+          "version": "repo-lines-v1:sha256:4c7533636b82063e9de1a2f36e000ac2eb347e17e09c33dcb437ed44fdbffb00:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwNjIzMjJjNzA5MmIyYjBjNTFmNTIxNTVjMGMxYzZiMzVjN2YyNjIzMDc4OGMzMTlhZWZkODc0YzUyN2EzNmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlNDY2ODQxOTZiMzhiZDE2ODZiYjA4ZjEzMTViMzYzZWUwNmZjYmFjYmRjOTg1YzFlN2Q2MGZmOTAxZWQxZDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAxYmQ0NGNhM2M2ZWU3N2RmYWJhMjcxMWFmNTg2ODM4YWY4MTI1OGZmNWExNDYyYmVmYTE3NTRkZjhkZTRiYTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhlZGY2Nzc5ZjVkMDZhNzQ2YWI0YjFjNjA5YTg3MzM0YWY3MzAzNjg3NDBlYmI5MmJmYjM3ZWI3OWJjYTQ5NGQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_6ba90391ec4b4054abb2acdad2ed89c7",
+      "statement": "A process waits for a worker at most queue_seconds, in order of arrival.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/host/remote.py#L195-L233",
+          "version": "repo-lines-v1:sha256:5b5b5fcb2d681a0552bbdb320d4fdd98bfaaa6de2a5a6275914a73912c0894a8:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4NTczY2ZlYTIwYmMxMzEzM2NmNTcyZjhhZTIzMjE3YjMyNjViYWY2OGVhNTMzOGViZjI2OGFkYWZmMWJiOGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5NWM1MGYyNDQ5MjlmMDdjZDdmMDI1MzU1NmQ0ZDMzMmU5YjUzYWViOGVjYmJhYzM2ZWM1OWRmZmYwODQ3YjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU5OTc0OTI5ZTcyYWZkMTcyZWUwNWQ2Njc5ZmE1ODQ0YjgzNjM4OTQyN2IyOGZhYjYzM2NmYTIyNjBhM2UxMWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQyNjEyM2QwMzE5ZjM4NTFlYWNlNGFiMTkzYmVhMTdlNTk1OTk4ZTUyYzM2MzkyYmZlMTY5YWZmMmRmZTNlYzAifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_37f350fcb1bf4bb491855d5c04ec313f",
+      "statement": "A child requested by a worker gets at most half of the remaining budget and only capabilities inside those of the parent.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/remote/delegation.py#L15-L18",
+          "version": "repo-lines-v1:sha256:8ad4fa2bd2d69af443194efd94daed14d51b2ff79847b9d638223cc9e7ad2c5d:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTg0ZmI1YjRhZmJhOWFlOTZkNGMxNTg4ZGJjMTU0ZGYyYzhlNzY4MzFkOWIxZmY5NTQ4ZWY1ZDgwOTYxZmY0MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTk5YjM5YmY4OGVjYzc5N2IwMDNkNjFhMmRiYjQxN2Q2MTcwNjY2ZDExMDA2MGRhYWVmNzA2NDM2NDEwNjM3NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjQ0NWEzMTM3MTFhMGZmNTE4NzdlMWEwYjg4MjBmYTM3YzE1MGEyOTQ3YTU1YmIxMGI3ZDljYTM1ZWEzNTU1ZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjkwMjBlNmIyYjIyZTYxMzU4MTc3ZjUxNDM1ZDkzNDViOGU2OWI3ZjIzNDIwYjZlNmNlYmY4YWJkYjM4NzM0YSJ9"
+        },
+        {
+          "resource": "repo://src/praxis/remote/delegation.py#L59-L75",
+          "version": "repo-lines-v1:sha256:969b5c4bbe001205f96403afb5877fc40c1bf57ed1e1b9b9c913389b1231a7c7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjZDk5NGRjMGQ4MWQzYjI4MjJmNmVkMTEyMjBkMDg3NjY1ZDE3YjZmY2UwZTNjNDY3MDc0NGU4NWU0MTQ1ZTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhMTZhZjBjMTVlYWViMDBlNjI3ZDFjN2EwYjJmMzk1YWNlZjI4ODM4NTFkNjc2ZmRjMDY4NmI3MDhiOGM5MDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVmYzkxYTc1NTk3YWY4M2FjODc2ZDM2ZWM1MjM0ZGNiNTE1NGQ0NDQ0ODBhMTkyNjM5NDdiMzc3ZDU5YzhhNTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUwZDA3MDc4M2Y2NWYyNzk5ZDJiYjEwOWViN2MwMmMxMGEwYTU3Y2YwYmQyY2NmMTcxMzc5MzgyY2RkNzFkZmMifQ"
+        },
+        {
+          "resource": "repo://src/praxis/remote/delegation.py#L94-L117",
+          "version": "repo-lines-v1:sha256:2b850215026a30fd62cb8c54e1f83e4aa580b81bad3640bb49de76a3020b2466:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg4MDliOWQ5MTJjMmY1ZTFjMzIwM2ViNTgxZDRmN2E3NTE0Y2E4OGM0ZGEzYjE3NDUyNDBjNTk5Njk2ZDJmYmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwNzQ1YTVlYThmMDgxNjRjZDIxYjFlODRiNWI2NWFhZTY3Y2ZkYTgxZmE3OWYzZWExMGEwYWVhOTQxYmY5ZjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY1ZGZlZjZkZDAxM2I3ZWE4MjExYWFhMjc0MTdkYWQ5NzMyNjZkMWRjMTUwZmJiODJmMGY4N2IyMGRkYjQ3MjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_fe41b39b4f7f4584a69a28f41ec066d7",
+      "statement": "A workspace bundle is limited to 4096 entries and 8 MiB.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/remote/bundle.py#L12-L13",
+          "version": "repo-lines-v1:sha256:10e3f747ca9a996fca85454d9b059a9062d1e0c2335f0b99a736e1a9fc0555ff:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDFlOTY1ODBiMWE0NDNiZTkxZTg4NGY1N2QyY2MwY2E0OGJlN2VhMzljOWU2Mjg3ZWQ1MjI4NDM1YjM4ZWYwOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTg2MjkxZDQyMGQxYzE2YzZiNjQ4OWY5Mjc2ZGUxNTA4NjgwYTg1OGY5Nzc2NzkwMTIxZWFiMGQ2MGIwYjc3NCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDc1ZWYzODI1NjZmOTJmNjdmMTM0MDY0NTI5Y2RhYzcxMGEyZmFkZjI5MGViYmQ0NzE4Mzc1Yzg2MzUxNjc4ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzBjZTNmMjRhYjQ3YzJmNWE5ZDMzN2YzNzdlZDg1NzNmYTU2NTg0MDc2NDAyZjFhZjA1NGEzZGVkNjE5NDYyZiJ9"
+        },
+        {
+          "resource": "repo://src/praxis/remote/bundle.py#L20-L40",
+          "version": "repo-lines-v1:sha256:705c94d150eac57b852eb505799b5e657e4447b21d46d7f5b4a2571553c51a9b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJmZTQ3NzMwMTdjZTIzMzI5YmVmZmFjY2NmMGY5ZGFjZWE1NmE2YmYwNmYxNmIyNzdmNGJkZjE1NzNiOGMxYjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI2OTJjMDMwYjA4MDAwMDljMmUzYzcxMjMyYjA3MDI3ZjNiMmE0ZTU4NjU2MGNiYzZjYzdlMDdjMTE1ZGYyOWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhmNDBmODI4MmQ2NDIwYjhjYTY3NDZkMDFhZTA1ZTk3ZGZkYmU5ODcxMzZiYWExMGI1YjVhYTIyNTEzN2QyODQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ4MDBmYjQxZTk3OTRjOWFmZGExNjBjZjg2YzZkNzdiNDQwOGI5ZWExMmE1YjMxY2IxYWQxY2JkNjMzN2VmNzIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_dcbf400bf0124e41a8f3104f22d22d41",
+      "statement": "With a separate worker listener, the client port answers the worker route with 421.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/host/app.py#L292-L298",
+          "version": "repo-lines-v1:sha256:970b1d41277c895b2433dc1bfb6674491b9cfbd88b5d379cbdd4eb6ba318df59:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTllZGNlNDQzMzU1ZDZiNDljMzc1ZDRkNTE0OTgyMzIzNzVkNWUwODRhMTUyOTc0MWNmNDAxNmMwMDU3OTQ0NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWJkZDQzNzJkZjgxYjBjMGJkMThmZWIzN2MzYmIzNTY2ODE1YTc4MDEwNWQyYmZhYjIwZmFlODk3YzJjZTM1NyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzBjYzVhNGFkYjBkOTIwNGZkZmMyMzA2MWZjMmQxODM4NjE0MjY0OWMwNmU2M2JlYmI2NDY3ZGNlNzc0ZGIyOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2E5YWMzMDhiOWY5MjE3OTBmNjgwMWIyNjhiYTA1ODlhZjMxZmQ4NWZhYWNjZjQ1NWIxYWE3MWU5ZjU0Njk2YiJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-24T00:06:19.553Z"
+  }
+}

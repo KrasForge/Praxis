@@ -1,4 +1,4 @@
-"""Plans as verified, materializable artifacts (ADR 0003)."""
+"""Plans as verified, materializable artifacts."""
 
 import asyncio
 import json

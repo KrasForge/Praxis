@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:68fe386cbc7f0d3fd31fffb5ca615982e1ef0caef4d0c4577fdf9b2a224ca677",
+  "claims": [
+    {
+      "id": "claim_bf51dd940b4544e2b3ca2581c918ebb8",
+      "statement": "An effect transition is applied only at the expected version and records its event in the same database transaction.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/effect_service.py#L172-L219",
+          "version": "repo-lines-v1:sha256:a77a6f2e12138a93e0445824b57be0edb7e3d03b1569675268d65163ba55db77:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNmZGQ3ODkzZDY5YzY0ZDRlM2QyYzY5M2E3MzViN2NiMmQxNDZmOTRjYjAyMjMxZDA2ZmU3MGI0N2Q4NGJiMGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU3OTdiOTZlN2ExZjVkZDg3ODA1MmY0MDRjYjUwYmE4MjQzNGQ5YTRkZDE1NWNiMzA4OGI5ZDFlZTkzYjgzZmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM5ZGQ4MjU0MzI3NzVmODRiYzM0YzQyYzk5ZDEyNWMyZGUxZTMxMGEzNDM0OTgyMTc0ZDZkNzc0NTdhZWI2NTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA1MTU2ZmJlNjViNTQzN2JiY2FmNGYwMmU4MTBlZWQxZGY3YWNhNWIzNDdlY2Y2YzkxZjJjN2E0NmM2YjVhMmYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_44f1d72a91c74cceace89899ffb7a778",
+      "statement": "The state applying is stored before the adapter is called, and an exception leaves the effect there as application_uncertain.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/effect_service.py#L449-L461",
+          "version": "repo-lines-v1:sha256:73871ca4acb099ef74c691f5711a5473d2f760119031da53eca2a29b683af5bc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxZjFmNDYzZWI4OGM2NmE5NGZhMzBlMThmZjJiZThlN2EyZTZiMTIyOGFlOWFjZGM5ZTMxYjNhMGZmNzNhNDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyMmVjZWQ0MDNhN2YwOGI2NDZhMjhhZmM2OWJiNDFlMGY4YjExNTYwOWYzMzZjM2JkZmY5MjY5ZDg4ZThlZDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhY2QwNTY3YzMyYWFlY2ZkNWVlMGZmNDY2NGVmN2Y3YzM5MDY5MTE1NDNhMDQ5YmViMTg3OTU1Yzg2ZjY2MzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIzOWRmMDY5N2ExOGQ2ZTYxZmU0YTE2OWY5ZDA3MjgyNDFjYjU5NjIwYWNmZWUwNTNjOTA1YTVmYjdiMjFlZGEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_e7f39c32252b40b7a4e7882954fcb4b2",
+      "statement": "Reconciliation asks the adapter for the idempotency key and settles the effect only on a definite answer.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/effect_service.py#L524-L548",
+          "version": "repo-lines-v1:sha256:0b53481fde002ba232a17ab131d7a561cca5c3630b6dc8ae5c9d5098ad5c11f2:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkNWJiMWQzZDM4ZTgwZTcwMGFjMzE2N2I1NGQ4OGNmMWMwOTJjNzc2NjFjM2U4NjY2MjIwODU5MWM5ZDhhZjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyMmVjZWQ0MDNhN2YwOGI2NDZhMjhhZmM2OWJiNDFlMGY4YjExNTYwOWYzMzZjM2JkZmY5MjY5ZDg4ZThlZDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU1ZDI3MDM1MWVjY2VlYWMzNGZmMTc4OTc2OTIyMTZmMzIzOGM2MDMxNzkwNzEzMThmZDFjMWU3NDc3NWVkOGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc3NmFlYjRkZjUxYWZjNzNjNDFkN2UxZDg0Mzk1NjM5NzBmNzcxMDI4ZmRkZjAxZTAyYWZjYTc2ZTU3MTc2NWMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a5cd44b404b24ffb94d710d18562b7b2",
+      "statement": "Approval, its expiry and the authority of the process are checked again when an effect is applied.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/effect_service.py#L427-L443",
+          "version": "repo-lines-v1:sha256:cfcd6e66c6d0ef2fff0a7c8921f76d6ddd29f119ac73fbd951449694a7c7ad37:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhZTMyMWQwMTMyMzBjOWRhOTNjNDg1NDQ5ZTk5Mjg5OGZiMDJkMWE5ZGQ2ZDkwYjIwMTYyY2FhMTIwNTk5NmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE2ZDc4ZTY3NWU0OWU5NTEzY2ZmMmJhOTJjOGU5OWM2ZTA5MzQ5ZDI3YzcxYTE1ZDYwM2VjMmEzZWY3NWU0OTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk0MTFjYjRkN2I5MDQ1YWM4MThiZDIzMzg5YjhjYzBhNGVkMTE2Y2RkZDU3MGY1NDcyNjAyYjZiMjEwNTE4NzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ0YThiMDQ4MGE3YTY1YTQzYWNiYzUxM2JkOTdjMWMyMGJmYTYxNzQ3NTUzNmZlZGIwZjFhYTQ1ZDc0YjRjYmIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_923e1c364cb2422cbc8d24f739e7c5b6",
+      "statement": "An effect without a matching rule or with a deny rule is rejected, and an auto rule whose proofs are missing waits for a person.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/host/effects.py#L96-L122",
+          "version": "repo-lines-v1:sha256:60741b4765f40152c4dfbc8c2d7be8a6d3c9fdaecf3677048f9d2216a86530df:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVhMjhjOWUyMTE0NzJjOTA1NWQxZjVhOTA4NmIxOWQ5NWY2ZDc5NTY2M2ZhYWU0MjkzNjc0NGI2MmM5MGM5NjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxMDM0ODFjNTdkMGYwZGMwZjc2Y2QyY2M4YjM2MDRjNGU4Mjk2ZGE0MTIyYWRkMTllODE3NDVkYzdlMzMxYTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ3YzZlNjg1OTc1MjQ2ZDJiMWJkMWRmYjg3OTM3OTVkM2EwYjI4ZWFmZjBiNjNhMjdhZmEwNDI1NjljNDUxNjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU1NTAwMDAxOTllMjFlMWE1ZWRlN2E4ZTg3YjAxY2NmOTkwYWEyODBlOTc5ODE5ODQyYTMzZDZhNGM2OWJiYzkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_68ea0ad7bfe642928ebfa842fe631592",
+      "statement": "With separate_submitter the submitter of a task may not decide about its effects.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/host/effects.py#L89-L94",
+          "version": "repo-lines-v1:sha256:dc5739120b9bded820fe1d743e91d7d4080480762921f28aa23c41876c97d3e1:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDUyMWM4NTc1ZmNlNTAwNjhkYTVkNGI5MTNlNzBkZGRhOGE5OGM5YzliMjI0YWE2ZjRkNzkzN2IxMjdkMWU0NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzY4YTYzZGUzMDU1M2VhNjFmNmY2ZWZhZjM4ZTZiNmQ4ODYxMjY3OTNiOTEwNTFkOTRjZGE5MzZlMThhNTQyYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzMxNjhiNzc4MzRhNzNkMDlkMTQwYTg5OTgzNmZmMzliZDcxYWYwZDljMGY5OGI3NDMyZTIyMGVjYmIyYzYwZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTVjMmFiNzgwMGE1MWMwZmNjNjQ4NWFhMmRmMTgyMzdhOGJkYmI4OTJhNTE4MDNhYjllNmUzZGMyYWM5ZDY2MyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_a67a430e18424aa5b9d7e1aefab53fb7",
+      "statement": "A signed decision is bound to the effect, its version, process, attempt and content digest.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/host/decisions.py#L54-L58",
+          "version": "repo-lines-v1:sha256:2a958da5274c061a58974277f328f8a6511d747ae48579ede9bba85ecbb25ec1:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjMwYzhiYWE2Nzc0ZTI5ZTdiNmJlZTNkNGQ0YzFkNWI3ZTA5M2FjZjc2YWVhYmZiNWJiYWUwZGNlNjc2YTVhMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWNjY2YwN2U4NTg4MWUzZWM4MGE4YWI3NzQ4NDhjMGY4Nzg2ZWJmZWFjMjFjZTE0OWUxYjQ1ZTM4NDFjMDFmYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTdhMGJhYzVmZGUwMjQzZmNiYTMxZTllZmVmMmI0MTQwMmYyMGIzMTcwZmFkNjdmYTQ1NmU5MWRhYmQ2NWYzYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWU0YzA1ODEzNzU4ZDMzMmQyMDM0ODMyZjU5MWMzNDc3N2U3ZmFjYzgzMzAyOWUxMTM3NmQ4ZDZlZWE3YzIzNSJ9"
+        },
+        {
+          "resource": "repo://src/praxis/host/decisions.py#L93-L108",
+          "version": "repo-lines-v1:sha256:80564e2da8921287a97548b671f5eb260ea7bc0b05ed3db48ecdcdee352e3720:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI5YmI2YzkxMTBhNDBkYjY4ZTkzM2Q4YmZmMzBhYmRiOWFmZjgyNmFkY2I4NGQ2MGExZDdkMzU5NWY2NTFkZTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhMzVhMjI5MDZmYWJhYjczMTQ2MjcxMzI0YzNlNWRhMTk3OGE4NTNlN2M5Zjg2Y2QzNzU1MDlkMTI2ODdmOGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI2ODg1NGI0YWQ0MjAwZTdlZTI4MjdmMjRkYzQwOTE4MmRhM2VjMTc0ZDkzYmI4YjBiMDg0ODg3NWY5ODcyMjEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_3cd5f6fe1960468bb7b30cf939740127",
+      "statement": "Adapters for messages and artifact publication must implement lookup.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/effects/__init__.py#L6-L16",
+          "version": "repo-lines-v1:sha256:dcaf758294911a36856465d2b0036f5a4e70a4fd11b0a77cf5188099ea733328:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0OGNhYTlmZmY0MWYzOWMxMGE5N2Y2Mzk2Y2MyNzIyMGZiNDUxZTYxYjUwMTYyNWI0OWRiOTZkMjc0NGYwYmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1M2YxMmQyNDFiMTBmMzhmMzE3OTk3YjAwNGVhM2NiNGMyNjIzZTc3NGRjMWJiZTNkMDQwNzMwOGI0NTUyMzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFhZTAzOTZmN2UyYWNjODA4MzBjNDYxMTA2ZGJhZGVhNDgyMmFmNzc5YmJjNzQxNjRiZjllNTMxZGFiY2MxYTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQxYjQwMmM5ZmU3OWIwMjQwNDIwN2M2ZTFlNmUwYjk2OTY2MWQyMWUwM2ZmY2E0NTNkNmViOGE2Yzc5Nzc2MTAifQ"
+        },
+        {
+          "resource": "repo://src/praxis/host/effects.py#L71-L72",
+          "version": "repo-lines-v1:sha256:b24780e5604017a232eec91389b20a6f10adc1a8ce400894105b812f5386dc52:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTRhODQ1MDlhMzRhODUxNjY3M2JkNjQ1ZDE4ZGE5MGM1ODE5YzI1MjJhZWM0MDMzYTkwY2MwNjkzZmI1ODU0MSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjZiZWNmYzgxN2UwZjVhZTAwYmQyZDgwZTJlZjcyZDYxNmUzYjVmODA5ZDQyMWVkMTZjZjhiN2NjYTdmY2JiZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOGJhYmQyODNmMGIzYzlmN2MwYWU4ZTY1NWQ2OTJhYmIxNzlmMTZmOTRhODM5NTlmZmE1YzUwYWYwYjQ4MTJhNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjM1NTA0NWJkNTZiY2ZmOWJmYTA0YzAyOWE0Y2UyM2I3MDdkOTMwYzFiYjk4MWUyYTgyN2I5ZWVmMzA1NDIzOSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_8b78423c432c42b2ac0b3d7bd9c3cb26",
+      "statement": "An idempotency key is derived from the process, the attempt and the proposal path.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/proposals.py#L76-L77",
+          "version": "repo-lines-v1:sha256:5d5535abfe91a4483ddae4776a266eaf579f97942e8caba7b0912bf96794c0a4:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTA2MDlmYzUxNmQ1ZjBhNjUyNzI4NzM5Y2QxNzI4YjI3OGI3MmIxM2YzM2JmYzliMGM0MzFhMWJkMWQ0ZmI1MCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODI4MGE5N2I5NDI2NTdiZWVhZDIwZGQxMzZmYjliNWVkZDQ0ODhlMmFmMTIwNjQ1MDI3YTMyODQ3MzgyNjVlMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2UxYjgwYTJmZGUxYjkzYTExZGU0YWE4ODRlNmI1Njg5NTc2MzcwYzQ5Mjg2YjYzNjI3ZmE0MGYxOWEwMmE4ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDA4OWQ2YTAyZDhmN2M5MjkwNDQzZmUyNDY5OTFmZjgwOTc4YTJhNzUyODc0MTNlMTAwNmY1ZDRlNTNhNTQyYiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_756b13b605ed41be8fdfece0b555405f",
+      "statement": "Compensation requires an applied reversible effect, an authorized decider and an adapter that supports it, and is recorded before the adapter runs.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/effect_service.py#L471-L502",
+          "version": "repo-lines-v1:sha256:496ac7f4427e20d444c80ab8413bec549dc76dc458bfbf4a31b42ca5df460dc6:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBmYzBjOWNlOTc4MTQ2OTA5MzEyZjNhZjAzOWU1MmU3Mzk3NDZmMjliOTA3ODY3NzY5M2ZkYTcyMzZlOTAwNGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0MzYyMzMyODg2MzFjYjExODU2MmE4M2JhNjg4MTllYmEyZTNlM2ZhYzE5NDEyNGFlNTQyNzU5OTMyMWVkYjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFjMGMyY2RjNWI3MTYxMzVkNWYyMzM3MmMwNGYzMGQ1M2FjNmRlMGM4ZWM4OTNjMjY2Njc5NTllNGM3MGFhZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYxNTA0Y2UwYWI0ZTYwM2YyMzUwZjY1OGViMzdkODI0MzU4Zjk0OGMxNTNjOTI3YmY0MjUzMzFmM2YxMGM5NmYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_6e16fc4c84e34a21b404d5b7cd07a1e7",
+      "statement": "A receipt is built from the journal and signed with ed25519; verification rejects unknown fields and versions.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/receipts.py#L112-L128",
+          "version": "repo-lines-v1:sha256:147d6c5328e344d27afd98dbff4f20574a482c48071ec1470c9083c9086216ef:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3MTVlNTgzMjllMGQzM2ViMjNlNWQ5MmVlNDAwYjI3NDVjOWZhZjUzZGE3M2I2ODMxNGNjYzBhMDZlMzcwY2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxODc3YzlmMmNjZjNkZGI1MmY0ZjVmODBmMzhkMThmMDQwNzBkODhjMTAzMzk5NTE2OTU2NzA3NzJkNDQ2MWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEwMTg0MTM0OWQ5ODdjNzJiOTY4MDRlYzgzZTBiYmU4ZGI2N2U3NTEyNWE5ZGZiZWY2Nzc0Y2YxNGFiZDE4ZmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI5ODQwMjE2MmJjZTM2YWFmMTJhZTlhZjRlNWVlN2UzYzI0MjViZDYwNzRkNzliZTNjYjRiNTg1NzBmOTkwNmYifQ"
+        },
+        {
+          "resource": "repo://src/praxis/kernel/receipts.py#L85-L109",
+          "version": "repo-lines-v1:sha256:38e9a067d9e43bd8e3d7589e410d77011f7b4960befd35e872f0cb3f6b1beaa4:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3YzBiMmVmNmQwNjc0MjJmYzUyOGYwYjM5NmVkN2E2MTBlNTM1ZDY2NzNiMTZlNzJmYzBiOGQ5YTFjNDYwYmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg4MzEyMzNkMjhkOTUzNWQ3YjM3NjFkMjFhM2U5YWU0M2Q4MTYwZmQ1MTAzNWExNTM3ZDAxODJlODY4OGY4OWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRmYmQwMDkzMTRiYzI3MDg0MTY3MzRhMDJhZTVmZjM5YTFlNDhhMDUwYmU5MWY0M2IyZmFhOTIwMDJjNjJiZmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFiNTBjNjdmZWNhZTQ1MTU4MTY4ZWFhM2I4MjI0MjE5Y2RkNjY1ODZhYmJiM2M3ZThmYzc5OWQxYzcxODg5MzMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_9c8ed072e281463896e0680487e02a2c",
+      "statement": "The receipt seed file is created on first use with owner-only permissions.",
+      "evidence": [
+        {
+          "resource": "repo://src/praxis/kernel/receipts.py#L33-L48",
+          "version": "repo-lines-v1:sha256:8527abe4c9c6ced74167cbdc4bde6bd0c4d1343efb3b71bbd5b8687f58836a1c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyMGI0NTNmNWUwYzkyZDVmNmMyNTFhNWVhMTk2MGQ3MmYzYmQwNzk1NmFlODU3ZGEyMGUzMWE4OGM1NTk2OWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4ZWUzZDNhYzhjYTE4YjEwNTAxZWU2MmQ2NDc2ZGZmZmEzZWIxOWUyNmYxYmFiMDdiNDRkMTkxZDIzMzRjMGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI3NWE4Y2E0NzNkZWNlZmI2ZjcwY2M0YTZmNDg2MWJhNzNmYTQzNTlhMjBmOGFmYTExODdiOGU3OTk0ZjFlOGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM1MTk5M2RiZmEyYmQxY2RmZDQzMDhjYWQ3YzUzYWU0ODEwZTU0OWMzMjQzYWU5MzEwNWE2ZWRlODc3NzVhZGQifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-24T00:06:19.553Z"
+  }
+}

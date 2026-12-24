@@ -1,4 +1,4 @@
-# Praxis host for Modulo and Noesis — see docs/host.md.
+# Praxis host for Modulo and Noesis — see docs/operations/host.md.
 # Validate with: python -m praxis.host check --config examples/host.toml
 # Secrets never live here: client tokens are SHA-256 digests, the Noesis key is referenced.
 
@@ -59,7 +59,7 @@ open_files = 4096
 fs_stage_write = ["."]
 net_egress_fqdns = ["*.internal.example"]
 
-# Workers that fetch their work, on a port of their own. See docs/host.md#leases.
+# Workers that fetch their work, on a port of their own. See docs/execution/remote-workers.md.
 [remote]
 leased_executors = ["pool"]
 lease_seconds = 30
@@ -75,7 +75,7 @@ tls_certfile = "/etc/praxis/tls/workers.pem"
 tls_keyfile = "/etc/praxis/tls/workers.key"
 tls_client_ca = "/etc/praxis/tls/workers-ca.pem"
 
-# Proposed effects: no matching rule means deny. See docs/host.md#effects-and-approvals.
+# Proposed effects: no matching rule means deny. See docs/concepts/effects-and-approvals.md.
 [[effect_policy]]
 kind = "message_send"
 target = "releases"
@@ -91,11 +91,11 @@ base_url = "https://hooks.internal:8443"
 token_env = "PRAXIS_WEBHOOK_TOKEN"
 ca_file = "/etc/praxis/tls/internal-ca.pem"
 
-# The most a verified plan may request for its nodes; never "*". See docs/host.md#plans.
+# The most a verified plan may request for its nodes; never "*". See docs/concepts/graphs-and-planning.md.
 [planning]
 grant_allowlist = [{resource = "filesystem", actions = ["read"], scope = "/srv/data"}]
 
-# Remove expired workspaces and snapshots; see docs/operations.md#retention.
+# Remove expired workspaces and snapshots; see docs/workflows/publication-and-retention.md.
 [retention]
 workspace_days = 14
 interval_hours = 6
