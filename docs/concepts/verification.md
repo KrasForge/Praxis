@@ -5,7 +5,7 @@ description: How a contract judges the exact snapshot of an output, which valida
 tags: [verification, contract, validator, quarantine]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T23:56:39.993Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-b90d7a52da78d337c7f6b6ad
     resource: repo://src/praxis/kernel/contracts.py

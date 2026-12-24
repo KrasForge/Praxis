@@ -5,7 +5,7 @@ description: What Praxis is, how to run a first verified task and a host, and wh
 tags: [quickstart, overview, getting-started]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T23:56:39.993Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-05ccef8d4cf1698187f20464
     resource: repo://pyproject.toml

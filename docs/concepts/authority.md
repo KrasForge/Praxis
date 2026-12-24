@@ -5,7 +5,7 @@ description: How Praxis issues, narrows, checks and revokes authority with capab
 tags: [authority, capability, grant, security, secrets]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:37:35.345Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-ef9a34070025ce9b204ed25e
     resource: repo://src/praxis/kernel/authority.py

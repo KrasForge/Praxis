@@ -5,7 +5,7 @@ description: Who owns what in Praxis, the invariant every component protects, an
 tags: [architecture, kernel, invariants]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:37:35.345Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-05ccef8d4cf1698187f20464
     resource: repo://pyproject.toml

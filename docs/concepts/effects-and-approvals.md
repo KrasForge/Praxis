@@ -5,7 +5,7 @@ description: How writes to the outside world are proposed, decided by policy or 
 tags: [effects, approval, idempotency, receipt, compensation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:37:35.345Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-a90c8f13345394cb2ddd890e
     resource: repo://src/praxis/effects/__init__.py

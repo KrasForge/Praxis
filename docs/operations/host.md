@@ -5,7 +5,7 @@ description: Commands, configuration tables, client roles, TLS, limits, reload, 
 tags: [host, configuration, tls, roles, operations]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T23:56:39.993Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-6bc105d0782b9852615ca577
     resource: repo://deploy/oci/Dockerfile

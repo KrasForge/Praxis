@@ -5,7 +5,7 @@ description: The SQLite store behind processes and events, its ordering guarante
 tags: [storage, sqlite, journal, migration, compatibility]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:37:35.345Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-fda319cf3aa7fc4e6107f6cd
     resource: repo://src/praxis/compatibility.py

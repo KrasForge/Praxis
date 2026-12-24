@@ -5,7 +5,7 @@ description: HTTP routes of the control plane with the role each needs, plus ide
 tags: [api, http, sse, idempotency, errors]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:37:35.345Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-c20d08c0b3fb41140b2f9f8f
     resource: repo://src/praxis/api/asgi.py

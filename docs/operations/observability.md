@@ -5,7 +5,7 @@ description: Metrics projected from the journal, the health snapshot, optional t
 tags: [metrics, health, tracing, redaction, logging]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:37:35.345Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-97322ee1995afc29c51aa324
     resource: repo://src/praxis/host/__main__.py

@@ -5,7 +5,7 @@ description: Two ways to run work on other machines, dispatched and leased, and 
 tags: [remote, worker, lease, generation, fencing, recovery]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:37:35.345Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-ecdbff141cb4aa5ff1de553a
     resource: repo://src/praxis/executors/remote.py

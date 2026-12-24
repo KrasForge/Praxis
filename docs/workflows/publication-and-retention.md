@@ -5,7 +5,7 @@ description: From a private workspace over a content-addressed snapshot to an at
 tags: [workspace, snapshot, commit, retention]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:37:35.345Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-0a4eb0f78eb64bd39f0763f5
     resource: repo://src/praxis/kernel/runtime.py

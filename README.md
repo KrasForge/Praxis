@@ -234,7 +234,7 @@ src/praxis/
   host/            Modulo/Noesis deployment host: config, auth, TLS serving, publication
   compatibility.py version matrix and negotiation
   cli.py           console entry point
-docs/          the wiki, generated from this source
+docs/              the wiki, generated from this source
 examples/          offline demo, sample API server, host configuration
 scripts/           release qualification gate
 tests/             suites outside the package, run against the installed distribution

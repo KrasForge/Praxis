@@ -5,7 +5,7 @@ description: The gate that every change passes, the qualification of the built w
 tags: [testing, ci, qualification, acceptance, simulation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:37:35.345Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-5aee6f3767daa4c0d2909e5f
     resource: repo://.github/workflows/acceptance.yml

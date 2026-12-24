@@ -5,7 +5,7 @@ description: Admission of version 2 process graphs, plans written by a verified 
 tags: [graph, planning, speculation, join, orchestration]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:37:35.345Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-113e164d93466a60c533ec4e
     resource: repo://src/praxis/kernel/effect_service.py

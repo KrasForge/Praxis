@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:fb2c200affb7b01e30463d963b7c066dbebb00ab8420f9692b3fd309f3e7b3ed",
+  "pageVersion": "sha256:25e3d49015a836f89cd66aa9677e8f95a7d6d40ba4f04cc4254913bfe5a50ee6",
   "claims": [
     {
       "id": "claim_01c9fcba2e534a66b8ffb193327562c3",
@@ -165,7 +165,7 @@
       "statement": "With a separate worker listener, the client port answers the worker route with 421.",
       "evidence": [
         {
-          "resource": "repo://src/praxis/host/app.py#L291-L297",
+          "resource": "repo://src/praxis/host/app.py#L292-L298",
           "version": "repo-lines-v1:sha256:970b1d41277c895b2433dc1bfb6674491b9cfbd88b5d379cbdd4eb6ba318df59:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTllZGNlNDQzMzU1ZDZiNDljMzc1ZDRkNTE0OTgyMzIzNzVkNWUwODRhMTUyOTc0MWNmNDAxNmMwMDU3OTQ0NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWJkZDQzNzJkZjgxYjBjMGJkMThmZWIzN2MzYmIzNTY2ODE1YTc4MDEwNWQyYmZhYjIwZmFlODk3YzJjZTM1NyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzBjYzVhNGFkYjBkOTIwNGZkZmMyMzA2MWZjMmQxODM4NjE0MjY0OWMwNmU2M2JlYmI2NDY3ZGNlNzc0ZGIyOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2E5YWMzMDhiOWY5MjE3OTBmNjgwMWIyNjhiYTA1ODlhZjMxZmQ4NWZhYWNjZjQ1NWIxYWE3MWU5ZjU0Njk2YiJ9"
         }
       ]
@@ -173,6 +173,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T21:37:35.345Z"
+    "at": "2026-12-24T00:06:19.553Z"
   }
 }

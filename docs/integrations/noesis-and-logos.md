@@ -5,7 +5,7 @@ description: Reading context from Noesis, publishing results and memory to it, c
 tags: [noesis, logos, laplace, context, publication, proof]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T23:56:39.993Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-a461f372c46b23106625df90
     resource: repo://src/praxis/host/app.py

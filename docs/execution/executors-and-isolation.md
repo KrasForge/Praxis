@@ -5,7 +5,7 @@ description: The protocol every executor implements, how the local sandbox confi
 tags: [executor, sandbox, bubblewrap, egress, agents]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:37:35.345Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-54c942a042c4759d77177b14
     resource: repo://src/praxis/executors/claude.py

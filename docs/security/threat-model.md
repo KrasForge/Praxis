@@ -5,7 +5,7 @@ description: What Praxis protects, the nine boundaries TM-1 to TM-9 that code an
 tags: [security, threat-model, trust, isolation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T23:56:39.993Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-8d9363a84970cc3598dfba61
     resource: repo://src/praxis/api/auth.py

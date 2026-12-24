@@ -5,7 +5,7 @@ description: The typed asynchronous and synchronous clients, how they resume eve
 tags: [client, sdk, cli]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:37:35.345Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-73b3b837a19ccf5b22c0c600
     resource: repo://src/praxis/cli.py

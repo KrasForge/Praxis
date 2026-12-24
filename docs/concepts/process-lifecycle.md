@@ -5,7 +5,7 @@ description: States and transitions of a process, how a run settles, and how sig
 tags: [process, state, retry, recovery, budget]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T21:46:00.332Z
+    at: 2026-12-24T00:06:19.553Z
 sources:
   - id: openwiki-source-7ca5b1c5a094b2aa789abd77
     resource: repo://src/praxis/kernel/allocation.py
