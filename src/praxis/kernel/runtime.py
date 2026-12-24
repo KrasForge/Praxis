@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
 from enum import Enum
 import json
@@ -891,6 +891,46 @@ class Kernel:
         self.abandoned_transactions = abandoned
         for pid, record in pending.items():
             self._restore_staged_transaction(pid, record)
+
+    def settle_interrupted(self, executors: Collection[str]) -> tuple[str, ...]:
+        """Fail work that these executors ran inside a process that is gone, so that its owner can retry it.
+
+        Call it after ``recover_records`` and only for executors that cannot outlive their kernel: a remote
+        worker may still be at work. Whether a retry is safe is decided there, from the journal.
+        """
+        if self.tasks:
+            raise ValueError("cannot settle over running work")
+        interrupted = [
+            proc for proc in self.processes.values()
+            if proc.state in (State.RUNNING, State.SUSPENDED) and proc.spec.executor in executors
+        ]
+        for proc in interrupted:
+            pid = proc.process_id
+            outcome: Outcome | None = None
+            dispatched = False
+            for ev in self._durable_events(pid):
+                if ev.type == "process.retry":
+                    outcome, dispatched = None, False
+                elif ev.type == "process.outcome":
+                    outcome = Outcome.from_json(json.dumps(ev.payload))
+                elif ev.type == "worker.dispatch_pending":
+                    dispatched = True
+            if dispatched:
+                continue  # placed on a worker by an earlier configuration
+            # An outcome that was journaled before the end stays, unless it needs the verdict that was lost.
+            journaled = outcome is not None and outcome.status is not OutcomeStatus.COMPLETED
+            if outcome is None or not journaled:
+                outcome = Outcome(OutcomeStatus.UNAVAILABLE, "host_restarted", retryable=True)
+            self.verification.pop(pid, None)  # of an earlier attempt
+            if self.generations is not None:
+                self.generations.tombstone(pid)
+            self.results[pid] = outcome
+            if not journaled:
+                self._emit(proc, "process.outcome", json.loads(outcome.to_json()))
+            self._move(proc, outcome.process_state(verified=False))
+            self._emit(proc, "process.result", {"result": self.result(pid).to_json()})
+            self.budgets.release(pid)
+        return tuple(proc.process_id for proc in interrupted if proc.state in TERMINAL)
 
     def _recover_commits(self) -> None:
         """Journal a publication that a crash separated from its event, so that it blocks a second one."""
