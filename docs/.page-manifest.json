@@ -2,130 +2,130 @@
   "schemaVersion": 1,
   "pages": {
     "/docs/architecture/overview.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:790d4edb0563e01d7934edd1583e390cc7c8c96942ee517b94cfa6338e2a1ec1",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     },
     "/docs/architecture/storage-and-journal.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:d75950c5340b090b9cf4dc08b6b13c1dd2f43cbca512ea425b993b57bb429918",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     },
     "/docs/concepts/authority.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:927c84758a4d6856ed8aa90647e40a39a60b0673ec57f21d52eeec16c8ece3c5",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     },
     "/docs/concepts/effects-and-approvals.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:68fe386cbc7f0d3fd31fffb5ca615982e1ef0caef4d0c4577fdf9b2a224ca677",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     },
     "/docs/concepts/graphs-and-planning.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:36d88493a8afbe7a26dbfb96cce1dc8eaf26ccc9c31ee8dd44da47ea7ba6d5c5",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     },
     "/docs/concepts/process-lifecycle.md": {
-      "pageVersion": "sha256:3d03da131811f44d9a8667bc1081d22e2963333e62c5d19cd7059c8b2fc3cb29",
+      "pageVersion": "sha256:d36244e61cbe91fb15fb181f74eef747dee48af7d16b6e8a0f5a36c9c7a96a73",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "86e54a2d-4621-4663-a53e-4e341f7c47fd",
+      "gitHead": "e3db8bd4e1274842a56d779d085b4bcf30ba9728",
+      "sourceFingerprint": "sha256:4c5536ca5df52027bd26e3747cd67137f2d592134f1224a168f40b0a6b69ab0d"
     },
     "/docs/concepts/verification.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:4867db46bcdf877d67aad457d80730797845739319636f6d765cfd72521bed82",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     },
     "/docs/execution/executors-and-isolation.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:8b3d761ead325bb4375bd02ba170e90fc1c266e5c9c6d653fd204dc4dabd61bf",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     },
     "/docs/execution/remote-workers.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:25e3d49015a836f89cd66aa9677e8f95a7d6d40ba4f04cc4254913bfe5a50ee6",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     },
     "/docs/integrations/noesis-and-logos.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:d58d4d4200ca7381df0449a97418429519212eccd1cd961b4e3e00478fa15596",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     },
     "/docs/interfaces/client-and-cli.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:fad78a8049d98d579e92011eef3de90964f9280c422a57394df8d9935eab98b5",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     },
     "/docs/interfaces/control-plane-api.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:3c763bd38136af216f1b62967f2e82ef8e2263355aa704b62ef8c5d6a069b379",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     },
     "/docs/operations/host.md": {
-      "pageVersion": "sha256:41276237a076517d43ca8f08bb1525a28548b7baba477088ea3876a0eadc964f",
+      "pageVersion": "sha256:c8d062b4c1937075714d748244e607d5b296717e042c1612bc457cc4090b26f8",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "86e54a2d-4621-4663-a53e-4e341f7c47fd",
+      "gitHead": "e3db8bd4e1274842a56d779d085b4bcf30ba9728",
+      "sourceFingerprint": "sha256:4c5536ca5df52027bd26e3747cd67137f2d592134f1224a168f40b0a6b69ab0d"
     },
     "/docs/operations/observability.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:3a8a378939af588f6a628a6b90e184cbee13bb74a8400cf68c4fdcf1db2dcf96",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     },
     "/docs/quickstart.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:5d1130383a372a0d2c512dedecd890545d44293f8cee9f058eee805059ed616c",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     },
     "/docs/security/threat-model.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:53b65b370ae03b05ba12901e21b52adb21ec1d576bd3975232d9e8a41bc3d6cd",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     },
     "/docs/testing/qualification.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:940a1a56f46a71fe98fd7af50863042cfe21fa7bf96c39317e6e46cc060860e3",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     },
     "/docs/workflows/publication-and-retention.md": {
+      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
+      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0",
       "pageVersion": "sha256:76ca68ec2d37492e5e1222eda62a73ed125f39136451af7e58cf439056792f92",
       "completedBy": "claude-code",
-      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58",
-      "gitHead": "25c7938d5062735aa53137a4c5f130aed6d1991e",
-      "sourceFingerprint": "sha256:13f122d0194f6f435e2b0a064fdf6849342285d5624eb32c317a275f2cadbec0"
+      "completedRunId": "7a8606b3-fd4b-4e14-b054-de43d3461b58"
     }
   }
 }
