@@ -30,6 +30,7 @@ from praxis.host.effects import HostEffects, build_adapters
 from praxis.host.limits import Limiter, Rejection
 from praxis.host.publisher import TARGET, PublicationWorker, Publisher, result_payload
 from praxis.host.remote import RemoteRuntime, build_remote
+from praxis.host.triggers import MAX_HOOK_BYTES, TriggerService
 from praxis.kernel.authority import Authority
 from praxis.kernel.capabilities import Resource
 from praxis.kernel.effect_service import EffectAdapter, EffectService
@@ -56,6 +57,7 @@ from praxis.validators.noesis import NoesisBundleValidator
 from praxis.validators.plan import AllowedGrant, PlanValidator
 from praxis.validators.protocol import Validator
 from praxis.validators.remote import RemoteValidator
+from praxis.workflows.store import WorkflowService
 from praxis.workspaces.local import LocalWorkspaces
 from praxis.workspaces.retention import RetentionPolicy, RetentionReport, sweep
 
@@ -64,7 +66,7 @@ PUBLISH_METADATA = "praxis_host"
 ROUTE_WORDS = frozenset({
     "metrics", "v1", "health", "worker", "processes", "tree", "events", "control", "approvals", "interventions",
     "publication", "plan", "materialize", "effects", "apply", "reconcile", "pending", "decision",
-    "compensate", "graphs", "receipt", "receipt-key",
+    "compensate", "graphs", "gates", "workflows", "runs", "triggers", "enabled", "hooks", "receipt", "receipt-key",
 })
 QUIET_PATHS = frozenset({"/metrics", "/v1/health", "/v1/worker"})
 PUBLICATION_STATUS = {"accepted": 200, "duplicate": 200, "rejected": 409, "unavailable": 503}
@@ -72,6 +74,7 @@ PUBLICATION_STATUS = {"accepted": 200, "duplicate": 200, "rejected": 409, "unava
 
 class HostControlPlane(ControlPlane):
     remote: RemoteRuntime | None = None
+    triggers: TriggerService | None = None
 
     def __init__(
         self,
@@ -197,6 +200,30 @@ class HostControlPlane(ControlPlane):
                 )
             return 200, body
 
+    async def triggers_call(self, method: str, rest: list[str], data: dict[str, Any], actor: Actor) -> tuple[int, dict[str, Any]]:
+        if self.triggers is None:
+            raise APIError(404, "route_not_found")
+        owner = actor.identity
+        match (method, rest):
+            case ("GET", []):
+                return 200, self.triggers.listing(owner)
+            case ("POST", []):
+                return 201, self.triggers.create(owner, data)
+            case ("GET", [trigger_id]):
+                return 200, self.triggers.history(owner, trigger_id)
+            case ("DELETE", [trigger_id]):
+                return 200, self.triggers.remove(owner, trigger_id)
+            case ("POST", [trigger_id, "enabled"]) if set(data) == {"enabled"}:
+                return 200, self.triggers.switch(owner, trigger_id, data["enabled"])
+            case _:
+                raise APIError(404, "route_not_found")
+
+    async def receive_event(self, data: dict[str, Any], actor: Actor) -> dict[str, Any]:
+        if self.triggers is None:
+            raise APIError(404, "route_not_found")
+        who = dict(actor.attributes)
+        return await self.triggers.receive(who["client"], who.get("principal"), data.get("envelope"))
+
     def approval_expiry(self, effect: Effect) -> str | None:
         return None if self.policy is None else self.policy.expires_at(effect)
 
@@ -276,6 +303,8 @@ class HostApplication:
         self.workers: Application | WorkerApplication | None = None
         self.workers_port: int | None = None  # where the worker API went, when it has a listener of its own
         self.remote: RemoteRuntime | None = None
+        self.triggers: TriggerService | None = None
+        self.trigger_task: asyncio.Task[None] | None = None
         self._sighup = False
         self.spans = ServerSpans(self.handle, pattern(ROUTE_WORDS), QUIET_PATHS)
 
@@ -301,6 +330,8 @@ class HostApplication:
             await self.publication(scope, parts[2], receive, send)
         elif parts == ["metrics"]:
             await self.metrics(scope, send)
+        elif len(parts) == 3 and parts[:2] == ["v1", "hooks"] and self.triggers is not None:
+            await self.hook(scope, parts[2], receive, send, self.triggers)
         else:
             await self.app(scope, receive, send)
 
@@ -319,7 +350,9 @@ class HostApplication:
             await self.route(scope, receive, send)
             return
         parts = scope.get("path", "").strip("/").split("/")
-        submit = scope["method"] == "POST" and parts in (["v1", "processes"], ["v1", "graphs"])
+        submit = scope["method"] == "POST" and (
+            parts in (["v1", "processes"], ["v1", "graphs"]) or (parts[:2] == ["v1", "workflows"] and parts[4:] == ["runs"])
+        )
         stream = scope["method"] == "GET" and (
             (len(parts) == 4 and parts[:2] == ["v1", "processes"] and parts[3] == "events")
             or parts in (["v1", "effects", "events"], ["v1", "events"])
@@ -368,6 +401,31 @@ class HostApplication:
         if not task.cancelled() and task.exception() is not None:
             logger.error("abandoned request failed", exc_info=task.exception())
 
+    async def hook(self, scope: dict[str, Any], trigger_id: str, receive: Receive, send: Send, triggers: TriggerService) -> None:
+        """A webhook has no client token: the secret or signature of the trigger is what lets it in."""
+        try:
+            if scope["method"] != "POST":
+                raise APIError(405, "method_not_allowed")
+            raw = bytearray()
+            while True:
+                msg = await receive()
+                if msg["type"] == "http.disconnect":
+                    return
+                raw.extend(msg.get("body", b""))
+                if len(raw) > MAX_HOOK_BYTES:
+                    raise APIError(413, "request_too_large")
+                if not msg.get("more_body", False):
+                    break
+            try:
+                headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+            except UnicodeError:
+                raise APIError(422, "invalid_request") from None
+            response = await triggers.hook(trigger_id, headers, bytes(raw))
+            status = 200 if response["duplicate"] else 202
+        except APIError as exc:
+            status, response = exc.status, exc.to_dict()
+        await self.respond(send, status, response)
+
     async def metrics(self, scope: dict[str, Any], send: Send) -> None:
         """Prometheus text for a client with the ``health`` role. The catalog has no identifying labels."""
         actor = self.actor(scope)
@@ -409,6 +467,8 @@ class HostApplication:
                         logger.exception("startup recovery step failed")
                 if self.worker is not None:
                     self.worker_task = asyncio.create_task(self.worker.run())
+                if self.triggers is not None:
+                    self.trigger_task = asyncio.create_task(self.triggers.run())
                 if self.retention is not None and self.retention_interval is not None:
                     self.retention_task = asyncio.create_task(self.sweep_periodically(self.retention, self.retention_interval))
                 if self.reloader is not None:
@@ -434,6 +494,10 @@ class HostApplication:
                 logger.exception("retention sweep failed")
 
     async def shutdown(self) -> None:
+        if self.triggers is not None and self.trigger_task is not None:
+            self.triggers.stop()
+            await asyncio.gather(self.trigger_task, return_exceptions=True)
+            self.trigger_task = None
         if self.retention_task is not None:
             self.retention_task.cancel()
             await asyncio.gather(self.retention_task, return_exceptions=True)
@@ -608,6 +672,8 @@ class Host:
             changes.append("planning allowlist")
         if config.authority != self.config.authority:
             changes.append("authority ceiling")
+        if (config.triggers, config.event_signers) != (self.config.triggers, self.config.event_signers):
+            changes.append("triggers")
         self.security.config = self.control.config = self.config = config
         self.live["config"] = config
         if self.control.policy is not None:
@@ -911,7 +977,10 @@ def _build_host(
         kernel, planning.graphs, root / "canonical", lambda: live["config"].authority,
         remote_executors=lambda: remote_names, start=control.start_process,
     )
+    control.workflows = WorkflowService(store, lambda: live["config"].authority)
     control.graphs, control.receipts = graphs, ReceiptSigner.at(root / "receipt.key")
+    triggers = TriggerService(store, graphs, control.workflows, lambda: live["config"], ReceiptSigner.at(root / "hook.key").seed)
+    control.triggers = triggers
     if remote is not None:
         control.health.workers = remote.heartbeats
     lim = config.limits
@@ -933,6 +1002,7 @@ def _build_host(
         app.recovery.append(remote.resume)
     app.recovery.append(planning.recover)
     app.recovery.append(graphs.recover)
+    app.triggers = triggers
     if config_path is not None:
         app.reloader = host.reload_from_signal
     if config.retention.enabled and config.retention.interval_hours is not None:

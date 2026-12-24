@@ -165,6 +165,7 @@ def test_webhook_adapter_paths_encoding_error_classification_and_reconciliation(
                 "destination": "ops-room",
                 "text": "deploy ready",
                 "idempotency_key": "k/1?x=2#frag space",
+                "process_id": "p1",
             },
         )
 

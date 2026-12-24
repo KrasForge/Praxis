@@ -45,8 +45,8 @@ def test_reader_writer_pairs(component, writer, tmp_path):
     else:
         with pytest.raises(CompatibilityError, match="incompatible"):
             negotiate(component, [writer])
-    if component in {"process_graph", "receipt"}:
-        return  # documents without a model: tests/test_host_v2.py refuses their other versions
+    if component in {"process_graph", "receipt", "workflow"}:
+        return  # documents without a model: tests/test_host_v2.py and test_workflows.py refuse their other versions
     if component == "workspace":
         provider = LocalWorkspaces(tmp_path)
         provider.protocol_version = writer

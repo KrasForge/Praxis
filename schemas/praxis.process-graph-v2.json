@@ -129,9 +129,95 @@
               }
             ]
           },
+          "hold": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "delay_seconds": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 31622400
+                      }
+                    },
+                    "required": [
+                      "delay_seconds"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "approval": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "approvers": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^(?:[a-z0-9][a-z0-9._-]{0,63}(/([A-Za-z0-9][A-Za-z0-9._@+-]{0,127}|\\*))?)$"
+                            }
+                          },
+                          "expires_seconds": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 31622400
+                          },
+                          "prompt": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          }
+                        },
+                        "required": [
+                          "prompt"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "approval"
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "node_id": {
             "type": "string",
             "pattern": "^(?:[a-z0-9][a-z0-9_-]{0,63})$"
+          },
+          "receives": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "as": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "from": {
+                  "type": "string",
+                  "pattern": "^(?:[a-z0-9][a-z0-9_-]{0,63})$"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "from",
+                "path"
+              ]
+            }
           },
           "spec": {
             "type": "object",
@@ -196,6 +282,44 @@
               "contract",
               "executor",
               "objective"
+            ]
+          },
+          "when": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "equals": {
+                    "type": [
+                      "string",
+                      "integer",
+                      "boolean"
+                    ]
+                  },
+                  "field": {
+                    "type": "string",
+                    "pattern": "^(?:[A-Za-z0-9_-]{1,64}(\\.[A-Za-z0-9_-]{1,64}){0,7})$"
+                  },
+                  "from": {
+                    "type": "string",
+                    "pattern": "^(?:[a-z0-9][a-z0-9_-]{0,63})$"
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "equals",
+                  "field",
+                  "from",
+                  "path"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },

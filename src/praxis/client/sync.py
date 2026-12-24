@@ -60,6 +60,23 @@ class SyncClient:
     def graph(self, graph_id: str) -> dict[str, Any]:
         return _run(self._client.graph(graph_id))
 
+    def install_workflow(self, source: str, *, digest: str | None = None) -> dict[str, Any]:
+        return _run(self._client.install_workflow(source, digest=digest))
+
+    def workflows(self) -> list[dict[str, Any]]:
+        return _run(self._client.workflows())
+
+    def run_workflow(
+        self, name: str, version: str, digest: str, inputs: dict[str, Any], *, idempotency_key: str | None = None
+    ) -> dict[str, Any]:
+        return _run(self._client.run_workflow(name, version, digest, inputs, idempotency_key=idempotency_key))
+
+    def gates(self) -> list[dict[str, Any]]:
+        return _run(self._client.gates())
+
+    def decide_gate(self, graph_id: str, node: str, digest: str, *, approved: bool, reason: str) -> dict[str, Any]:
+        return _run(self._client.decide_gate(graph_id, node, digest, approved=approved, reason=reason))
+
     def inspect(self, process_id: str) -> ProcessView:
         return _run(self._client.inspect(process_id))
 

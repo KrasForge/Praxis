@@ -14,6 +14,7 @@ ACTION_ROLES = {
     "health": "health", "metrics": "health", "submit": "submit", "inspect": "read", "tree": "read", "events": "read",
     "control": "control", "interventions": "control", "approvals": "approve", "publication": "publish",
     "effects": "publish", "plan": "approve", "graph": "read", "receipt": "read", "receipt-key": "read",
+    "gates": "approve", "workflows": "read",
 }
 
 

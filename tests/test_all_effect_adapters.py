@@ -103,6 +103,15 @@ def build(kind, tmp_path):
     return adapter, effect, store
 
 
+def test_a_message_names_its_process():
+    receiver = Receiver()
+    effect = message_send("p", "a", "ops", "hi")
+    asyncio.run(WebhookMessageAdapter(receiver).apply(effect))
+    assert receiver.delivered[effect.idempotency_key] == {
+        "destination": "ops", "text": "hi", "idempotency_key": effect.idempotency_key, "process_id": "p",
+    }
+
+
 KINDS = [EffectKind.GIT_COMMIT, EffectKind.MESSAGE_SEND, EffectKind.ARTIFACT_PUBLISH]
 
 

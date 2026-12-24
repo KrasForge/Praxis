@@ -21,8 +21,14 @@ def _classify(method: str, segs: list[str]) -> tuple[str, str | None]:
         return "health", pid
     if method == "POST" and segs == ["v1", "processes"]:
         return "submit", pid
+    if segs == ["v1", "gates"] or (segs[:2] == ["v1", "graphs"] and segs[3:4] == ["gates"]):
+        return "gates", pid
     if segs[:2] == ["v1", "graphs"]:
         return ("submit" if method == "POST" else "graph"), pid
+    if segs == ["v1", "events"] and method == "POST":
+        return "submit", pid
+    if segs[:2] in (["v1", "workflows"], ["v1", "triggers"]):
+        return ("workflows" if method == "GET" else "submit"), pid
     if segs in (["v1", "events"], ["v1", "receipt-key"]):
         return segs[1], pid
     if segs[:2] == ["v1", "effects"]:
@@ -44,6 +50,10 @@ _ROUTE_FIELDS: dict[str, frozenset[str]] = {
     "materialize": frozenset({"reason"}),
     "effect_operation": frozenset({"attempt_id", "version", "reason"}),
     "decision": frozenset({"envelope", "reason"}),
+    "gate": frozenset({"approved", "digest", "reason"}),
+    "event": frozenset({"envelope"}),
+    "workflow": frozenset({"source", "digest"}),
+    "workflow_run": frozenset({"digest", "inputs"}),
 }
 
 
@@ -58,6 +68,14 @@ def _route_schema(method: str, segs: list[str]) -> str | None:
         return "effect_operation"
     if len(segs) == 4 and segs[:2] == ["v1", "effects"] and segs[3] == "decision":
         return "decision"
+    if len(segs) == 5 and segs[:2] == ["v1", "graphs"] and segs[3] == "gates":
+        return "gate"
+    if segs == ["v1", "events"]:
+        return "event"
+    if segs == ["v1", "workflows"]:
+        return "workflow"
+    if len(segs) == 5 and segs[:2] == ["v1", "workflows"] and segs[4] == "runs":
+        return "workflow_run"
     return None
 
 
@@ -196,6 +214,27 @@ class Application:
                 return (200 if res["duplicate"] else 202), res
             case ("GET", ["v1", "graphs", graph_id]):
                 return 200, self.service.inspect_graph(graph_id, actor.identity)
+            case ("GET", ["v1", "workflows"]):
+                return 200, self.service.list_workflows(actor.identity)
+            case ("POST", ["v1", "workflows"]):
+                res = self.service.install_workflow(data, actor.identity)
+                return (200 if res["duplicate"] else 201), res
+            case ("GET", ["v1", "workflows", name, version]):
+                return 200, self.service.inspect_workflow(name, version, actor.identity)
+            case ("DELETE", ["v1", "workflows", name, version]):
+                return 200, self.service.remove_workflow(name, version, actor.identity)
+            case ("POST", ["v1", "workflows", name, version, "runs"]):
+                res = await self.service.run_workflow(name, version, data, key, actor.identity)
+                return (200 if res["duplicate"] else 202), res
+            case (_, ["v1", "triggers", *rest]):
+                return await self.service.triggers_call(method, rest, data, actor)
+            case ("POST", ["v1", "events"]):
+                res = await self.service.receive_event(data, actor)
+                return (200 if res["duplicate"] else 202), res
+            case ("GET", ["v1", "gates"]):
+                return 200, self.service.gates(actor.identity)
+            case ("POST", ["v1", "graphs", graph_id, "gates", node]):
+                return 200, await self.service.decide_gate(graph_id, node, data, actor.identity)
             case ("GET", ["v1", "receipt-key"]):
                 return 200, self.service.receipt_key()
             case ("GET", ["v1", "processes", pid, "receipt"]):

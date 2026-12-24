@@ -2,8 +2,10 @@
 
 from dataclasses import dataclass
 import json
+import re
 from typing import Any
 
+from praxis._shared import is_rel_posix
 from praxis.kernel.contracts import Contract
 from praxis.kernel.grants import AuthorityGrant, GrantError
 from praxis.kernel.graph import Dependency, DependencyFailure, ProcessGraph, Requirement
@@ -14,7 +16,17 @@ SCHEMA = "praxis.process-graph"
 VERSION = 2
 MAX_NODES = 256
 TOP = frozenset({"schema", "schema_version", "nodes", "dependencies"})
-NODE = frozenset({"node_id", "spec", "authority", "delegated_by"})
+NODE = frozenset({"node_id", "spec", "authority", "delegated_by", "receives", "when", "hold"})
+RECEIVE = frozenset({"from", "path", "as"})
+WHEN = frozenset({"from", "path", "field", "equals"})
+DELAY = frozenset({"delay_seconds"})
+APPROVAL = frozenset({"approval"})
+GATE = frozenset({"prompt", "approvers", "expires_seconds"})
+MAX_RECEIVES = 32
+MAX_HOLD_SECONDS = 366 * 24 * 3600
+MAX_PROMPT = 2000
+FIELD = re.compile(r"[A-Za-z0-9_-]{1,64}(\.[A-Za-z0-9_-]{1,64}){0,7}")
+APPROVER = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}(/([A-Za-z0-9][A-Za-z0-9._@+-]{0,127}|\*))?")
 DEPENDENCY = frozenset({"prerequisite", "dependent", "requirement", "on_failure"})
 
 
@@ -30,6 +42,14 @@ class GraphNode:
     spec: ProcessSpec
     authority: AuthorityGrant
     delegated_by: str | None = None
+    receives: tuple[dict[str, str], ...] = ()  # files of finished nodes that lie in this workspace at the start
+    when: dict[str, Any] | None = None  # a value in the output of a finished node; otherwise the node is skipped
+    hold: dict[str, Any] | None = None  # time to pass, or a person to agree, before the node starts
+
+    @property
+    def rules(self) -> dict[str, Any]:
+        found = {"receives": list(self.receives), "when": self.when, "hold": self.hold}
+        return {name: value for name, value in found.items() if value}
 
 
 @dataclass(frozen=True)
@@ -68,6 +88,62 @@ def _closed(value: Any, path: str, allowed: frozenset[str], required: frozenset[
     return value
 
 
+def _output(entry: dict[str, Any], path: str) -> None:
+    if not isinstance(entry["from"], str) or not isinstance(entry["path"], str) or not is_rel_posix(entry["path"]):
+        raise GraphDocumentError("invalid_output_reference", path)
+
+
+def _receives(raw: Any, path: str) -> tuple[dict[str, str], ...]:
+    if not isinstance(raw, list) or len(raw) > MAX_RECEIVES:
+        raise GraphDocumentError("invalid_output_reference", path)
+    entries = []
+    for i, item in enumerate(raw):
+        entry = {"as": None, **_closed(item, f"{path}[{i}]", RECEIVE, frozenset({"from", "path"}))}
+        _output(entry, f"{path}[{i}]")
+        entry["as"] = entry["path"] if entry["as"] is None else entry["as"]
+        if not isinstance(entry["as"], str) or not is_rel_posix(entry["as"]) or entry["as"].split("/")[0] == ".praxis":
+            raise GraphDocumentError("invalid_output_reference", f"{path}[{i}].as")
+        entries.append(entry)
+    targets = [entry["as"] for entry in entries]
+    if len(set(targets)) != len(targets) or any(a != b and b.startswith(a + "/") for a in targets for b in targets):
+        raise GraphDocumentError("invalid_output_reference", path)
+    return tuple(entries)
+
+
+def _when(raw: Any, path: str) -> dict[str, Any]:
+    entry = _closed(raw, path, WHEN, WHEN)
+    _output(entry, path)
+    if not isinstance(entry["field"], str) or FIELD.fullmatch(entry["field"]) is None:
+        raise GraphDocumentError("invalid_condition", f"{path}.field")
+    if not isinstance(entry["equals"], (str, int, bool)):
+        raise GraphDocumentError("invalid_condition", f"{path}.equals")
+    return entry
+
+
+def _seconds(value: Any, path: str) -> int:
+    if type(value) is not int or not 1 <= value <= MAX_HOLD_SECONDS:
+        raise GraphDocumentError("invalid_hold", path)
+    return value
+
+
+def _hold(raw: Any, path: str) -> dict[str, Any]:
+    if isinstance(raw, dict) and "delay_seconds" in raw:
+        entry = _closed(raw, path, DELAY, DELAY)
+        return {"delay_seconds": _seconds(entry["delay_seconds"], f"{path}.delay_seconds")}
+    entry = _closed(raw, path, APPROVAL, APPROVAL)
+    path = f"{path}.approval"
+    gate = _closed(entry["approval"], path, GATE, frozenset({"prompt"}))
+    prompt, approvers = gate["prompt"], gate.get("approvers", [])
+    if not isinstance(prompt, str) or not prompt.strip() or "\x00" in prompt or len(prompt) > MAX_PROMPT:
+        raise GraphDocumentError("invalid_hold", f"{path}.prompt")
+    if not isinstance(approvers, list) or any(not isinstance(a, str) or APPROVER.fullmatch(a) is None for a in approvers):
+        raise GraphDocumentError("invalid_hold", f"{path}.approvers")
+    result: dict[str, Any] = {"prompt": prompt, "approvers": approvers}
+    if "expires_seconds" in gate:
+        result["expires_seconds"] = _seconds(gate["expires_seconds"], f"{path}.expires_seconds")
+    return {"approval": result}
+
+
 def _node(raw: Any, path: str) -> GraphNode:
     entry = _closed(raw, path, NODE, frozenset({"node_id", "spec", "authority"}))
     node_id, delegated_by = entry["node_id"], entry.get("delegated_by")
@@ -91,7 +167,25 @@ def _node(raw: Any, path: str) -> GraphNode:
         authority = AuthorityGrant.from_dict(entry["authority"])
     except GrantError as exc:
         raise GraphDocumentError(exc.code, f"{path}.authority.{exc.field}") from None
-    return GraphNode(node_id, spec, authority, delegated_by)
+    return GraphNode(
+        node_id, spec, authority, delegated_by,
+        _receives(entry.get("receives", []), f"{path}.receives"),
+        None if entry.get("when") is None else _when(entry["when"], f"{path}.when"),
+        None if entry.get("hold") is None else _hold(entry["hold"], f"{path}.hold"),
+    )
+
+
+def _check_references(nodes: tuple[GraphNode, ...], dependencies: tuple[Dependency, ...]) -> None:
+    """A node reads only what a direct prerequisite had to deliver."""
+    direct = {(d.prerequisite, d.dependent) for d in dependencies}
+    promised = {n.node_id: Contract.from_json(json.dumps(n.spec.contract)).required_outputs for n in nodes}
+    for i, node in enumerate(nodes):
+        found = [(f"nodes[{i}].receives[{j}]", entry) for j, entry in enumerate(node.receives)]
+        for path, entry in [*found, *([] if node.when is None else [(f"nodes[{i}].when", node.when)])]:
+            if (entry["from"], node.node_id) not in direct:
+                raise GraphDocumentError("dependency_required", f"{path}.from")
+            if entry["path"] not in promised[entry["from"]]:
+                raise GraphDocumentError("output_not_promised", f"{path}.path")
 
 
 def _dependency(raw: Any, path: str) -> Dependency:
@@ -133,4 +227,5 @@ def parse_graph(raw: Any) -> GraphDocument:
     except ValueError as exc:
         code = "dependency_cycle" if "cycle" in str(exc) else "invalid_dependency"
         raise GraphDocumentError(code, "graph.dependencies") from None
+    _check_references(nodes, dependencies)
     return GraphDocument(nodes, dependencies)

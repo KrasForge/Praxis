@@ -1,4 +1,5 @@
 import base64
+from collections.abc import Sequence
 from dataclasses import dataclass
 import json
 from typing import Any
@@ -28,6 +29,7 @@ class DecisionSigner:
     id: str
     client: str
     public_key: bytes
+    max_statement: int = MAX_STATEMENT
 
     @property
     def key_id(self) -> str:
@@ -58,7 +60,8 @@ def effect_digest(effect: Effect) -> str:
     }))
 
 
-def authenticate(envelope: Any, signers: tuple[DecisionSigner, ...]) -> Signed:
+def open_envelope(envelope: Any, signers: Sequence[DecisionSigner]) -> tuple[DecisionSigner, str]:
+    """The signer and the statement of a signed envelope, whatever the statement is about."""
     if not isinstance(envelope, dict):
         raise DecisionError(422, "invalid_decision_envelope")
     statement, signature, key_id = envelope.get("statement"), envelope.get("signature"), envelope.get("keyId")
@@ -75,8 +78,14 @@ def authenticate(envelope: Any, signers: tuple[DecisionSigner, ...]) -> Signed:
         sig_bytes = base64.b64decode(signature, validate=True)
     except ValueError:
         raise DecisionError(422, "invalid_decision_signature") from None
-    if len(raw) > MAX_STATEMENT or not ed25519.verify(signer.public_key, raw, sig_bytes):
+    if len(raw) > signer.max_statement or not ed25519.verify(signer.public_key, raw, sig_bytes):
         raise DecisionError(403, "decision_signature_invalid")
+    return signer, statement
+
+
+def authenticate(envelope: Any, signers: tuple[DecisionSigner, ...]) -> Signed:
+    signer, statement = open_envelope(envelope, signers)
+    raw, key_id = statement.encode(), signer.key_id
     try:
         values = json.loads(statement)
     except ValueError:

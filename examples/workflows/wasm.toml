@@ -1,0 +1,22 @@
+# A WebAssembly module (WASI) in the sandbox. The host needs wasmtime below /usr, and an [authority] that lets
+# the node read the directory of the module.
+workflow_api = "v1"
+name = "wasm-module"
+version = "1.0.0"
+
+[inputs.module]
+type = "string"
+description = "Path of the module on the host."
+choices = ["/srv/praxis/modules/uppercase.wasm"]
+use = ["argument", "authority"]
+
+[inputs.text]
+type = "string"
+
+[[nodes]]
+id = "module"
+objective = "Run the module on the text"
+inputs = ["text"]
+argv = ["/usr/bin/wasmtime", "run", "--dir=.", { input = "module" }]
+authority = { fs_read = [{ input = "module" }], fs_stage_write = ["."] }
+contract = { required_outputs = ["result.json"] }

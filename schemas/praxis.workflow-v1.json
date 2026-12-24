@@ -1,0 +1,450 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KrasForge/Praxis/schemas/praxis.workflow-v1.json",
+  "title": "Praxis workflow file, version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "inputs": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": {
+        "pattern": "^(?:[a-z][a-z0-9_]{0,63})$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "type": "array",
+            "minItems": 1
+          },
+          "default": {},
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "max_length": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 262144
+          },
+          "maximum": {
+            "type": "number"
+          },
+          "minimum": {
+            "type": "number"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "boolean",
+              "integer",
+              "json",
+              "number",
+              "string"
+            ]
+          },
+          "use": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "argument",
+                "authority"
+              ]
+            }
+          }
+        },
+        "required": [
+          "type"
+        ]
+      }
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^(?:[a-z0-9][a-z0-9-]{0,63})$"
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "approval": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "approvers": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[a-z0-9][a-z0-9._-]{0,63}(/([A-Za-z0-9][A-Za-z0-9._@+-]{0,127}|\\*))?)$"
+                }
+              },
+              "expires_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 31622400
+              },
+              "prompt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "prompt"
+            ]
+          },
+          "argv": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "input": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "input"
+                  ]
+                }
+              ]
+            }
+          },
+          "authority": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "cpu_sec": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "fs_read": {
+                "type": "array",
+                "maxItems": 256,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "input": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "input"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "fs_stage_write": {
+                "type": "array",
+                "maxItems": 256,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "input": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "input"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "mcp_scopes": {
+                "type": "array",
+                "maxItems": 256,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "input": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "input"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "mem_mb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "net_egress_fqdns": {
+                "type": "array",
+                "maxItems": 256,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "input": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "input"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "secret_handles": {
+                "type": "array",
+                "maxItems": 256,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "input": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "input"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "required": []
+          },
+          "budget": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "cost_microusd": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cpu_milliseconds": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "tool_calls": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "wall_milliseconds": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": []
+          },
+          "contract": {
+            "type": "object",
+            "minProperties": 1
+          },
+          "delay_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31622400
+          },
+          "environment": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "executor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^(?:[a-z0-9][a-z0-9_-]{0,63})$"
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "needs": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?:[a-z0-9][a-z0-9_-]{0,63})$"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "node": {
+                      "type": "string",
+                      "pattern": "^(?:[a-z0-9][a-z0-9_-]{0,63})$"
+                    },
+                    "on_failure": {
+                      "enum": [
+                        "block",
+                        "continue",
+                        "fail"
+                      ]
+                    },
+                    "requirement": {
+                      "enum": [
+                        "success",
+                        "terminal"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "node"
+                  ]
+                }
+              ]
+            }
+          },
+          "objective": {
+            "type": "string",
+            "minLength": 1
+          },
+          "receives": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "as": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "from": {
+                  "type": "string",
+                  "pattern": "^(?:[a-z0-9][a-z0-9_-]{0,63})$"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "from",
+                "path"
+              ]
+            }
+          },
+          "when": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "equals": {
+                "type": [
+                  "string",
+                  "integer",
+                  "boolean"
+                ]
+              },
+              "field": {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z0-9_-]{1,64}(\\.[A-Za-z0-9_-]{1,64}){0,7})$"
+              },
+              "from": {
+                "type": "string",
+                "pattern": "^(?:[a-z0-9][a-z0-9_-]{0,63})$"
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "equals",
+              "field",
+              "from",
+              "path"
+            ]
+          },
+          "with": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "contract",
+          "id",
+          "objective"
+        ]
+      }
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(?:(0|[1-9]\\d{0,5})\\.(0|[1-9]\\d{0,5})\\.(0|[1-9]\\d{0,5}))$"
+    },
+    "workflow_api": {
+      "const": "v1"
+    }
+  },
+  "required": [
+    "name",
+    "nodes",
+    "version",
+    "workflow_api"
+  ]
+}

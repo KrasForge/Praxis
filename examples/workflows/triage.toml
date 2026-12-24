@@ -1,0 +1,65 @@
+# Filter a list, take one of two branches and join them again.
+workflow_api = "v1"
+name = "triage"
+version = "1.0.0"
+description = "Keeps the urgent items and writes a report, or writes that there are none."
+
+[inputs.items]
+type = "json"
+description = "Objects with a title and a level."
+
+[inputs.level]
+type = "integer"
+description = "Items from this level on are urgent."
+default = 3
+minimum = 0
+maximum = 10
+
+[[nodes]]
+id = "filter"
+objective = "Keep the urgent items"
+inputs = ["items", "level"] # one JSON object on standard input
+argv = ["/usr/bin/python3", "-c", """
+import json, sys
+given = json.load(sys.stdin)
+kept = [item for item in given["items"] if item["level"] >= given["level"]]
+with open("kept.json", "w") as out:
+    json.dump({"items": kept, "found": bool(kept)}, out)
+"""]
+contract = { required_outputs = ["kept.json"] }
+
+[[nodes]]
+id = "urgent"
+objective = "Report the urgent items"
+needs = ["filter"]
+when = { from = "filter", path = "kept.json", field = "found", equals = true }
+receives = [{ from = "filter", path = "kept.json" }]
+argv = ["/usr/bin/python3", "-c", """
+import json
+items = json.load(open("kept.json"))["items"]
+open("report.md", "w").write("".join(f"- {item['title']}\\n" for item in items))
+"""]
+contract = { required_outputs = ["report.md"] }
+
+[[nodes]]
+id = "calm"
+objective = "Report that nothing is urgent"
+needs = ["filter"]
+when = { from = "filter", path = "kept.json", field = "found", equals = false }
+argv = ["/usr/bin/python3", "-c", "open('report.md', 'w').write('Nothing urgent.')"]
+contract = { required_outputs = ["report.md"] }
+
+# Waits for the end of both branches and takes the report of the one that ran.
+[[nodes]]
+id = "join"
+objective = "Hand over the report"
+needs = [{ node = "urgent", requirement = "terminal" }, { node = "calm", requirement = "terminal" }]
+receives = [
+    { from = "urgent", path = "report.md", as = "in/urgent.md" },
+    { from = "calm", path = "report.md", as = "in/calm.md" },
+]
+argv = ["/usr/bin/python3", "-c", """
+from pathlib import Path
+Path("result.md").write_text("".join(p.read_text() for p in sorted(Path("in").glob("*.md"))))
+"""]
+contract = { required_outputs = ["result.md"] }

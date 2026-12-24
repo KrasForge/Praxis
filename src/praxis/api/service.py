@@ -6,11 +6,12 @@ import json
 from typing import Any
 
 from praxis._shared import sha256_hex
+from praxis.api.auth import Actor
 from praxis.kernel.effect_service import EffectReceipt, EffectService
 from praxis.kernel.effects import Effect
 from praxis.kernel.events import Event
 from praxis.kernel.graph_document import GraphDocumentError
-from praxis.kernel.graph_service import GraphService
+from praxis.kernel.graph_service import GraphService, approver_matches
 from praxis.kernel.lifecycle import TERMINAL
 from praxis.kernel.planning import PlanningError
 from praxis.kernel.receipts import ReceiptSigner, process_receipt
@@ -19,6 +20,8 @@ from praxis.kernel.runtime import CancellationPolicy, Kernel, ProcessSignal, _su
 from praxis.kernel.spec import ProcessSpec, SpecError
 from praxis.observability.health import RuntimeHealth
 from praxis.storage.protocol import ProcessStore, StoredEvent
+from praxis.workflows.document import WorkflowError
+from praxis.workflows.store import WorkflowService, WorkflowStoreError
 
 _UNAVAILABLE_REASONS = frozenset({"effect_adapter_unavailable", "reconciliation_unavailable", "compensation_unavailable"})
 _STREAM_POLL_SECONDS = 0.05
@@ -73,6 +76,7 @@ def _parse_retry_policy(raw_options: Any) -> RetryPolicy:
 
 class ControlPlane:
     graphs: GraphService | None = None
+    workflows: WorkflowService | None = None
     receipts: ReceiptSigner | None = None
 
     def __init__(
@@ -141,6 +145,34 @@ class ControlPlane:
             raise APIError(422, "invalid_idempotency_key")
         return sha256_hex(f"{actor}\0{idempotency_key}".encode())
 
+    def _may_decide_gate(self, actor: str, gate: dict[str, Any], owner: str) -> bool:
+        """The people a gate names, or everyone who may read the run when it names nobody."""
+        if gate["approvers"]:
+            return any(approver_matches(rule, actor) for rule in gate["approvers"])
+        return self.may_read(actor, owner)
+
+    def gates(self, actor: str) -> dict[str, Any]:
+        entries = [] if self.graphs is None else self.graphs.gates()
+        return {"gates": [gate for gate in entries if self._may_decide_gate(actor, gate, gate["process_id"])]}
+
+    async def decide_gate(self, graph_id: str, node: str, data: dict[str, Any], actor: str) -> dict[str, Any]:
+        gate = None if self.graphs is None else self.graphs.gate(graph_id, node)
+        if self.graphs is None or gate is None or not (
+            self._may_decide_gate(actor, gate, gate["process_id"]) or self.may_read(actor, gate["process_id"])
+        ):
+            raise APIError(404, "gate_not_found")
+        if not self._may_decide_gate(actor, gate, gate["process_id"]):
+            raise APIError(403, "approver_not_authorized")
+        approved, digest = data.get("approved"), data.get("digest")
+        if type(approved) is not bool or not isinstance(digest, str):
+            raise APIError(422, "invalid_gate_decision")
+        try:
+            return await self.graphs.decide_gate(
+                graph_id, node, actor, approved, data.get("reason", "approved" if approved else "refused"), digest,
+            )
+        except PlanningError as exc:
+            raise APIError(exc.status, exc.code) from None
+
     async def submit_graph(self, data: dict[str, Any], idempotency_key: str | None, actor: str) -> dict[str, Any]:
         if self.graphs is None:
             raise APIError(404, "route_not_found")
@@ -155,6 +187,58 @@ class ControlPlane:
         return {
             "graph_id": record["graph_id"], "nodes": record["nodes"], "started": started, "duplicate": record["duplicate"],
         }
+
+    async def triggers_call(self, method: str, rest: list[str], data: dict[str, Any], actor: Actor) -> tuple[int, dict[str, Any]]:
+        """Triggers need a host that keeps running; the plain control plane has none."""
+        raise APIError(404, "route_not_found")
+
+    async def receive_event(self, data: dict[str, Any], actor: Actor) -> dict[str, Any]:
+        raise APIError(404, "route_not_found")
+
+    def _workflows(self) -> WorkflowService:
+        if self.workflows is None or self.graphs is None:
+            raise APIError(404, "route_not_found")
+        return self.workflows
+
+    def list_workflows(self, actor: str) -> dict[str, Any]:
+        return {"workflows": self._workflows().list(actor)}
+
+    def install_workflow(self, data: dict[str, Any], actor: str) -> dict[str, Any]:
+        service = self._workflows()
+        source, digest = data.get("source"), data.get("digest")
+        if not isinstance(source, str) or (digest is not None and not isinstance(digest, str)):
+            raise APIError(422, "invalid_workflow")
+        try:
+            return service.install(actor, source, digest)
+        except WorkflowError as exc:
+            raise APIError(422, exc.code, {"path": exc.path}) from None
+        except WorkflowStoreError as exc:
+            raise APIError(exc.status, exc.code) from None
+
+    def inspect_workflow(self, name: str, version: str, actor: str) -> dict[str, Any]:
+        try:
+            return self._workflows().inspect(actor, name, version)
+        except WorkflowStoreError as exc:
+            raise APIError(exc.status, exc.code) from None
+
+    def remove_workflow(self, name: str, version: str, actor: str) -> dict[str, Any]:
+        try:
+            self._workflows().remove(actor, name, version)
+        except WorkflowStoreError as exc:
+            raise APIError(exc.status, exc.code) from None
+        return {"name": name, "version": version, "removed": True}
+
+    async def run_workflow(self, name: str, version: str, data: dict[str, Any], key: str | None, actor: str) -> dict[str, Any]:
+        digest, inputs = data.get("digest"), data.get("inputs", {})
+        if not isinstance(digest, str) or not isinstance(inputs, dict):
+            raise APIError(422, "invalid_workflow_run")
+        try:
+            document = self._workflows().load(actor, name, version, digest).compile(inputs)
+        except WorkflowError as exc:
+            raise APIError(422, exc.code, {"path": exc.path}) from None
+        except WorkflowStoreError as exc:
+            raise APIError(exc.status, exc.code) from None
+        return await self.submit_graph(document, key, actor)
 
     def inspect_graph(self, graph_id: str, actor: str | None) -> dict[str, Any]:
         owner = None if self.graphs is None else self.graphs.owner_of(graph_id)
@@ -310,6 +394,8 @@ class ControlPlane:
             try:
                 if data.get("attempt_id") != proc.attempt_id:
                     raise APIError(409, "stale_process_attempt")
+                if operation == "retry" and self.graphs is not None and "skipped" in self.graphs.holds.get(process_id, {}):
+                    raise APIError(409, "node_was_skipped")  # a second attempt would not ask its condition or gate again
                 outcome = await self._run_control_op(process_id, operation, data)
             except APIError as exc:
                 record_control({"operation": operation, "applied": False, "code": exc.code})

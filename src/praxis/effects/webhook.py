@@ -30,6 +30,8 @@ class WebhookMessageAdapter:
             "destination": effect.target,
             "text": effect.payload["text"],
             "idempotency_key": effect.idempotency_key,
+            # The receiver can ask the host whose process this is; the text itself proves nothing.
+            "process_id": effect.process_id,
         }
         try:
             reply = await self.transport.request("POST", self.send_path, req_body)
