@@ -60,6 +60,25 @@ An exception in a validator becomes `error`. It never becomes a pass.
 
 A validator implements `validate(source, check)` and returns a `CheckResult` with the same check ID. A different ID counts as an error. Validators are trusted: one that lies can approve bad output.
 
+### Simulations checked by Chora
+
+[Chora](https://github.com/KrasForge/Chora) answers as a `RemoteValidator` when its server has trusted keys. Name it in `[[validators]]`, then a contract can ask for a simulation:
+
+```json
+{"check_id": "workers", "kind": "chora", "parameters": {
+  "kind": "workers", "subject": "deploy/workers.json", "run": "deploy/run",
+  "limits": {"oom_kills": 2, "retry_share": 0.5, "stall_seconds": 600}}}
+```
+
+| `kind` | What the change holds | The contract states |
+| --- | --- | --- |
+| `model` | a model and the folder of its sweep | `limits` for its invariants, and `least_runs` |
+| `workers` | a worker pool and the folder from `chora check-workers` | `limits` |
+| `market` | a lending market and the folder from `chora hunt-econ` | nothing more |
+| `board` | a board with its STEP file | `limits` for the temperature of its parts |
+
+Chora checks the signature and runs the sweep again before it answers. The limits belong in the contract because the author of a change also writes the limits in the file: a genuine receipt for looser limits does not pass.
+
 ## Quarantine
 
 Rejected output is kept as evidence. The judged snapshot is written to `quarantine/<attempt>/tree` in the workspace root, with `report.json` beside it. Files lose their execute permission. The directory is built under a temporary name and then renamed, so a half-written entry is never visible under its final name.
