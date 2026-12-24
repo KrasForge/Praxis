@@ -14,7 +14,7 @@ interface for people. Noesis owns knowledge. Adapters hold the code for each
 model; the kernel does not.
 
 - **Status:** v1.3.0, with v1 wire contracts, version 2 graphs and receipts, and SQLite layout 3. [Testing and
-  qualification](openwiki/testing/qualification.md) describes the evidence behind a release.
+  qualification](docs/testing/qualification.md) describes the evidence behind a release.
 - **Requires:** Python 3.11 to 3.14. Local sandboxed execution needs Linux and
   [Bubblewrap](https://github.com/containers/bubblewrap).
 - **Dependencies:** none at runtime. The kernel, the API, the client and the
@@ -122,7 +122,7 @@ restart, a retry, a remote dispatch and a recovery.
 | Effect | A write to the world outside the workspace, for example a git commit, a message or a publication. Praxis stages it and approves it apart from execution, and gives it an idempotency receipt. |
 | `ProcessGraph` | Dependencies in a DAG, with requirements for success or for a terminal state, and policies of block, fail or continue. `GraphStore` keeps them. |
 
-Read the [architecture](openwiki/architecture/overview.md) to see how these parts
+Read the [architecture](docs/architecture/overview.md) to see how these parts
 fit together.
 
 ## Executors
@@ -144,7 +144,7 @@ cancel, the kernel refuses work that has a wall limit.
 
 The three agent adapters need `isolated_worker=True`. This flag is an assertion
 by the host that something else confines the worker. The flag does not make a
-sandbox. See [executors and isolation](openwiki/execution/executors-and-isolation.md).
+sandbox. See [executors and isolation](docs/execution/executors-and-isolation.md).
 
 ## Serving and consuming the control plane
 
@@ -173,12 +173,12 @@ view = await client.inspect(receipt.process_id)
 
 The sample server has one operator and a fake executor, on purpose. Before you
 expose it, put TLS, rate limits, deadlines and a real authorization rule in
-front of it. The [control-plane API](openwiki/interfaces/control-plane-api.md) lists
+front of it. The [control-plane API](docs/interfaces/control-plane-api.md) lists
 what a host must supply.
 
 For a real deployment alongside Modulo and Noesis, `praxis.host` supplies that host:
 role-scoped client tokens with per-user delegation, mutual TLS in both directions,
-Noesis context and a manual or event-driven publication trigger — see [host](openwiki/operations/host.md).
+Noesis context and a manual or event-driven publication trigger — see [host](docs/operations/host.md).
 
 ```sh
 python -m praxis.host token --client modulo       # client digest for host.toml (start from examples/host.toml)
@@ -188,16 +188,16 @@ uv run --with uvicorn python -m praxis.host serve --config host.toml
 
 ## Documentation
 
-The documentation is a wiki in [openwiki/](openwiki/quickstart.md). It is generated from this
+The documentation is a wiki in [docs/](docs/quickstart.md). It is generated from this
 source with [OpenWiki](https://github.com/langchain-ai/openwiki); start with the
-[quickstart](openwiki/quickstart.md). Before you host native workloads, read the
-[threat model](openwiki/security/threat-model.md).
+[quickstart](docs/quickstart.md). Before you host native workloads, read the
+[threat model](docs/security/threat-model.md).
 
 ## Development
 
 ```sh
 uv run pytest
-uv run pytest acceptance -rs   # opt-in live checks; see openwiki/testing/qualification.md
+uv run pytest acceptance -rs   # opt-in live checks; see docs/testing/qualification.md
 uv run ruff check .
 uv run mypy            # strict, over src/
 ```
@@ -234,7 +234,7 @@ src/praxis/
   host/            Modulo/Noesis deployment host: config, auth, TLS serving, publication
   compatibility.py version matrix and negotiation
   cli.py           console entry point
-openwiki/          the wiki, generated from this source
+docs/          the wiki, generated from this source
 examples/          offline demo, sample API server, host configuration
 scripts/           release qualification gate
 tests/             suites outside the package, run against the installed distribution

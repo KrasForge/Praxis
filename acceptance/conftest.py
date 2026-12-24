@@ -1,7 +1,7 @@
 """Live acceptance against real providers: opt-in, never on pull requests.
 
 Every check skips unless its credentials and switches are present in the environment
-(see openwiki/testing/qualification.md). A run writes a dated record to $PRAXIS_ACCEPTANCE_RECORD
+(see docs/testing/qualification.md). A run writes a dated record to $PRAXIS_ACCEPTANCE_RECORD
 (default: acceptance-record.json) with the result of every check and the provider
 versions it saw. Before the record is written, it and every runtime database and
 workspace the checks created are scanned for the secret values in SECRET_VARIABLES;
