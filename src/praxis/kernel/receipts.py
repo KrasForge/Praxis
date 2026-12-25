@@ -3,14 +3,16 @@
 import base64
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from praxis._shared import canonical_bytes, dump_json, sha256_hex
+from praxis._shared import canonical_bytes, dump_json, parse_aware_iso, sha256_hex
 from praxis.kernel import ed25519
 from praxis.kernel.events import Event
+from praxis.kernel.parsing import load_object
 from praxis.kernel.spec import ProcessSpec
 
 if TYPE_CHECKING:
@@ -22,6 +24,10 @@ FIELDS = frozenset({
     "schema", "schema_version", "process_id", "attempt_id", "generation", "spec_sha256", "contract_sha256",
     "state", "outcome", "verification", "artifacts", "canonical_revision", "issued_at", "signature",
 })
+TRUSTED_KEYS_SCHEMA = "praxis.trusted-keys"
+TRUSTED_KEYS_VERSION = 1
+_TRUSTED_KEY_FIELDS = frozenset({"algorithm", "key_id", "public_key", "retired_valid_until"})
+_TRUSTED_RING_FIELDS = frozenset({"schema", "schema_version", "keys"})
 
 
 @dataclass(frozen=True)
@@ -49,6 +55,14 @@ class ReceiptSigner:
 
     def describe(self) -> dict[str, str]:
         return {"algorithm": "ed25519", "key_id": self.key_id, "public_key": base64.b64encode(self.public_key).decode()}
+
+    def trusted_key(self, *, retired_valid_until: str | datetime | None = None) -> "TrustedKey":
+        cutoff = (
+            None if retired_valid_until is None
+            else _parse_utc_iso(retired_valid_until, "retired_valid_until") if isinstance(retired_valid_until, str)
+            else _require_utc_datetime(retired_valid_until, "retired_valid_until")
+        )
+        return TrustedKey(self.public_key, retired_valid_until=cutoff)
 
     @property
     def public_key(self) -> bytes:
@@ -109,8 +123,171 @@ def process_receipt(kernel: "Kernel", process_id: str, history: tuple[Event, ...
     ))
 
 
-def verify(receipt: Any, public_key: bytes) -> bool:
-    """Whether this exact receipt was signed with the key. Unknown fields or versions never verify."""
+def _require_utc_datetime(value: Any, label: str) -> datetime:
+    if not isinstance(value, datetime) or value.utcoffset() != timedelta(0):
+        raise ValueError(f"{label} must be an ISO-8601 UTC timestamp")
+    return value.astimezone(timezone.utc)
+
+
+def _parse_utc_iso(value: Any, label: str) -> datetime:
+    dt = parse_aware_iso(value, f"{label} must be an ISO-8601 UTC timestamp")
+    return _require_utc_datetime(dt, label)
+
+
+def _decode_public_key(value: Any) -> bytes:
+    if not isinstance(value, str) or not value:
+        raise ValueError("public_key must be a base64 Ed25519 key")
+    try:
+        raw = base64.b64decode(value, validate=True)
+    except ValueError:
+        raise ValueError("public_key must be valid base64") from None
+    if len(raw) == 44:
+        raw = ed25519.raw_public_key(raw)
+    if not ed25519.is_valid_public_key(raw):
+        raise ValueError("invalid or small-order Ed25519 public key")
+    return raw
+
+
+@dataclass(frozen=True)
+class TrustedKey:
+    """One Ed25519 receipt verification key, optionally retired after ``retired_valid_until`` (UTC)."""
+
+    public_key: bytes
+    retired_valid_until: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if not ed25519.is_valid_public_key(self.public_key):
+            raise ValueError("invalid or small-order Ed25519 public key")
+        if self.retired_valid_until is not None:
+            object.__setattr__(
+                self, "retired_valid_until", _require_utc_datetime(self.retired_valid_until, "retired_valid_until"),
+            )
+
+    @property
+    def key_id(self) -> str:
+        return key_id(self.public_key)
+
+    def is_valid_at(self, issued_at: datetime) -> bool:
+        """True if this key was valid to sign receipts at ``issued_at`` (inclusive of ``retired_valid_until``)."""
+        if issued_at.utcoffset() is None:
+            return False
+        if self.retired_valid_until is None:
+            return True
+        return issued_at.astimezone(timezone.utc) <= self.retired_valid_until
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "algorithm": "ed25519",
+            "key_id": self.key_id,
+            "public_key": base64.b64encode(self.public_key).decode(),
+        }
+        if self.retired_valid_until is not None:
+            out["retired_valid_until"] = self.retired_valid_until.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+        return out
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "TrustedKey":
+        if not isinstance(data, dict) or set(data) - _TRUSTED_KEY_FIELDS:
+            raise ValueError("invalid trusted key entry")
+        if "algorithm" in data and data["algorithm"] != "ed25519":
+            raise ValueError("unsupported key algorithm")
+        raw_key = _decode_public_key(data.get("public_key"))
+        expected_id = key_id(raw_key)
+        if "key_id" in data:
+            if not isinstance(data["key_id"], str) or data["key_id"] != expected_id:
+                raise ValueError("key_id does not match public_key")
+        raw_retired = data.get("retired_valid_until")
+        retired = None if raw_retired is None else _parse_utc_iso(raw_retired, "retired_valid_until")
+        return cls(raw_key, retired_valid_until=retired)
+
+
+@dataclass(frozen=True)
+class TrustedKeyRing:
+    """Multi-key Ed25519 receipt verification ring supporting key rotation via ``retired_valid_until``."""
+
+    keys: tuple[TrustedKey, ...]
+
+    def __post_init__(self) -> None:
+        if not self.keys:
+            raise ValueError("trusted key ring must contain at least one key")
+        seen: set[str] = set()
+        for entry in self.keys:
+            if entry.key_id in seen:
+                raise ValueError(f"duplicate key_id in trusted key ring: {entry.key_id}")
+            seen.add(entry.key_id)
+
+    def get(self, kid: str) -> TrustedKey | None:
+        for entry in self.keys:
+            if entry.key_id == kid:
+                return entry
+        return None
+
+    def verify(self, receipt: Any) -> bool:
+        """Verify a receipt against the key ring, enforcing ``retired_valid_until`` fail-closed."""
+        if not isinstance(receipt, dict) or set(receipt) != FIELDS:
+            return False
+        if receipt["schema"] != SCHEMA or type(receipt["schema_version"]) is not int or receipt["schema_version"] != VERSION:
+            return False
+        signature = receipt["signature"]
+        if (
+            not isinstance(signature, dict)
+            or set(signature) != {"algorithm", "key_id", "value"}
+            or signature["algorithm"] != "ed25519"
+            or not isinstance(signature["key_id"], str)
+        ):
+            return False
+        entry = self.get(signature["key_id"])
+        if entry is None:
+            return False
+        try:
+            issued_at = parse_aware_iso(receipt["issued_at"], "invalid issued_at")
+        except ValueError:
+            return False
+        if not entry.is_valid_at(issued_at):
+            return False
+        return _verify_with_key(receipt, entry.public_key)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema": TRUSTED_KEYS_SCHEMA,
+            "schema_version": TRUSTED_KEYS_VERSION,
+            "keys": [entry.to_dict() for entry in self.keys],
+        }
+
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict(), sort_keys=True, indent=2)
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "TrustedKeyRing":
+        if not isinstance(data, dict) or set(data) - _TRUSTED_RING_FIELDS:
+            raise ValueError("invalid trusted_keys document")
+        if ("schema" in data) != ("schema_version" in data):
+            raise ValueError("schema and schema_version must be set together")
+        if "schema" in data:
+            if data["schema"] != TRUSTED_KEYS_SCHEMA:
+                raise ValueError("unknown trusted_keys schema")
+            if type(data["schema_version"]) is not int or data["schema_version"] != TRUSTED_KEYS_VERSION:
+                raise ValueError("unsupported trusted_keys schema_version")
+        raw_keys = data.get("keys")
+        if not isinstance(raw_keys, list) or not raw_keys:
+            raise ValueError("trusted_keys.keys must be a nonempty list")
+        return cls(tuple(TrustedKey.from_dict(item) for item in raw_keys))
+
+    @classmethod
+    def from_json(cls, raw: str) -> "TrustedKeyRing":
+        return cls.from_dict(load_object(raw))
+
+    @classmethod
+    def load(cls, path: Path) -> "TrustedKeyRing":
+        return cls.from_json(path.read_text(encoding="utf-8"))
+
+
+def load_trusted_keys(path: Path) -> TrustedKeyRing:
+    """Load and strictly validate a ``trusted_keys.json`` Ed25519 key ring."""
+    return TrustedKeyRing.load(path)
+
+
+def _verify_with_key(receipt: Any, public_key: bytes) -> bool:
     if not isinstance(receipt, dict) or set(receipt) != FIELDS:
         return False
     if receipt["schema"] != SCHEMA or type(receipt["schema_version"]) is not int or receipt["schema_version"] != VERSION:
@@ -126,6 +303,13 @@ def verify(receipt: Any, public_key: bytes) -> bool:
     except (ValueError, TypeError):
         return False
     return ed25519.verify(public_key, signed, raw)
+
+
+def verify(receipt: Any, public_key: bytes | TrustedKeyRing) -> bool:
+    """Whether this exact receipt was signed with the key (or key ring). Unknown fields or versions never verify."""
+    if isinstance(public_key, TrustedKeyRing):
+        return public_key.verify(receipt)
+    return _verify_with_key(receipt, public_key)
 
 
 def load(raw: str) -> dict[str, Any]:
