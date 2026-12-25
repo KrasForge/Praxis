@@ -30,9 +30,11 @@ BUILTIN_VALIDATORS = frozenset({
     "logos-proof",
     "laplace-replay",
     "basanos-audit",
+    "mev-sim",
 })
 BASANOS_VALIDATOR = "basanos"
 BASANOS_AUDIT_VALIDATOR = "basanos-audit"
+MEV_SIM_VALIDATOR = "mev-sim"
 BASANOS_DEFAULT_PATH = "/v1/validate"
 BASANOS_DEFAULT_PORT = 8350
 CLIENT_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
