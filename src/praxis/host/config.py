@@ -21,7 +21,15 @@ EFFECT_POLICIES = frozenset({"auto", "human", "deny"})
 APPROVER = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}(/([A-Za-z0-9][A-Za-z0-9._@+-]{0,127}|\*))?")
 EXECUTORS = frozenset({"fake", "local"})
 PUBLICATION_MODES = frozenset({"off", "manual", "auto"})
-BUILTIN_VALIDATORS = frozenset({"plan", "noesis-bundle", "compose-release", "logos-proof", "laplace-replay"})
+BUILTIN_VALIDATORS = frozenset({
+    "plan",
+    "noesis-bundle",
+    "compose-release",
+    "noesis-kg-bundle",
+    "noesis-wiki-bundle",
+    "logos-proof",
+    "laplace-replay",
+})
 BASANOS_VALIDATOR = "basanos"
 BASANOS_DEFAULT_PATH = "/v1/validate"
 BASANOS_DEFAULT_PORT = 8350
