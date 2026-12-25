@@ -1,0 +1,228 @@
+{
+  "schema": "praxis.process-graph",
+  "schema_version": 2,
+  "nodes": [
+    {
+      "node_id": "r0_r1_primary_acquire",
+      "spec": {
+        "objective": "Start Deep Research intake session, decompose sub-claims across d<NNN> packs, and ingest primary documents into capture archive",
+        "executor": "techne_leased",
+        "metadata": {
+          "workflow": "deep-research",
+          "depth": "deep",
+          "harness": {
+            "profile": "epistemic-researcher",
+            "task_class": "epistemic_research"
+          }
+        },
+        "contract": {
+          "required_outputs": [
+            "claim_plan.json",
+            "capture_manifest.json"
+          ],
+          "validators": [
+            {
+              "check_id": "plan_schema",
+              "validator": "plan",
+              "required": true
+            }
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "claim_plan.json",
+          "capture_manifest.json"
+        ],
+        "net_egress_fqdns": [
+          "api.openalex.org",
+          "api.crossref.org",
+          "sdw-wsrest.ecb.europa.eu",
+          "ec.europa.eu",
+          "eur-lex.europa.eu",
+          "www.gesetze-im-internet.de"
+        ],
+        "mcp_scopes": [
+          "noesis/route_intake_mode",
+          "noesis/preflight_intake_mode",
+          "noesis/start_intake_mode",
+          "noesis/coverage",
+          "noesis/search",
+          "metron/list_assets_and_lineage",
+          "capture/*"
+        ],
+        "secret_handles": [],
+        "cpu_sec": 300,
+        "mem_mb": 1536
+      }
+    },
+    {
+      "node_id": "r2b_adversarial_counter_hunt",
+      "spec": {
+        "objective": "Search exclusively for retractions, methodological flaws, revised vintages, and primary counter-evidence refuting claim_plan.json",
+        "executor": "techne_leased",
+        "metadata": {
+          "workflow": "deep-research",
+          "depth": "deep",
+          "harness": {
+            "profile": "epistemic-researcher",
+            "task_class": "epistemic_critic",
+            "limits": {
+              "wall_seconds": 900,
+              "cost_usd": 1.50
+            }
+          }
+        },
+        "contract": {
+          "required_outputs": [
+            "counter_evidence.bundle.json"
+          ],
+          "validators": [
+            {
+              "check_id": "counter_bundle_valid",
+              "validator": "noesis-bundle",
+              "required": true,
+              "parameters": {
+                "bundles": [
+                  "counter_evidence.bundle.json"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "counter_evidence.bundle.json"
+        ],
+        "net_egress_fqdns": [
+          "api.openalex.org",
+          "api.crossref.org",
+          "ec.europa.eu"
+        ],
+        "mcp_scopes": [
+          "noesis/search",
+          "noesis/verify",
+          "noesis/export",
+          "metron/query_published_vintage",
+          "capture/get_span"
+        ],
+        "secret_handles": [],
+        "cpu_sec": 180,
+        "mem_mb": 1024
+      },
+      "receives": [
+        {
+          "from": "r0_r1_primary_acquire",
+          "path": "claim_plan.json"
+        }
+      ]
+    },
+    {
+      "node_id": "r3_r5_triangulate_and_compose",
+      "spec": {
+        "objective": "Merge primary and counter-evidence under Noesis INV-01..05, build citations.lock.json and reproducible dossier, complete intake session, and stage Modulo note",
+        "executor": "techne_leased",
+        "metadata": {
+          "workflow": "deep-research",
+          "depth": "deep",
+          "harness": {
+            "profile": "epistemic-researcher",
+            "task_class": "epistemic_research"
+          }
+        },
+        "contract": {
+          "required_outputs": [
+            "final.bundle.json",
+            "dossier.composition.json",
+            "citations.lock.json",
+            "release/dossier.pdf"
+          ],
+          "validators": [
+            {
+              "check_id": "noesis_verdict_gate",
+              "validator": "noesis-bundle",
+              "required": true,
+              "parameters": {
+                "bundles": [
+                  "final.bundle.json"
+                ]
+              }
+            },
+            {
+              "check_id": "compose_release_gate",
+              "validator": "compose-release",
+              "required": true,
+              "parameters": {
+                "composition": "dossier.composition.json",
+                "citations_lock": "citations.lock.json",
+                "release_artifacts": [
+                  "release/dossier.pdf"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "final.bundle.json",
+          "dossier.composition.json",
+          "citations.lock.json",
+          "release/"
+        ],
+        "net_egress_fqdns": [],
+        "mcp_scopes": [
+          "noesis/verify",
+          "noesis/export",
+          "noesis/command_intake_mode",
+          "metron/query_published_vintage",
+          "capture/get_span",
+          "chora/layout_graph",
+          "compose/*",
+          "modulo/stage_draft"
+        ],
+        "secret_handles": [],
+        "cpu_sec": 300,
+        "mem_mb": 1536
+      },
+      "receives": [
+        {
+          "from": "r0_r1_primary_acquire",
+          "path": "claim_plan.json"
+        },
+        {
+          "from": "r0_r1_primary_acquire",
+          "path": "capture_manifest.json"
+        },
+        {
+          "from": "r2b_adversarial_counter_hunt",
+          "path": "counter_evidence.bundle.json"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "prerequisite": "r0_r1_primary_acquire",
+      "dependent": "r2b_adversarial_counter_hunt",
+      "requirement": "success",
+      "on_failure": "fail"
+    },
+    {
+      "prerequisite": "r0_r1_primary_acquire",
+      "dependent": "r3_r5_triangulate_and_compose",
+      "requirement": "success",
+      "on_failure": "fail"
+    },
+    {
+      "prerequisite": "r2b_adversarial_counter_hunt",
+      "dependent": "r3_r5_triangulate_and_compose",
+      "requirement": "success",
+      "on_failure": "fail"
+    }
+  ]
+}

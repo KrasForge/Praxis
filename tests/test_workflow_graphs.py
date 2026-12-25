@@ -34,6 +34,7 @@ SCHEMA_PATH = ROOT / "schemas" / "praxis.process-graph-v2.json"
 
 EXPECTED_TEMPLATES = (
     "capture_triage.v2.json",
+    "deep_research.v2.json",
     "ledger_reconcile.v2.json",
     "review_week.v2.json",
     "dr_drill.v2.json",
@@ -45,7 +46,14 @@ EXPECTED_TEMPLATES = (
 WIDE_CEILING = AuthorityGrant(
     fs_read=frozenset(),
     fs_stage_write=frozenset({"."}),
-    net_egress_fqdns=frozenset(),
+    net_egress_fqdns=frozenset({
+        "api.openalex.org",
+        "api.crossref.org",
+        "sdw-wsrest.ecb.europa.eu",
+        "ec.europa.eu",
+        "eur-lex.europa.eu",
+        "www.gesetze-im-internet.de",
+    }),
     mcp_scopes=frozenset({"*"}),
     secret_handles=frozenset({"oikos/restic-repo-key", "oikos/sphragis-custody"}),
     cpu_sec=3600,
@@ -79,7 +87,7 @@ def _check_closed_schema(raw: dict) -> None:
         assert dep_req <= set(dep)
 
 
-def test_all_seven_canonical_templates_exist():
+def test_all_canonical_templates_exist():
     found = sorted(p.name for p in GRAPHS_DIR.glob("*.v2.json"))
     assert found == sorted(EXPECTED_TEMPLATES)
 
@@ -131,6 +139,39 @@ def test_template_domain_invariants():
     triage = next(n for n in sentinel.nodes if n.node_id == "triage_material_change")
     assert triage.when is not None and triage.when["field"] == "material_change"
     assert any(v["validator"] == BASANOS_VALIDATOR for v in triage.spec.contract["validators"])
+
+    research = parse_graph(json.loads((GRAPHS_DIR / "deep_research.v2.json").read_text(encoding="utf-8")))
+    by_id = {n.node_id: n for n in research.nodes}
+    assert set(by_id) == {"r0_r1_primary_acquire", "r2b_adversarial_counter_hunt", "r3_r5_triangulate_and_compose"}
+    acquire = by_id["r0_r1_primary_acquire"]
+    assert acquire.spec.metadata["harness"]["profile"] == "epistemic-researcher"
+    assert acquire.authority.net_egress_fqdns == frozenset({
+        "api.openalex.org",
+        "api.crossref.org",
+        "sdw-wsrest.ecb.europa.eu",
+        "ec.europa.eu",
+        "eur-lex.europa.eu",
+        "www.gesetze-im-internet.de",
+    })
+    critic = by_id["r2b_adversarial_counter_hunt"]
+    assert critic.spec.metadata["harness"]["task_class"] == "epistemic_critic"
+    assert any(v["validator"] == "noesis-bundle" for v in critic.spec.contract["validators"])
+    compose = by_id["r3_r5_triangulate_and_compose"]
+    assert compose.authority.net_egress_fqdns == frozenset()
+    assert set(compose.spec.contract["required_outputs"]) >= {
+        "final.bundle.json",
+        "dossier.composition.json",
+        "citations.lock.json",
+        "release/dossier.pdf",
+    }
+    compose_validators = {v["validator"] for v in compose.spec.contract["validators"]}
+    assert {"noesis-bundle", "compose-release"} <= compose_validators
+    dep_edges = {(d.prerequisite, d.dependent) for d in research.dependencies}
+    assert dep_edges == {
+        ("r0_r1_primary_acquire", "r2b_adversarial_counter_hunt"),
+        ("r0_r1_primary_acquire", "r3_r5_triangulate_and_compose"),
+        ("r2b_adversarial_counter_hunt", "r3_r5_triangulate_and_compose"),
+    }
 
 
 @contextmanager
