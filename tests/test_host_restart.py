@@ -56,6 +56,8 @@ def test_local_work_of_a_killed_host_is_failed_and_can_be_retried(tmp_path):
         host = build_host(host_config(tmp_path))
         proc = host.kernel.processes[pid]
         assert proc.state is State.FAILED
+        assert host.kernel.result(pid).outcome.reason == "local_host_restarted"
+        assert host.kernel.results[pid].retryable is True
         status, view = await call(host.app, "GET", f"/v1/processes/{pid}", MODULO, user="alice")
         assert status == 200 and view["state"] == "failed"
         for recover in host.app.recovery:
@@ -169,3 +171,87 @@ def test_no_limits_no_limiter(tmp_path):
     host = build_host(host_config(tmp_path, limits={"exempt_admin": False}))
     assert host.app.limiter is None
     host.close()
+
+
+@pytest.mark.parametrize("state", [State.RUNNING, State.SUSPENDED])
+def test_simulated_crashed_local_attempt_settles_with_local_host_restarted(tmp_path, state):
+    """A local attempt left running/suspended after a host crash settles deterministically as local_host_restarted."""
+    from pathlib import Path
+    from praxis.executors.local import LocalProcessExecutor
+
+    cfg = host_config(tmp_path)
+    data_dir = Path(cfg.data_dir)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    store = SQLiteStore(data_dir / "runtime.db")
+    workspaces = LocalWorkspaces(data_dir / "workspaces")
+    first = Kernel(
+        store,
+        workspaces,
+        {"local": LocalProcessExecutor(workspaces)},
+        authority=Authority(execution_defaults=frozenset({"local"})),
+    )
+    proc = first.create(ProcessSpec("local-job", "local", inputs={"argv": [sys.executable, "-c", "print('ok')"]}))
+    first._move(proc, State.RUNNING)
+    if state is not State.RUNNING:
+        first._move(proc, state)
+    store.close()
+
+    host = build_host(cfg)
+    try:
+        recovered = host.kernel.processes[proc.process_id]
+        assert recovered.state is State.FAILED
+        outcome = host.kernel.results[proc.process_id]
+        assert outcome.status is OutcomeStatus.UNAVAILABLE
+        assert outcome.reason == "local_host_restarted"
+        assert outcome.retryable is True
+        assert host.kernel.result(proc.process_id).outcome.reason == "local_host_restarted"
+
+        # Safe retry is allowed and moves to a fresh attempt.
+        async def do_retry():
+            new_attempt = await host.kernel.retry(proc.process_id, RetryPolicy(max_attempts=3), start=False)
+            assert new_attempt != proc.attempt_id
+            assert host.kernel.processes[proc.process_id].state is State.PENDING
+
+        asyncio.run(do_retry())
+    finally:
+        host.close()
+
+
+def test_simulated_crashed_local_attempt_with_unsafe_effect_blocks_retry(tmp_path):
+    from pathlib import Path
+    from praxis.executors.local import LocalProcessExecutor
+
+    cfg = host_config(tmp_path)
+    data_dir = Path(cfg.data_dir)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    store = SQLiteStore(data_dir / "runtime.db")
+    workspaces = LocalWorkspaces(data_dir / "workspaces")
+    first = Kernel(
+        store,
+        workspaces,
+        {"local": LocalProcessExecutor(workspaces)},
+        authority=Authority(execution_defaults=frozenset({"local"})),
+    )
+    proc = first.create(ProcessSpec("local-unsafe", "local", inputs={"argv": ["true"]}))
+    first._move(proc, State.RUNNING)
+    first.events.append(Event(proc.process_id, "effect.applied", {"attempt_id": proc.attempt_id, "replay_safe": False}))
+    store.close()
+
+    host = build_host(cfg)
+    try:
+        assert host.kernel.processes[proc.process_id].state is State.FAILED
+        assert host.kernel.results[proc.process_id].reason == "local_host_restarted"
+        with pytest.raises(RetryError, match="unsafe_effect_replay"):
+            asyncio.run(host.kernel.retry(proc.process_id, RetryPolicy(max_attempts=3), start=False))
+    finally:
+        host.close()
+
+
+def test_oci_dockerfile_ships_bwrap_and_prlimit_non_root():
+    from pathlib import Path
+
+    dockerfile = (Path(__file__).resolve().parents[1] / "deploy" / "oci" / "Dockerfile").read_text(encoding="utf-8")
+    assert "bubblewrap" in dockerfile
+    assert "util-linux" in dockerfile
+    assert "--no-install-recommends" in dockerfile
+    assert "USER praxis" in dockerfile
