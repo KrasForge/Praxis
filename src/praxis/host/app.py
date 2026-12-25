@@ -57,7 +57,13 @@ from praxis.transport.http import HTTPTransport, JSONTransport
 from praxis.validators.command import CommandValidator
 from praxis.validators.laplace import LAPLACE_REPLAY, LaplaceReplayValidator
 from praxis.validators.logos import LOGOS_PROOF, LogosValidator
-from praxis.validators.noesis import COMPOSE_RELEASE, NOESIS_BUNDLE, NoesisBundleValidator
+from praxis.validators.noesis import (
+    COMPOSE_RELEASE,
+    NOESIS_BUNDLE,
+    NOESIS_KG_BUNDLE,
+    NOESIS_WIKI_BUNDLE,
+    NoesisBundleValidator,
+)
 from praxis.validators.plan import AllowedGrant, PlanValidator
 from praxis.validators.protocol import Validator
 from praxis.validators.remote import RemoteValidator
@@ -1085,6 +1091,8 @@ def _build_host(
         "plan": PlanValidator(lambda: frozenset(registry) | remote_names, lambda pid: kernel.budgets.limits.get(pid), lambda: allowlist(live["config"])),
         NOESIS_BUNDLE: noesis_validator,
         COMPOSE_RELEASE: noesis_validator,
+        NOESIS_KG_BUNDLE: noesis_validator,
+        NOESIS_WIKI_BUNDLE: noesis_validator,
         **{
             entry.name: _guard_validator(
                 entry.name, RemoteValidator(ValidatorTransport(entry, env, redaction), entry.path), base_url=entry.base_url,
