@@ -162,6 +162,8 @@ class GraphService(PlanMaterializer):
         parent = self.kernel.processes[pid].parent_id
         self.kernel.events.append(Event(pid, event_type, payload, parent_id=parent, event_id=f"graph:{pid}:{kind}"))
         self.holds.setdefault(pid, {})[kind] = payload
+        if kind == "held":
+            self.kernel.release_process_slot(pid, "modulo_gate")
         return payload
 
     def _skip(self, pid: str, reason: str) -> bool:

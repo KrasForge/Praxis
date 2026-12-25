@@ -120,6 +120,7 @@ class HostEffects:
                     staged.effect_id, staged.version, EffectPolicy.HUMAN,
                     actor=staged.process_id, reason=("policy:proof_not_fresh:" if escalated else "policy:") + f"{rule.kind}:{rule.target}",
                 )
+                self.kernel.release_process_slot(process_id, "effect_release")
 
     def _proven(self, process_id: str) -> frozenset[str]:
         contract = Contract.from_json(json.dumps(self.kernel.processes[process_id].spec.contract))

@@ -31,6 +31,17 @@ _SERVICE_ALIASES = {
     "LAPLACE_REPLAY": "LAPLACE",
     "BASANOS": "AUDIT_CORE",
 }
+PAUSE_REASONS = frozenset({
+    "suspended",
+    "effect_release",
+    "modulo_gate",
+    "waiting_approval",
+    "harness_paused",
+})
+
+
+class HeavySlotAborted(Exception):
+    """Raised when a process stops waiting for a heavy slot (e.g., cancelled while pending)."""
 
 
 def normalize_service(name: str) -> str:
@@ -76,6 +87,21 @@ class HeavyLock:
         self.wait_seconds = float(wait_seconds)
         self.services = frozenset(normalize_service(item) for item in services if item.strip())
         self.poll_seconds = float(poll_seconds)
+        self._held: dict[str, tuple[int, int]] = {}
+        self._notes: dict[str, str] = {}
+        self._reclaimed: set[str] = set()
+
+    def is_held_by(self, process_id: str) -> bool:
+        return process_id in self._held
+
+    def held_processes(self) -> frozenset[str]:
+        return frozenset(self._held)
+
+    def was_reclaimed(self, process_id: str) -> bool:
+        return process_id in self._reclaimed
+
+    def note_for(self, process_id: str, default: str = "") -> str:
+        return self._notes.get(process_id, default)
 
     def matches(self, name: str, *, base_url: str | None = None) -> bool:
         norm = normalize_service(name)
@@ -140,6 +166,67 @@ class HeavyLock:
         finally:
             self.release(fd)
 
+    async def acquire_for(
+        self,
+        process_id: str,
+        note: str = "",
+        *,
+        stop_waiting: Callable[[], bool] | None = None,
+    ) -> int:
+        """Acquire an exclusive slot bound to ``process_id`` so pauses/gates can reclaim it immediately."""
+        existing = self._held.get(process_id)
+        if existing is not None:
+            return existing[0]
+        deadline = time.monotonic() + self.wait_seconds
+        got = self.acquire_nowait(note=note)
+        while got is None and time.monotonic() < deadline:
+            if stop_waiting is not None and stop_waiting():
+                raise HeavySlotAborted(process_id)
+            remaining = deadline - time.monotonic()
+            await asyncio.sleep(min(self.poll_seconds, max(0.0, remaining)))
+            if stop_waiting is not None and stop_waiting():
+                raise HeavySlotAborted(process_id)
+            got = self.acquire_nowait(note=note)
+        if got is None:
+            raise TimeoutError(f"all {self.slots} heavy slots at {self.lock_file} are busy")
+        index, fd = got
+        self._held[process_id] = (index, fd)
+        self._notes[process_id] = note
+        self._reclaimed.discard(process_id)
+        return index
+
+    def release_for(self, process_id: str, *, reason: str = "completed") -> bool:
+        """Immediately release the heavy slot held by ``process_id`` (if any)."""
+        entry = self._held.pop(process_id, None)
+        if entry is None:
+            if reason not in PAUSE_REASONS:
+                self._reclaimed.discard(process_id)
+                self._notes.pop(process_id, None)
+            return False
+        _, fd = entry
+        self.release(fd)
+        if reason in PAUSE_REASONS:
+            self._reclaimed.add(process_id)
+        else:
+            self._reclaimed.discard(process_id)
+            self._notes.pop(process_id, None)
+        return True
+
+    @contextlib.asynccontextmanager
+    async def process_slot(
+        self,
+        process_id: str,
+        note: str = "",
+        *,
+        stop_waiting: Callable[[], bool] | None = None,
+    ) -> AsyncIterator[int]:
+        """Acquire a process-bound heavy slot that releases immediately on pause, gate, cancel, or completion."""
+        index = await self.acquire_for(process_id, note=note, stop_waiting=stop_waiting)
+        try:
+            yield index
+        finally:
+            self.release_for(process_id, reason="finished")
+
 
 class HeavyLockedValidator:
     """Wraps a Validator so heavy solver checks hold a ``HeavyLock`` slot for their duration."""
@@ -160,6 +247,8 @@ class HeavyLockedValidator:
 
     async def validate(self, source: ValidationInput, check: Check) -> CheckResult:
         if self.bypass is not None and self.bypass(source.process_id):
+            return await self.inner.validate(source, check)
+        if self.lock.is_held_by(source.process_id):
             return await self.inner.validate(source, check)
         try:
             async with self.lock.slot(note=f"praxis:{self.service}"):

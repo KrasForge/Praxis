@@ -19,7 +19,7 @@ from praxis.executors.limits import SandboxLimits
 from praxis.executors.local import LocalProcessExecutor
 from praxis.executors.outcomes import Outcome, OutcomeStatus
 from praxis.executors.protocol import Executor
-from praxis.host.heavy_lock import HeavyLock, trigger_heavy_override
+from praxis.host.heavy_lock import HeavyLock, HeavySlotAborted, trigger_heavy_override
 from praxis.kernel.events import Event
 from praxis.kernel.lifecycle import TERMINAL, State
 from praxis.kernel.runtime import Kernel
@@ -261,8 +261,12 @@ class RemoteRuntime:
             if use_heavy:
                 assert self.heavy_lock is not None
                 try:
-                    async with self.heavy_lock.slot(note=f"praxis:{executor}"):
+                    async with self.heavy_lock.process_slot(
+                        process_id, note=f"praxis:{executor}", stop_waiting=lambda: proc.state in TERMINAL,
+                    ):
                         return await self.scheduler.run(process_id, policy)
+                except HeavySlotAborted:
+                    return kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
                 except TimeoutError:
                     raise WorkerError("heavy_slot_busy") from None
             return await self.scheduler.run(process_id, policy)

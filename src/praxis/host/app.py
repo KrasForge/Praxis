@@ -29,7 +29,7 @@ from praxis.host.config import (
     BASANOS_VALIDATOR, CLIENT_ID, HostConfig, HostConfigError, LimitsConfig, LogosConfig, NoesisConfig, RemoteValidatorConfig, ServerConfig, load_host_config,
 )
 from praxis.host.effects import HostEffects, build_adapters
-from praxis.host.heavy_lock import HeavyLock, HeavyLockedValidator, trigger_heavy_override
+from praxis.host.heavy_lock import HeavyLock, HeavyLockedValidator, HeavySlotAborted, trigger_heavy_override
 from praxis.host.limits import Limiter, Rejection
 from praxis.host.publisher import TARGET, PublicationWorker, Publisher, result_payload
 from praxis.host.remote import RemoteRuntime, build_remote
@@ -167,11 +167,15 @@ class HostControlPlane(ControlPlane):
         if proc.state in TERMINAL:
             return self.kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
         try:
-            async with self.heavy_lock.slot(note=f"praxis:{executor}"):
+            async with self.heavy_lock.process_slot(
+                process_id, note=f"praxis:{executor}", stop_waiting=lambda: proc.state in TERMINAL,
+            ):
                 if proc.state in TERMINAL:
                     return self.kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
                 self.kernel.start(process_id)
                 return await asyncio.shield(self.kernel.tasks[process_id])
+        except HeavySlotAborted:
+            return self.kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
         except TimeoutError:
             if proc.state in TERMINAL:
                 return self.kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
@@ -1121,6 +1125,35 @@ def _build_host(
         validators=validators,
     )
     kernel_ref["kernel"] = kernel
+    if heavy_lock is not None:
+        def _on_pause(pid: str, reason: str) -> None:
+            if heavy_lock.release_for(pid, reason=reason):
+                proc = kernel.processes.get(pid)
+                if proc is not None:
+                    kernel.events.append(Event(pid, "heavy_lock.released", {"reason": reason}, parent_id=proc.parent_id))
+
+        async def _before_resume(pid: str) -> bool:
+            proc = kernel.processes.get(pid)
+            if proc is None:
+                return True
+            exec_name = proc.spec.executor
+            override = trigger_heavy_override(proc.spec.metadata)
+            needs = heavy_lock.was_reclaimed(pid) or override is True or (override is None and heavy_lock.matches(exec_name))
+            if not needs:
+                return True
+            try:
+                await heavy_lock.acquire_for(
+                    pid,
+                    note=heavy_lock.note_for(pid, f"praxis:{exec_name}"),
+                    stop_waiting=lambda: proc.state in TERMINAL,
+                )
+            except (TimeoutError, HeavySlotAborted):
+                return False
+            kernel.events.append(Event(pid, "heavy_lock.reacquired", {"executor": exec_name}, parent_id=proc.parent_id))
+            return True
+
+        kernel.on_pause = _on_pause
+        kernel.before_resume = _before_resume
     kernel.recover_records()
     in_process = {name for name, ex in registry.items() if not isinstance(ex, (RemoteExecutor, GenerationSource))}
     for pid in kernel.settle_interrupted(in_process):
