@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
 from enum import Enum
 import json
@@ -47,6 +47,20 @@ from praxis.workspaces.transaction import CanonicalDirectory, WorkspaceTransacti
 _CONTEXT_TIMEOUT = 15
 _NON_WALL_RESOURCES = RESOURCES - {"wall_milliseconds"}
 _REMOTE_SETTLED = frozenset({"worker.execution_completed", "worker.execution_fenced"})
+_PAUSE_EVENTS = frozenset({
+    "process.paused",
+    "worker.paused",
+    "harness.paused",
+    "graph.held",
+    "effect.waiting_approval",
+})
+_PAUSE_STATES_OR_REASONS = frozenset({
+    "suspended",
+    "effect_release",
+    "modulo_gate",
+    "waiting_approval",
+    "harness_paused",
+})
 
 
 class ProcessSignal(str, Enum):
@@ -175,6 +189,8 @@ class Kernel:
         self.handles: dict[str, WorkspaceHandle] = {}
         self.started: dict[str, asyncio.Event] = {}
         self.locks: dict[str, asyncio.Lock] = {}
+        self.on_pause: Callable[[str, str], None] | None = None
+        self.before_resume: Callable[[str], Awaitable[bool]] | None = None
 
         self.authority = authority if authority is not None else Authority()
         if isinstance(records, ProcessStore):
@@ -194,9 +210,25 @@ class Kernel:
             return tuple(entry.event for entry in self.records.read_events(process_id))
         return tuple(self.events)
 
+    def release_process_slot(self, process_id: str, reason: str) -> None:
+        """Notify slot managers (e.g. HeavyLock) immediately when a run pauses or reaches a human gate."""
+        if self.on_pause is not None:
+            self.on_pause(process_id, reason)
+
     def _emit(self, process: Process, event_type: str, payload: dict[str, Any]) -> Event:
         ev = Event(process.process_id, event_type, payload, parent_id=process.parent_id)
         self.events.append(ev)
+        reason = payload.get("reason")
+        state = payload.get("state")
+        if (
+            event_type in _PAUSE_EVENTS
+            or (isinstance(reason, str) and reason in _PAUSE_STATES_OR_REASONS)
+            or (isinstance(state, str) and state in _PAUSE_STATES_OR_REASONS)
+        ):
+            pause_reason = reason if isinstance(reason, str) and reason in _PAUSE_STATES_OR_REASONS else (
+                state if isinstance(state, str) and state in _PAUSE_STATES_OR_REASONS else event_type
+            )
+            self.release_process_slot(process.process_id, pause_reason)
         return ev
 
     def _latest_event_id(self, process_id: str) -> str | None:
@@ -219,6 +251,8 @@ class Kernel:
     def _move(self, process: Process, state: State) -> None:
         process.move(state)
         self._persist(process, Event(process.process_id, "process.state", {"state": state.value}, parent_id=process.parent_id))
+        if state is State.SUSPENDED or state in TERMINAL:
+            self.release_process_slot(process.process_id, state.value)
 
     def executor_name(self, process: Process) -> str:
         return self.assignments.get(process.process_id, process.spec.executor)
@@ -538,9 +572,18 @@ class Kernel:
             if process.state is not needed:
                 ctrl = ControlResult(True, False, "invalid_process_state")
             else:
+                reacquired = False
+                if signal is ProcessSignal.RESUME and self.before_resume is not None:
+                    reacquired = await self.before_resume(process_id)
+                    if not reacquired:
+                        ctrl = ControlResult(True, False, "heavy_slot_busy")
+                        self._record_control(process, signal.value, ctrl)
+                        return ctrl
                 ctrl = await self.executors[exec_name].signal(process.attempt_id, signal.value)
                 if ctrl.applied and signal in (ProcessSignal.SUSPEND, ProcessSignal.RESUME):
                     self._move(process, State.SUSPENDED if signal is ProcessSignal.SUSPEND else State.RUNNING)
+                elif not ctrl.applied and reacquired:
+                    self.release_process_slot(process_id, "suspended")
             self._record_control(process, signal.value, ctrl)
             return ctrl
 

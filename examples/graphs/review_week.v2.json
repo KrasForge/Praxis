@@ -1,0 +1,97 @@
+{
+  "schema": "praxis.process-graph",
+  "schema_version": 2,
+  "nodes": [
+    {
+      "node_id": "gather_weekly_metrics",
+      "spec": {
+        "objective": "Join Life -> Fitness load, Life -> Finance variance, Knowledge Askesis FSRS/Brier calibration, and Techne cost per verified commit from Metron",
+        "executor": "local",
+        "metadata": {
+          "workflow": "review-week",
+          "depth": "recon",
+          "focus_lens": "off-hours"
+        },
+        "contract": {
+          "required_outputs": [
+            "weekly_metrics.json"
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "weekly_metrics.json"
+        ],
+        "net_egress_fqdns": [],
+        "mcp_scopes": [
+          "metron/query_weekly_rollup"
+        ],
+        "secret_handles": [],
+        "cpu_sec": 120,
+        "mem_mb": 1024
+      }
+    },
+    {
+      "node_id": "compose_weekly_brief",
+      "spec": {
+        "objective": "Compose quiet weekly planning brief respecting Off-Hours Focus Lens and stage draft in Modulo",
+        "executor": "techne_leased",
+        "metadata": {
+          "workflow": "review-week",
+          "depth": "recon",
+          "harness": {
+            "profile": "epistemic-researcher",
+            "task_class": "weekly_review",
+            "limits": {
+              "wall_seconds": 300,
+              "cost_usd": 0.50,
+              "unproductive_turns": 3
+            }
+          }
+        },
+        "contract": {
+          "required_outputs": [
+            "weekly_brief.md",
+            "weekly_brief_receipt.json"
+          ],
+          "validators": [
+            {
+              "check_id": "bundle_check",
+              "validator": "noesis-bundle",
+              "required": false
+            }
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "weekly_brief.md",
+          "weekly_brief_receipt.json"
+        ],
+        "net_egress_fqdns": [],
+        "mcp_scopes": [
+          "modulo/stage_draft"
+        ],
+        "secret_handles": [],
+        "cpu_sec": 120,
+        "mem_mb": 1024
+      },
+      "receives": [
+        {
+          "from": "gather_weekly_metrics",
+          "path": "weekly_metrics.json"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "prerequisite": "gather_weekly_metrics",
+      "dependent": "compose_weekly_brief",
+      "requirement": "success",
+      "on_failure": "block"
+    }
+  ]
+}

@@ -1,0 +1,147 @@
+{
+  "schema": "praxis.process-graph",
+  "schema_version": 2,
+  "nodes": [
+    {
+      "node_id": "plan_rotation",
+      "spec": {
+        "objective": "Prepare zero-downtime step-ca/cert-manager CA rollover, SOPS age recipient update, or trusted_keys.json receipt-key append plan",
+        "executor": "local",
+        "metadata": {
+          "workflow": "rotate-trust",
+          "deterministic": true,
+          "phase": "plan"
+        },
+        "contract": {
+          "required_outputs": [
+            "rotation_plan.json"
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "rotation_plan.json"
+        ],
+        "net_egress_fqdns": [],
+        "mcp_scopes": [
+          "oikos/sphragis_plan"
+        ],
+        "secret_handles": [],
+        "cpu_sec": 120,
+        "mem_mb": 1024
+      }
+    },
+    {
+      "node_id": "apply_rotation",
+      "spec": {
+        "objective": "Execute approved trust bundle rollover via Oikos Sphragis",
+        "executor": "local",
+        "metadata": {
+          "workflow": "rotate-trust",
+          "deterministic": true,
+          "phase": "apply"
+        },
+        "contract": {
+          "required_outputs": [
+            "rotation_receipt.json"
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "rotation_receipt.json"
+        ],
+        "net_egress_fqdns": [],
+        "mcp_scopes": [
+          "oikos/sphragis_apply"
+        ],
+        "secret_handles": [
+          "oikos/sphragis-custody"
+        ],
+        "cpu_sec": 300,
+        "mem_mb": 1024
+      },
+      "receives": [
+        {
+          "from": "plan_rotation",
+          "path": "rotation_plan.json"
+        }
+      ],
+      "hold": {
+        "approval": {
+          "prompt": "Approve Oikos Sphragis trust rotation plan before executing rollover",
+          "approvers": [
+            "modulo/*"
+          ],
+          "expires_seconds": 3600
+        }
+      }
+    },
+    {
+      "node_id": "verify_trust",
+      "spec": {
+        "objective": "Run oikosctl sphragis verify-media and re-verify Logos dark_mesh and edge Z3 network policies",
+        "executor": "local",
+        "metadata": {
+          "workflow": "rotate-trust",
+          "deterministic": true,
+          "phase": "verify"
+        },
+        "contract": {
+          "required_outputs": [
+            "trust_verification.json"
+          ],
+          "validators": [
+            {
+              "check_id": "logos_mesh_policy",
+              "validator": "logos-proof",
+              "required": true,
+              "parameters": {
+                "proofs": [
+                  "dark_mesh",
+                  "edge"
+                ],
+                "repository": "Oikos"
+              }
+            }
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "trust_verification.json"
+        ],
+        "net_egress_fqdns": [],
+        "mcp_scopes": [
+          "oikos/sphragis_verify_media"
+        ],
+        "secret_handles": [],
+        "cpu_sec": 300,
+        "mem_mb": 2048
+      },
+      "receives": [
+        {
+          "from": "apply_rotation",
+          "path": "rotation_receipt.json"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "prerequisite": "plan_rotation",
+      "dependent": "apply_rotation",
+      "requirement": "success",
+      "on_failure": "block"
+    },
+    {
+      "prerequisite": "apply_rotation",
+      "dependent": "verify_trust",
+      "requirement": "success",
+      "on_failure": "block"
+    }
+  ]
+}

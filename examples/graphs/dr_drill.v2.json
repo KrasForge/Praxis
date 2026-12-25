@@ -1,0 +1,92 @@
+{
+  "schema": "praxis.process-graph",
+  "schema_version": 2,
+  "nodes": [
+    {
+      "node_id": "restore_backup",
+      "spec": {
+        "objective": "Restore latest encrypted VolSync/restic and CNPG backup into isolated DR verification namespace",
+        "executor": "local",
+        "metadata": {
+          "workflow": "dr-drill",
+          "deterministic": true,
+          "schedule": "17 3 * * 0"
+        },
+        "contract": {
+          "required_outputs": [
+            "restore_manifest.json"
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "restore_manifest.json"
+        ],
+        "net_egress_fqdns": [],
+        "mcp_scopes": [
+          "oikos/dr_restore"
+        ],
+        "secret_handles": [
+          "oikos/restic-repo-key"
+        ],
+        "cpu_sec": 1800,
+        "mem_mb": 4096
+      }
+    },
+    {
+      "node_id": "verify_integrity",
+      "spec": {
+        "objective": "Run pg_dump consistency check, metron doctor, Noesis DuckDB/SQLite integrity checks, and break-glass certificate verification",
+        "executor": "local",
+        "metadata": {
+          "workflow": "dr-drill",
+          "deterministic": true
+        },
+        "contract": {
+          "required_outputs": [
+            "integrity_report.json",
+            "rto_receipt.json"
+          ],
+          "validators": [
+            {
+              "check_id": "noesis_integrity",
+              "validator": "noesis-bundle",
+              "required": false
+            }
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "integrity_report.json",
+          "rto_receipt.json"
+        ],
+        "net_egress_fqdns": [],
+        "mcp_scopes": [
+          "oikos/verify_break_glass",
+          "metron/doctor",
+          "modulo/post_inbox_card"
+        ],
+        "secret_handles": [],
+        "cpu_sec": 900,
+        "mem_mb": 2048
+      },
+      "receives": [
+        {
+          "from": "restore_backup",
+          "path": "restore_manifest.json"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "prerequisite": "restore_backup",
+      "dependent": "verify_integrity",
+      "requirement": "success",
+      "on_failure": "block"
+    }
+  ]
+}

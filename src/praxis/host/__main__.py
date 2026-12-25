@@ -44,6 +44,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ]
     if config.noesis is not None:
         files += [config.noesis.token_file, config.noesis.ca_file, config.noesis.client_certfile, config.noesis.client_keyfile]
+    if config.basanos is not None:
+        files += [config.basanos.token_file, config.basanos.ca_file, config.basanos.client_certfile, config.basanos.client_keyfile]
     for e in config.effects:
         files += [e.token_file, e.ca_file, e.client_certfile, e.client_keyfile]
     for w in () if config.remote is None else config.remote.workers:

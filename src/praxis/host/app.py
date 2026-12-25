@@ -7,27 +7,29 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import signal
 import ssl
 from typing import Any
 
 from praxis._shared import client_ssl_context, read_secret_token
-from praxis.api.asgi import Application, Receive, Send
+from praxis.api.asgi import Application, Receive, Send, parse_json_object
 from praxis.api.auth import Actor
 from praxis.api.service import _UNAVAILABLE_REASONS, APIError, ControlPlane, receipt_dict
 from praxis.effects import require_reconcilable
 from praxis.executors.egress import EgressGrants
 from praxis.executors.fake import FakeExecutor
 from praxis.executors.local import LocalProcessExecutor
+from praxis.executors.outcomes import Outcome, OutcomeStatus
 from praxis.executors.protocol import Executor, GenerationSource
 from praxis.executors.remote import RemoteExecutor
 from praxis.host import decisions
 from praxis.host.auth import HostSecurity
 from praxis.host.config import (
-    HostConfig, HostConfigError, LimitsConfig, LogosConfig, NoesisConfig, RemoteValidatorConfig, ServerConfig, load_host_config,
+    BASANOS_VALIDATOR, CLIENT_ID, HostConfig, HostConfigError, LimitsConfig, LogosConfig, NoesisConfig, RemoteValidatorConfig, ServerConfig, load_host_config,
 )
 from praxis.host.effects import HostEffects, build_adapters
-from praxis.host.heavy_lock import HeavyLock, HeavyLockedValidator
+from praxis.host.heavy_lock import HeavyLock, HeavyLockedValidator, HeavySlotAborted, trigger_heavy_override
 from praxis.host.limits import Limiter, Rejection
 from praxis.host.publisher import TARGET, PublicationWorker, Publisher, result_payload
 from praxis.host.remote import RemoteRuntime, build_remote
@@ -36,8 +38,9 @@ from praxis.kernel.authority import Authority
 from praxis.kernel.capabilities import Resource
 from praxis.kernel.effect_service import EffectAdapter, EffectService
 from praxis.kernel.effects import Effect, EffectKind, EffectStatus
+from praxis.kernel.events import Event
 from praxis.kernel.graph_service import GraphService
-from praxis.kernel.lifecycle import TERMINAL
+from praxis.kernel.lifecycle import TERMINAL, State
 from praxis.kernel.planning import PlanMaterializer, PlanningError
 from praxis.kernel.receipts import ReceiptSigner
 from praxis.kernel.runtime import Kernel
@@ -67,15 +70,61 @@ PUBLISH_METADATA = "praxis_host"
 ROUTE_WORDS = frozenset({
     "metrics", "v1", "health", "worker", "processes", "tree", "events", "control", "approvals", "interventions",
     "publication", "plan", "materialize", "effects", "apply", "reconcile", "pending", "decision",
-    "compensate", "graphs", "gates", "workflows", "runs", "triggers", "enabled", "hooks", "receipt", "receipt-key",
+    "compensate", "graphs", "gates", "workflows", "runs", "triggers", "enabled", "fire", "hooks", "receipt", "receipt-key",
 })
 QUIET_PATHS = frozenset({"/metrics", "/v1/health", "/v1/worker"})
 PUBLICATION_STATUS = {"accepted": 200, "duplicate": 200, "rejected": 409, "unavailable": 503}
+_CN_RE = re.compile(r"(?:^|[,/;\s])CN=([^,/;\"']+)", re.IGNORECASE)
+
+
+def _extract_client_cn(raw: str | None) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip().strip('"').strip("'")
+    if not text:
+        return None
+    if CLIENT_ID.fullmatch(text):
+        return text
+    match = _CN_RE.search(text)
+    if match:
+        cn = match.group(1).strip()
+        if CLIENT_ID.fullmatch(cn):
+            return cn
+    return None
+
+
+def _mtls_client_identity(scope: Mapping[str, Any], headers: Mapping[str, str], *, trust_upstream: bool) -> str | None:
+    direct = scope.get("mtls_client")
+    if isinstance(direct, str):
+        return _extract_client_cn(direct)
+    tls_ext = scope.get("extensions", {}).get("tls") if isinstance(scope.get("extensions"), Mapping) else None
+    if isinstance(tls_ext, Mapping):
+        for key in ("client_cert_cn", "client_cert_name"):
+            found = _extract_client_cn(tls_ext.get(key))
+            if found is not None:
+                return found
+    ssl_obj = scope.get("ssl_object")
+    if ssl_obj is not None and hasattr(ssl_obj, "getpeercert"):
+        peer = ssl_obj.getpeercert()
+        if isinstance(peer, Mapping):
+            for rdn in peer.get("subject", ()):
+                for attr, value in rdn:
+                    if attr == "commonName":
+                        found = _extract_client_cn(value)
+                        if found is not None:
+                            return found
+    if trust_upstream:
+        for header in ("x-client-cert-cn", "x-ssl-client-cn", "x-ssl-client-s-dn", "x-forwarded-client-cert"):
+            found = _extract_client_cn(headers.get(header))
+            if found is not None:
+                return found
+    return None
 
 
 class HostControlPlane(ControlPlane):
     remote: RemoteRuntime | None = None
     triggers: TriggerService | None = None
+    heavy_lock: HeavyLock | None = None
 
     def __init__(
         self,
@@ -86,15 +135,56 @@ class HostControlPlane(ControlPlane):
         policy: HostEffects | None = None,
         planning: PlanMaterializer | None = None,
         owner: Callable[[str], str | None] | None = None,
+        heavy_lock: HeavyLock | None = None,
     ):
         super().__init__(kernel, effects)
         self.config, self.publisher, self.policy, self.planning, self.owner = config, publisher, policy, planning, owner
+        self.heavy_lock = heavy_lock
+        self._heavy_tasks: dict[str, asyncio.Task[Outcome]] = {}
 
     def start_process(self, process_id: str) -> "asyncio.Future[Any]":
-        executor = self.kernel.processes[process_id].spec.executor
+        proc = self.kernel.processes[process_id]
+        executor = proc.spec.executor
         if self.remote is not None and executor in self.remote.config.executors:
             return self.remote.start(process_id, executor)
+        if self.heavy_lock is not None:
+            override = trigger_heavy_override(proc.spec.metadata)
+            if override is True or (override is None and self.heavy_lock.matches(executor)):
+                return self._start_heavy(process_id, executor)
         return super().start_process(process_id)
+
+    def _start_heavy(self, process_id: str, executor: str) -> "asyncio.Task[Outcome]":
+        if process_id in self._heavy_tasks:
+            return self._heavy_tasks[process_id]
+        task = asyncio.get_running_loop().create_task(self._run_heavy(process_id, executor))
+        self._heavy_tasks[process_id] = task
+        task.add_done_callback(lambda done: self._heavy_tasks.pop(process_id, None) if self._heavy_tasks.get(process_id) is done else None)
+        return task
+
+    async def _run_heavy(self, process_id: str, executor: str) -> Outcome:
+        assert self.heavy_lock is not None
+        proc = self.kernel.processes[process_id]
+        if proc.state in TERMINAL:
+            return self.kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
+        try:
+            async with self.heavy_lock.process_slot(
+                process_id, note=f"praxis:{executor}", stop_waiting=lambda: proc.state in TERMINAL,
+            ):
+                if proc.state in TERMINAL:
+                    return self.kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
+                self.kernel.start(process_id)
+                return await asyncio.shield(self.kernel.tasks[process_id])
+        except HeavySlotAborted:
+            return self.kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
+        except TimeoutError:
+            if proc.state in TERMINAL:
+                return self.kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
+            outcome = Outcome(OutcomeStatus.UNAVAILABLE, "heavy_slot_busy", retryable=True)
+            self.kernel.results[process_id] = outcome
+            self.kernel._move(proc, State.FAILED)
+            self.kernel.budgets.release(process_id)
+            self.kernel.events.append(Event(process_id, "process.outcome", json.loads(outcome.to_json()), parent_id=proc.parent_id))
+            return outcome
 
     async def materialize_plan(self, process_id: str, actor: str) -> dict[str, Any]:
         self.inspect(process_id)
@@ -331,8 +421,13 @@ class HostApplication:
             await self.publication(scope, parts[2], receive, send)
         elif parts == ["metrics"]:
             await self.metrics(scope, send)
+        elif len(parts) == 4 and parts[:2] == ["v1", "triggers"] and parts[3] == "fire" and self.triggers is not None:
+            await self.declarative_trigger(scope, parts[2], receive, send, self.triggers)
         elif len(parts) == 3 and parts[:2] == ["v1", "hooks"] and self.triggers is not None:
-            await self.hook(scope, parts[2], receive, send, self.triggers)
+            if self.security.config.trigger_rule(parts[2]) is not None:
+                await self.declarative_trigger(scope, parts[2], receive, send, self.triggers)
+            else:
+                await self.hook(scope, parts[2], receive, send, self.triggers)
         else:
             await self.app(scope, receive, send)
 
@@ -352,7 +447,9 @@ class HostApplication:
             return
         parts = scope.get("path", "").strip("/").split("/")
         submit = scope["method"] == "POST" and (
-            parts in (["v1", "processes"], ["v1", "graphs"]) or (parts[:2] == ["v1", "workflows"] and parts[4:] == ["runs"])
+            parts in (["v1", "processes"], ["v1", "graphs"])
+            or (parts[:2] == ["v1", "workflows"] and parts[4:] == ["runs"])
+            or (len(parts) == 4 and parts[:2] == ["v1", "triggers"] and parts[3] == "fire")
         )
         stream = scope["method"] == "GET" and (
             (len(parts) == 4 and parts[:2] == ["v1", "processes"] and parts[3] == "events")
@@ -401,6 +498,43 @@ class HostApplication:
         self.background.discard(task)
         if not task.cancelled() and task.exception() is not None:
             logger.error("abandoned request failed", exc_info=task.exception())
+
+    async def declarative_trigger(
+        self, scope: dict[str, Any], trigger_id: str, receive: Receive, send: Send, triggers: TriggerService
+    ) -> None:
+        """Fire a declarative ``webhook_mtls`` trigger with mTLS/client-identity verification."""
+        try:
+            if scope["method"] != "POST":
+                raise APIError(405, "method_not_allowed")
+            raw = bytearray()
+            while True:
+                msg = await receive()
+                if msg["type"] == "http.disconnect":
+                    return
+                raw.extend(msg.get("body", b""))
+                if len(raw) > MAX_HOOK_BYTES:
+                    raise APIError(413, "request_too_large")
+                if not msg.get("more_body", False):
+                    break
+            try:
+                headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+            except UnicodeError:
+                raise APIError(422, "invalid_request") from None
+            mtls_client = _mtls_client_identity(
+                scope, headers, trust_upstream=self.security.config.server.tls_terminated_upstream,
+            )
+            bearer_actor = self.actor(scope)
+            bearer_client = None if bearer_actor is None else dict(bearer_actor.attributes).get("client")
+            principal = None if bearer_actor is None else dict(bearer_actor.attributes).get("principal")
+            if mtls_client is not None and bearer_client is not None and mtls_client != bearer_client:
+                raise APIError(403, "client_identity_mismatch")
+            client_id = mtls_client if mtls_client is not None else bearer_client
+            payload = parse_json_object(bytes(raw)) if raw else {}
+            response = await triggers.fire_declarative(trigger_id, client_id, principal, payload)
+            status = 200 if response["duplicate"] else 202
+        except APIError as exc:
+            status, response = exc.status, exc.to_dict()
+        await self.respond(send, status, response)
 
     async def hook(self, scope: dict[str, Any], trigger_id: str, receive: Receive, send: Send, triggers: TriggerService) -> None:
         """A webhook has no client token: the secret or signature of the trigger is what lets it in."""
@@ -554,6 +688,7 @@ def restart_key(config: HostConfig) -> tuple[Any, ...]:
             noesis.base_url, noesis.ingest_path, noesis.publication, noesis.memory_path, noesis.receipt_key_env,
         ),
         None if config.logos is None else (config.logos.base_url, config.logos.path),
+        config.basanos,
         config.laplace,
         config.heavy_lock,
     )
@@ -675,7 +810,9 @@ class Host:
             changes.append("planning allowlist")
         if config.authority != self.config.authority:
             changes.append("authority ceiling")
-        if (config.triggers, config.event_signers) != (self.config.triggers, self.config.event_signers):
+        if (config.triggers, config.trigger_rules, config.event_signers) != (
+            self.config.triggers, self.config.trigger_rules, self.config.event_signers,
+        ):
             changes.append("triggers")
         self.security.config = self.control.config = self.config = config
         self.live["config"] = config
@@ -862,6 +999,7 @@ def build_host(
     remote_transports: Mapping[str, JSONTransport] | None = None,
     redaction: RedactionPolicy | None = None,
     logos: JSONTransport | None = None,
+    basanos: JSONTransport | None = None,
 ) -> Host:
     env = os.environ if environ is None else environ
     root = Path(config.data_dir).resolve()
@@ -869,7 +1007,7 @@ def build_host(
     lock = acquire_controller(root)
     try:
         return _build_host(
-            config, root, lock, env, executors, noesis_transport, config_path, effect_adapters, remote_transports, redaction, logos,
+            config, root, lock, env, executors, noesis_transport, config_path, effect_adapters, remote_transports, redaction, logos, basanos,
         )
     except BaseException:
         release_controller(lock)
@@ -888,6 +1026,7 @@ def _build_host(
     remote_transports: Mapping[str, JSONTransport] | None = None,
     redaction: RedactionPolicy | None = None,
     logos: JSONTransport | None = None,
+    basanos: JSONTransport | None = None,
 ) -> Host:
     workspaces = LocalWorkspaces(root / "workspaces")
     authority = Authority()
@@ -928,9 +1067,17 @@ def _build_host(
         )
     )
 
+    kernel_ref: dict[str, Kernel] = {}
+
+    def _bypass_heavy_validator(process_id: str) -> bool:
+        k = kernel_ref.get("kernel")
+        if k is None or process_id not in k.processes:
+            return False
+        return trigger_heavy_override(k.processes[process_id].spec.metadata) is False
+
     def _guard_validator(name: str, validator: Validator, *, base_url: str | None = None) -> Validator:
         if heavy_lock is not None and heavy_lock.matches(name, base_url=base_url):
-            return HeavyLockedValidator(validator, heavy_lock, name)
+            return HeavyLockedValidator(validator, heavy_lock, name, bypass=_bypass_heavy_validator)
         return validator
 
     validators: dict[str, Validator] = {
@@ -949,6 +1096,22 @@ def _build_host(
         validators[LOGOS_PROOF] = _guard_validator(
             LOGOS_PROOF, LogosValidator(proofs, config.logos.path), base_url=config.logos.base_url,
         )
+    if config.basanos is not None:
+        basanos_cfg = RemoteValidatorConfig(
+            BASANOS_VALIDATOR,
+            config.basanos.base_url,
+            config.basanos.path,
+            config.basanos.token_env,
+            config.basanos.token_file,
+            config.basanos.ca_file,
+            config.basanos.client_certfile,
+            config.basanos.client_keyfile,
+            config.basanos.timeout_seconds,
+        )
+        basanos_tx: JSONTransport = ValidatorTransport(basanos_cfg, env, redaction) if basanos is None else basanos
+        validators[BASANOS_VALIDATOR] = _guard_validator(
+            BASANOS_VALIDATOR, RemoteValidator(basanos_tx, config.basanos.path), base_url=config.basanos.base_url,
+        )
     if config.laplace is not None:
         lap = config.laplace
         validators[LAPLACE_REPLAY] = _guard_validator(
@@ -961,6 +1124,36 @@ def _build_host(
         store, workspaces, registry, authority=authority, context_providers=providers,
         validators=validators,
     )
+    kernel_ref["kernel"] = kernel
+    if heavy_lock is not None:
+        def _on_pause(pid: str, reason: str) -> None:
+            if heavy_lock.release_for(pid, reason=reason):
+                proc = kernel.processes.get(pid)
+                if proc is not None:
+                    kernel.events.append(Event(pid, "heavy_lock.released", {"reason": reason}, parent_id=proc.parent_id))
+
+        async def _before_resume(pid: str) -> bool:
+            proc = kernel.processes.get(pid)
+            if proc is None:
+                return True
+            exec_name = proc.spec.executor
+            override = trigger_heavy_override(proc.spec.metadata)
+            needs = heavy_lock.was_reclaimed(pid) or override is True or (override is None and heavy_lock.matches(exec_name))
+            if not needs:
+                return True
+            try:
+                await heavy_lock.acquire_for(
+                    pid,
+                    note=heavy_lock.note_for(pid, f"praxis:{exec_name}"),
+                    stop_waiting=lambda: proc.state in TERMINAL,
+                )
+            except (TimeoutError, HeavySlotAborted):
+                return False
+            kernel.events.append(Event(pid, "heavy_lock.reacquired", {"executor": exec_name}, parent_id=proc.parent_id))
+            return True
+
+        kernel.on_pause = _on_pause
+        kernel.before_resume = _before_resume
     kernel.recover_records()
     in_process = {name for name, ex in registry.items() if not isinstance(ex, (RemoteExecutor, GenerationSource))}
     for pid in kernel.settle_interrupted(in_process):
@@ -998,7 +1191,7 @@ def _build_host(
         if config.noesis.publication == "auto":
             worker = PublicationWorker(publisher)
     planning = PlanMaterializer(kernel, GraphStore(store), lambda: allowlist(live["config"]))
-    control = HostControlPlane(kernel, effects, config, publisher, policy, planning, security.owner)
+    control = HostControlPlane(kernel, effects, config, publisher, policy, planning, security.owner, heavy_lock=heavy_lock)
     remote = None if config.remote is None else build_remote(config.remote, kernel, store, env, remote_transports, heavy_lock=heavy_lock)
     control.remote = remote
     planning.start = control.start_process

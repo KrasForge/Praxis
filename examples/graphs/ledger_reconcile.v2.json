@@ -1,0 +1,93 @@
+{
+  "schema": "praxis.process-graph",
+  "schema_version": 2,
+  "nodes": [
+    {
+      "node_id": "ingest_ledger",
+      "spec": {
+        "objective": "Ingest CSV-CAMT, OFX, or Enable Banking exports into owner-isolated Metron personal_ledgers lakehouse with IBAN scrubbing and zero external egress",
+        "executor": "local",
+        "metadata": {
+          "workflow": "ledger-reconcile",
+          "depth": "recon",
+          "owner_private": true,
+          "max_shrink_ratio": 0
+        },
+        "contract": {
+          "required_outputs": [
+            "ledger_ingest.json"
+          ],
+          "validators": [
+            {
+              "check_id": "metron_conservation",
+              "validator": "metron",
+              "required": true,
+              "parameters": {
+                "pack": "personal_ledgers",
+                "audit_stage": "40_audits.sql",
+                "max_shrink_ratio": 0
+              }
+            }
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "ledger_ingest.json"
+        ],
+        "net_egress_fqdns": [],
+        "mcp_scopes": [
+          "metron/ingest_personal_ledger",
+          "metron/run_audits"
+        ],
+        "secret_handles": [],
+        "cpu_sec": 300,
+        "mem_mb": 2048
+      }
+    },
+    {
+      "node_id": "publish_finance_view",
+      "spec": {
+        "objective": "Update Modulo Life -> Finance reconciled ledger views from verified double-entry snapshot",
+        "executor": "local",
+        "metadata": {
+          "workflow": "ledger-reconcile",
+          "owner_private": true
+        },
+        "contract": {
+          "required_outputs": [
+            "finance_reconcile_receipt.json"
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "finance_reconcile_receipt.json"
+        ],
+        "net_egress_fqdns": [],
+        "mcp_scopes": [
+          "modulo/update_finance_view"
+        ],
+        "secret_handles": [],
+        "cpu_sec": 60,
+        "mem_mb": 512
+      },
+      "receives": [
+        {
+          "from": "ingest_ledger",
+          "path": "ledger_ingest.json"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "prerequisite": "ingest_ledger",
+      "dependent": "publish_finance_view",
+      "requirement": "success",
+      "on_failure": "block"
+    }
+  ]
+}

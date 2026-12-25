@@ -1,0 +1,115 @@
+{
+  "schema": "praxis.process-graph",
+  "schema_version": 2,
+  "nodes": [
+    {
+      "node_id": "prepare_candidate",
+      "spec": {
+        "objective": "Compute Morphe --identity-only release digest, verify 17 baseline gates and <=90d fab profile, and pack candidate-manifest.json",
+        "executor": "local",
+        "metadata": {
+          "workflow": "fab-release",
+          "deterministic": true,
+          "phase": "candidate"
+        },
+        "contract": {
+          "required_outputs": [
+            "candidate-manifest.json"
+          ],
+          "validators": [
+            {
+              "check_id": "morphe_gates",
+              "validator": "morphe",
+              "required": true,
+              "parameters": {
+                "mode": "release-candidate",
+                "baseline_gates": 17,
+                "max_fab_profile_age_days": 90
+              }
+            }
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "candidate-manifest.json"
+        ],
+        "net_egress_fqdns": [],
+        "mcp_scopes": [
+          "morphe/release_candidate"
+        ],
+        "secret_handles": [],
+        "cpu_sec": 1200,
+        "mem_mb": 4096
+      }
+    },
+    {
+      "node_id": "finalize_release",
+      "spec": {
+        "objective": "Finalize Morphe manufacturing release with fresh Ed25519 human attestations on gerber.review and review.final-artifacts bound to candidate digest",
+        "executor": "local",
+        "metadata": {
+          "workflow": "fab-release",
+          "deterministic": true,
+          "phase": "finalize",
+          "required_attestations": [
+            "gerber.review",
+            "review.final-artifacts"
+          ]
+        },
+        "contract": {
+          "required_outputs": [
+            "release-bundle.json"
+          ],
+          "validators": [
+            {
+              "check_id": "morphe_finalize",
+              "validator": "morphe",
+              "required": true,
+              "parameters": {
+                "mode": "release-finalize"
+              }
+            }
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "release-bundle.json"
+        ],
+        "net_egress_fqdns": [],
+        "mcp_scopes": [
+          "morphe/release_finalize"
+        ],
+        "secret_handles": [],
+        "cpu_sec": 600,
+        "mem_mb": 2048
+      },
+      "receives": [
+        {
+          "from": "prepare_candidate",
+          "path": "candidate-manifest.json"
+        }
+      ],
+      "hold": {
+        "approval": {
+          "prompt": "Sign Ed25519 attestations for gerber.review and review.final-artifacts bound to candidate-manifest.json",
+          "approvers": [
+            "modulo/*"
+          ],
+          "expires_seconds": 86400
+        }
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "prerequisite": "prepare_candidate",
+      "dependent": "finalize_release",
+      "requirement": "success",
+      "on_failure": "block"
+    }
+  ]
+}

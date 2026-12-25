@@ -1,0 +1,62 @@
+{
+  "schema": "praxis.process-graph",
+  "schema_version": 2,
+  "nodes": [
+    {
+      "node_id": "extract_and_propose",
+      "spec": {
+        "objective": "Extract locator.v1 spans from captured item and stage Modulo filing proposal",
+        "executor": "techne_leased",
+        "metadata": {
+          "workflow": "triage-capture",
+          "depth": "recon",
+          "harness": {
+            "profile": "epistemic-researcher",
+            "task_class": "triage",
+            "limits": {
+              "wall_seconds": 120,
+              "cost_usd": 0.25,
+              "unproductive_turns": 3
+            }
+          }
+        },
+        "contract": {
+          "required_outputs": [
+            "proposal_receipt.json"
+          ],
+          "validators": [
+            {
+              "check_id": "bundle_check",
+              "validator": "noesis-bundle",
+              "required": false
+            },
+            {
+              "check_id": "schema_check",
+              "validator": "plan",
+              "required": false
+            }
+          ],
+          "acceptance_checks": [
+            "bundle_check"
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "proposal_receipt.json"
+        ],
+        "net_egress_fqdns": [],
+        "mcp_scopes": [
+          "capture/search_captures",
+          "capture/get_span",
+          "noesis/verify",
+          "modulo/stage_draft"
+        ],
+        "secret_handles": [],
+        "cpu_sec": 60,
+        "mem_mb": 1024
+      }
+    }
+  ]
+}

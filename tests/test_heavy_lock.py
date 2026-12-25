@@ -12,7 +12,8 @@ import pytest
 
 from praxis.executors.fake import FakeExecutor
 from praxis.executors.features import ExecutorFeatures
-from praxis.executors.outcomes import OutcomeStatus
+from praxis.executors.outcomes import Outcome, OutcomeStatus
+from praxis.executors.protocol import ControlResult
 from praxis.host.app import build_host
 from praxis.host.config import HostConfigError
 from praxis.host.heavy_lock import (
@@ -23,14 +24,17 @@ from praxis.host.heavy_lock import (
     slot_files,
 )
 from praxis.kernel.contracts import Check
+from praxis.kernel.effects import EffectKind
 from praxis.kernel.lifecycle import State
+from praxis.kernel.runtime import ProcessSignal
 from praxis.kernel.spec import ProcessSpec
 from praxis.remote.heartbeat import WorkerCapabilities
 from praxis.remote.node import WorkerNode
 from praxis.storage.sqlite import SQLiteStore
 from praxis.validators.protocol import CheckResult, CheckStatus, ValidationInput
 from praxis.workspaces.local import LocalWorkspaces
-from test_host_effects import host_config
+from test_host_effects import MODULO, Sender, call, host_config, proposal, spec as effect_spec
+from test_host_v2 import graph, node, settle
 
 
 def test_slot_file_naming_matches_oikos_layout(tmp_path):
@@ -413,3 +417,231 @@ def test_host_remote_heavy_executor_dispatches_serialize_with_slots_1(tmp_path):
     assert len(intervals) == 2
     first, second = sorted(intervals, key=lambda pair: pair[0])
     assert first[1] <= second[0] + 1e-6
+
+
+def test_heavy_slot_reclaimed_under_2s_when_run_suspends_and_reacquired_on_resume(tmp_path):
+    """Pausing a heavy run immediately frees heavy_solver.flock (<2s) for another heavy workflow."""
+    lock_file = tmp_path / "locks" / "heavy_solver.flock"
+
+    class PausableExecutor(FakeExecutor):
+        def __init__(self) -> None:
+            super().__init__()
+            self.running_events: dict[str, asyncio.Event] = {}
+            self.finish_events: dict[str, asyncio.Event] = {}
+            self.resumed_at: dict[str, float] = {}
+            self.started_at: dict[str, float] = {}
+            self.finished_at: dict[str, float] = {}
+
+        @property
+        def descriptor(self) -> ExecutorFeatures:
+            return ExecutorFeatures("chora", frozenset({"cancel", "signal"}))
+
+        async def start(self, request):
+            await super().start(request)
+            self.running_events[request.attempt_id] = asyncio.Event()
+            self.finish_events[request.attempt_id] = asyncio.Event()
+            self.started_at[request.process_id] = time.monotonic()
+            self.running_events[request.attempt_id].set()
+            return ControlResult(True, True, "started")
+
+        async def signal(self, attempt_id: str, signal: str) -> ControlResult:
+            if signal in ("suspend", "resume"):
+                if signal == "resume":
+                    self.resumed_at[attempt_id] = time.monotonic()
+                return ControlResult(True, True, signal)
+            return ControlResult(False, False, "unsupported")
+
+        async def collect_result(self, attempt_id: str) -> Outcome:
+            await self.finish_events[attempt_id].wait()
+            req = self.requests[attempt_id]
+            self.finished_at[req.process_id] = time.monotonic()
+            return Outcome(OutcomeStatus.COMPLETED, "done")
+
+    cfg = host_config(
+        tmp_path,
+        heavy_lock={"lock_file": str(lock_file), "slots": 1, "wait_seconds": 5.0},
+    )
+
+    async def exercise():
+        ex = PausableExecutor()
+        host = build_host(cfg, executors={"chora": ex})
+        try:
+            assert host.heavy_lock is not None
+            p1 = host.kernel.create(ProcessSpec("heavy-1", "chora"))
+            p2 = host.kernel.create(ProcessSpec("heavy-2", "chora"))
+
+            t1 = host.control.start_process(p1.process_id)
+            await host.kernel.started[p1.process_id].wait()
+            assert host.heavy_lock.is_held_by(p1.process_id)
+
+            # Start heavy workflow 2; it must wait because slot 0 is held by p1.
+            t2 = host.control.start_process(p2.process_id)
+            await asyncio.sleep(0.08)
+            assert host.kernel.processes[p2.process_id].state is State.PENDING
+
+            # Pause p1 (simulating human gate / park / suspend).
+            t_paused = time.monotonic()
+            ctrl = await host.kernel.signal(p1.process_id, ProcessSignal.SUSPEND)
+            assert ctrl.applied and host.kernel.processes[p1.process_id].state is State.SUSPENDED
+            assert not host.heavy_lock.is_held_by(p1.process_id)
+
+            # p2 MUST acquire slot 0 and start running within < 2.0s!
+            await asyncio.wait_for(host.kernel.started[p2.process_id].wait(), timeout=2.0)
+            reclaim_seconds = ex.started_at[p2.process_id] - t_paused
+            assert reclaim_seconds < 2.0, f"slot reclamation took {reclaim_seconds:.3f}s (>= 2.0s)"
+            assert host.heavy_lock.is_held_by(p2.process_id)
+
+            # Attempting to resume p1 while p2 still holds slot 0 waits until p2 finishes.
+            resume_task = asyncio.create_task(host.kernel.signal(p1.process_id, ProcessSignal.RESUME))
+            await asyncio.sleep(0.08)
+            assert not resume_task.done()
+            assert host.kernel.processes[p1.process_id].state is State.SUSPENDED
+
+            # Finish p2 -> p1 re-acquires slot 0 and resumes!
+            ex.finish_events[p2.attempt_id].set()
+            o2 = await t2
+            assert o2.status is OutcomeStatus.COMPLETED
+
+            resume_ctrl = await asyncio.wait_for(resume_task, timeout=2.0)
+            assert resume_ctrl.applied
+            assert host.kernel.processes[p1.process_id].state is State.RUNNING
+            assert host.heavy_lock.is_held_by(p1.process_id)
+            assert ex.resumed_at[p1.attempt_id] >= ex.finished_at[p2.process_id] - 1e-6
+
+            # Finish p1 and verify slot is completely released.
+            ex.finish_events[p1.attempt_id].set()
+            o1 = await t1
+            assert o1.status is OutcomeStatus.COMPLETED
+            assert host.heavy_lock.held_processes() == frozenset()
+            events = [ev.type for ev in host.kernel.events if ev.process_id == p1.process_id]
+            assert "heavy_lock.released" in events
+            assert "heavy_lock.reacquired" in events
+        finally:
+            host.close()
+
+    asyncio.run(exercise())
+
+
+def test_heavy_slot_reclaimed_under_2s_at_modulo_gate_in_process_graph(tmp_path):
+    """When Workflow 1 pauses at a modulo_gate approval hold, Workflow 2 acquires slot 0 in <2s."""
+    lock_file = tmp_path / "locks" / "heavy_solver.flock"
+    cfg = host_config(
+        tmp_path,
+        heavy_lock={"lock_file": str(lock_file), "slots": 1, "wait_seconds": 5.0},
+    )
+
+    def heavy_node(name: str, **extra: Any) -> dict[str, Any]:
+        entry = node(name, **extra)
+        entry["spec"]["metadata"] = {"praxis_trigger": {"id": "heavy_wf", "event_id": name, "heavy": True}}
+        return entry
+
+    async def exercise():
+        host = build_host(cfg)
+        try:
+            assert host.heavy_lock is not None
+            doc1 = graph(
+                heavy_node("prepare"),
+                heavy_node(
+                    "finalize",
+                    hold={"approval": {"prompt": "Approve Modulo gate", "approvers": ["modulo/*"]}},
+                ),
+                edges=[("prepare", "finalize")],
+            )
+            status, g1 = await call(host.app, "POST", "/v1/graphs", MODULO, doc1, user="alice")
+            assert status == 202
+            await settle(host, [g1["nodes"]["prepare"]])
+
+            # Wait until finalize enters modulo_gate (graph.held).
+            t_gate = time.monotonic()
+            gates = []
+            while time.monotonic() - t_gate < 2.0:
+                _, resp = await call(host.app, "GET", "/v1/gates", MODULO, user="alice")
+                gates = resp["gates"]
+                if gates:
+                    break
+                await asyncio.sleep(0.01)
+            assert len(gates) == 1 and gates[0]["node"] == "finalize"
+            assert host.heavy_lock.held_processes() == frozenset()
+
+            # Second heavy workflow MUST acquire slot 0 in < 2s while g1 sits at the Modulo gate!
+            t_start_g2 = time.monotonic()
+            doc2 = graph(heavy_node("second_heavy"))
+            status, g2 = await call(host.app, "POST", "/v1/graphs", MODULO, doc2, user="alice")
+            assert status == 202
+            await asyncio.wait_for(settle(host, [g2["nodes"]["second_heavy"]]), timeout=2.0)
+            elapsed = time.monotonic() - t_start_g2
+            assert elapsed < 2.0
+            assert host.kernel.processes[g2["nodes"]["second_heavy"]].state is State.COMPLETED
+
+            # Approve g1's Modulo gate -> finalize acquires slot 0 and completes.
+            status, decided = await call(
+                host.app,
+                "POST",
+                f"/v1/graphs/{g1['graph_id']}/gates/finalize",
+                MODULO,
+                {"approved": True, "digest": gates[0]["digest"], "reason": "approved in inbox"},
+                user="alice",
+            )
+            assert status == 200 and decided["approved"] is True
+            await asyncio.wait_for(settle(host, [g1["nodes"]["finalize"]]), timeout=5.0)
+            assert host.kernel.processes[g1["nodes"]["finalize"]].state is State.COMPLETED
+            assert host.heavy_lock.held_processes() == frozenset()
+        finally:
+            host.close()
+
+    asyncio.run(exercise())
+
+
+def test_heavy_slot_reclaimed_under_2s_at_effect_release_and_harness_paused(tmp_path):
+    """Human-gated effect_release and harness_paused events immediately free heavy_solver.flock (<2s)."""
+    lock_file = tmp_path / "locks" / "heavy_solver.flock"
+    cfg = host_config(
+        tmp_path,
+        heavy_lock={"lock_file": str(lock_file), "slots": 1, "wait_seconds": 5.0},
+    )
+
+    async def exercise():
+        host = build_host(cfg, effect_adapters={EffectKind.MESSAGE_SEND: Sender()})
+        try:
+            assert host.heavy_lock is not None
+            # 1. Submit a heavy process that stages a human-gated message_send (effect_release).
+            body1 = effect_spec({"1.json": proposal("message_send", "ops", {"text": "release?"})})
+            body1["metadata"] = {"praxis_trigger": {"id": "heavy_eff", "event_id": "e1", "heavy": True}}
+            status, r1 = await call(host.app, "POST", "/v1/processes", MODULO, body1, user="alice")
+            assert status == 202
+            pid1 = r1["process_id"]
+            await settle(host, [pid1])
+
+            # Effect sits pending human approval in Inbox; slot 0 MUST be free (<2s) for heavy run 2!
+            _, pending = await call(host.app, "GET", "/v1/effects/pending", MODULO, user="alice")
+            assert len(pending["effects"]) == 1
+            assert pending["effects"][0]["status"] == "proposed"
+            assert host.heavy_lock.held_processes() == frozenset()
+
+            t0 = time.monotonic()
+            body2 = effect_spec({"1.json": proposal("file_write", "/tmp/praxis-out", {"content_base64": "eA=="})})
+            body2["metadata"] = {"praxis_trigger": {"id": "heavy_eff2", "event_id": "e2", "heavy": True}}
+            status, r2 = await call(host.app, "POST", "/v1/processes", MODULO, body2, user="alice")
+            assert status == 202
+            await asyncio.wait_for(settle(host, [r2["process_id"]]), timeout=2.0)
+            assert time.monotonic() - t0 < 2.0
+            assert host.kernel.processes[r2["process_id"]].state is State.COMPLETED
+
+            # 2. Direct harness_paused / effect_release event during active slot immediately reclaims flock!
+            p3 = host.kernel.create(ProcessSpec("harness-run", "local"))
+            slot_idx = await host.heavy_lock.acquire_for(p3.process_id, note="praxis:harness")
+            assert slot_idx == 0 and host.heavy_lock.is_held_by(p3.process_id)
+            assert host.heavy_lock.acquire_nowait("probe") is None
+
+            t_emit = time.monotonic()
+            host.kernel._emit(p3, "harness.paused", {"reason": "effect_release"})
+            got = host.heavy_lock.acquire_nowait("second-workflow")
+            assert got is not None
+            assert time.monotonic() - t_emit < 2.0
+            host.heavy_lock.release(got[1])
+            assert not host.heavy_lock.is_held_by(p3.process_id)
+            assert host.heavy_lock.was_reclaimed(p3.process_id)
+        finally:
+            host.close()
+
+    asyncio.run(exercise())
