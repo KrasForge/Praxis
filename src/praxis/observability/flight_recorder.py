@@ -54,6 +54,9 @@ FORBIDDEN_CONTENT_ATTRIBUTES: frozenset[str] = frozenset(
         "mcp.tool.arguments",
         "mcp.tool.result",
         "mcp.tool.output",
+        "aristoteles.mev.contract_address",
+        "aristoteles.mev.alpha_params",
+        "aristoteles.mev.private_key",
     }
 )
 

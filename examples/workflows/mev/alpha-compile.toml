@@ -1,0 +1,23 @@
+workflow_api = "v1"
+name = "alpha-compile"
+version = "3.0.0"
+description = "Domain I v3.0 4-stage alpha compiler lowering validated chora.witness-v1 into keyless mev.alpha_spec-v1.json."
+
+[inputs.spec_id]
+type = "string"
+description = "Unique alpha specification identifier."
+pattern = "[a-z0-9][a-z0-9-]{2,63}"
+max_length = 64
+
+[inputs.witness]
+type = "json"
+description = "Validated chora.witness-v1 payload."
+
+[[nodes]]
+id = "compile_alpha_spec"
+objective = "Lower trigger slots, sizing model, and Z3 post-conditions into mev.alpha_spec-v1.json"
+inputs = ["spec_id", "witness"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('mev.alpha_spec-v1.json', 'w').write(json.dumps({'schema': 'aristoteles.mev.alpha_spec-v1', 'spec_id': d['spec_id'], 'chain_id': 8453}))"]
+authority = { fs_stage_write = ["mev.alpha_spec-v1.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_i_longtail_mev", slash_command = "/alpha-compile", allow_live_keys = false, allow_relay_submission = false, otlp_zero_content = true }
+contract = { required_outputs = ["mev.alpha_spec-v1.json"] }

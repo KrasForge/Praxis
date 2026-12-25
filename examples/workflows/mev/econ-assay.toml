@@ -1,0 +1,34 @@
+workflow_api = "v1"
+name = "econ-assay"
+version = "3.0.0"
+description = "Domain I v3.0 Logos <-> Chora co-verification economic assay."
+
+[inputs.target_id]
+type = "string"
+description = "Canonical target identifier from targets.ranked-v1.json."
+pattern = "[a-z0-9:_-]{3,128}"
+max_length = 128
+
+[inputs.market_params]
+type = "json"
+description = "Explicit archive-derived market parameters (no guessed constants)."
+
+[[nodes]]
+id = "logos_envelope"
+objective = "Compute symbolic feasibility polytope logos.envelope-v1.json behind heavy_solver.flock"
+inputs = ["target_id", "market_params"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('logos.envelope-v1.json', 'w').write(json.dumps({'schema': 'logos.envelope-v1', 'target_id': d['target_id'], 'feasible': True}))"]
+authority = { fs_stage_write = ["logos.envelope-v1.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_i_longtail_mev", slash_command = "/econ-assay", allow_live_keys = false, allow_relay_submission = false, otlp_zero_content = true }
+contract = { required_outputs = ["logos.envelope-v1.json"] }
+
+[[nodes]]
+id = "chora_sweep"
+objective = "Execute zero-source Chora economic sweep and emit chora.witness-v1.json"
+needs = ["logos_envelope"]
+receives = [{ from = "logos_envelope", path = "logos.envelope-v1.json" }]
+inputs = ["target_id", "market_params"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('chora.witness-v1.json', 'w').write(json.dumps({'schema': 'chora.witness-v1', 'target_id': d['target_id'], 'classification': 'viable_alpha'}))"]
+authority = { fs_stage_write = ["chora.witness-v1.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_i_longtail_mev", slash_command = "/econ-assay", allow_live_keys = false, allow_relay_submission = false, otlp_zero_content = true }
+contract = { required_outputs = ["chora.witness-v1.json"] }

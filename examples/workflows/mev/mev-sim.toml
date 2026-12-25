@@ -1,0 +1,40 @@
+workflow_api = "v1"
+name = "mev-sim"
+version = "3.0.0"
+description = "Domain I v3.0 Stage 4 fenced historical archive replay backtest and Modulo review gate."
+
+[inputs.spec_id]
+type = "string"
+description = "Alpha spec identifier to replay."
+pattern = "[a-z0-9][a-z0-9-]{2,63}"
+max_length = 64
+
+[inputs.alpha_spec]
+type = "json"
+description = "Keyless mev.alpha_spec-v1.json payload."
+
+[inputs.observations]
+type = "json"
+description = "Historical block replay observations."
+
+[[nodes]]
+id = "fenced_backtest"
+objective = "Replay alpha_spec under exact_backrun, plus_1_tx, and plus_1_block with P75 bribe haircut"
+inputs = ["spec_id", "alpha_spec", "observations"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('sim_scorecard.json', 'w').write(json.dumps({'schema': 'aristoteles.mev.sim_scorecard-v1', 'spec_id': d['spec_id'], 'verdict': 'PASS'}))"]
+authority = { fs_stage_write = ["sim_scorecard.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_i_longtail_mev", slash_command = "/mev-sim", allow_live_keys = false, allow_relay_submission = false, otlp_zero_content = true }
+contract = { required_outputs = ["sim_scorecard.json"], validators = [{ check_id = "mev_sim_gate", validator = "mev-sim", required = true }] }
+
+[[nodes]]
+id = "modulo_promotion"
+objective = "Stage verified scorecard for human Modulo Reviewer Inbox sign-off"
+needs = ["fenced_backtest"]
+when = { from = "fenced_backtest", path = "sim_scorecard.json", field = "verdict", equals = "PASS" }
+receives = [{ from = "fenced_backtest", path = "sim_scorecard.json" }]
+approval = { prompt = "Approve air-gapped promotion of verified MEV alpha scorecard?", expires_seconds = 86400 }
+inputs = ["spec_id"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('modulo_promotion_card.json', 'w').write(json.dumps({'spec_id': d['spec_id'], 'sink': 'modulo://inbox/domain_i_alpha_review'}))"]
+authority = { fs_stage_write = ["modulo_promotion_card.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_i_longtail_mev", slash_command = "/mev-sim", allow_live_keys = false, allow_relay_submission = false, otlp_zero_content = true }
+contract = { required_outputs = ["modulo_promotion_card.json"] }

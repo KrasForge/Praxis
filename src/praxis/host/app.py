@@ -58,6 +58,7 @@ from praxis.validators.basanos import BASANOS_AUDIT, BasanosValidator
 from praxis.validators.command import CommandValidator
 from praxis.validators.laplace import LAPLACE_REPLAY, LaplaceReplayValidator
 from praxis.validators.logos import LOGOS_PROOF, LogosValidator
+from praxis.validators.mev import MEV_SIM, MevSimValidator
 from praxis.validators.noesis import (
     COMPOSE_RELEASE,
     NOESIS_BUNDLE,
@@ -1089,6 +1090,7 @@ def _build_host(
 
     noesis_validator = NoesisBundleValidator(CommandValidator(authority))
     basanos_validator = BasanosValidator()
+    mev_sim_validator = MevSimValidator()
     validators: dict[str, Validator] = {
         "plan": PlanValidator(lambda: frozenset(registry) | remote_names, lambda pid: kernel.budgets.limits.get(pid), lambda: allowlist(live["config"])),
         NOESIS_BUNDLE: noesis_validator,
@@ -1097,6 +1099,7 @@ def _build_host(
         NOESIS_WIKI_BUNDLE: noesis_validator,
         BASANOS_AUDIT: _guard_validator(BASANOS_AUDIT, basanos_validator),
         BASANOS_VALIDATOR: _guard_validator(BASANOS_VALIDATOR, basanos_validator),
+        MEV_SIM: _guard_validator(MEV_SIM, mev_sim_validator),
         **{
             entry.name: _guard_validator(
                 entry.name, RemoteValidator(ValidatorTransport(entry, env, redaction), entry.path), base_url=entry.base_url,

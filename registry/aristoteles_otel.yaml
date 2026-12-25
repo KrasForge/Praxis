@@ -273,6 +273,193 @@ groups:
         brief: Closure status recorded for the tool in Basanos phase-ledger.json (ADR-0015 §3, §4.2).
         examples: ["ran", "skipped", "degraded", "waived"]
 
+      - id: aristoteles.mev.stage
+        type:
+          allow_custom_values: false
+          members:
+            - id: g0
+              value: g0
+              brief: Gate G0 custody sieve, liquidity band, and competition density filter.
+            - id: g1
+              value: g1
+              brief: Gate G1 stateless revm anti-honeypot and solvency round-trip sieve.
+            - id: g2
+              value: g2
+              brief: Gate G2 Basanos p0/p1 fingerprinting and fork-delta novelty classifier.
+            - id: g3
+              value: g3
+              brief: Gate G3 Logos Souffle mechanism matching and CHORAVP1 numeraire routing.
+            - id: g4
+              value: g4
+              brief: Gate G4 composite target ranking and portfolio queue emission.
+            - id: target_select
+              value: target_select
+              brief: Domain I /target-select 5-stage funnel execution.
+            - id: econ_assay
+              value: econ_assay
+              brief: Domain I /econ-assay Logos-Chora co-verification execution.
+            - id: alpha_compile
+              value: alpha_compile
+              brief: Domain I /alpha-compile 4-stage alpha specification lowering.
+            - id: mev_sim
+              value: mev_sim
+              brief: Domain I /mev-sim fenced historical archive replay backtest.
+        requirement_level: recommended
+        brief: Active Domain I v3.0 MEV funnel gate or slash workflow stage (ADR-0014 zero-content).
+        examples: ["g0", "g4", "target_select", "mev_sim"]
+
+      - id: aristoteles.mev.gate_status
+        type:
+          allow_custom_values: false
+          members:
+            - id: passed
+              value: passed
+              brief: Gate or stage completed cleanly and met acceptance criteria.
+            - id: dropped
+              value: dropped
+              brief: Candidate(s) dropped by deterministic filter or veto.
+            - id: custody_blocked_audit_scope
+              value: custody_blocked_audit_scope
+              brief: Candidate blocked by engagement_airgap firewall (SAB-MEV-01).
+            - id: honeypot_rejected
+              value: honeypot_rejected
+              brief: Candidate rejected by Gate G1 revm anti-honeypot probe (SAB-MEV-02).
+            - id: insolvent
+              value: insolvent
+              brief: Candidate failed G1/G3 numeraire round-trip solvency or flash-route closure.
+            - id: failed
+              value: failed
+              brief: Stage or backtest failed acceptance gate (e.g. SAB-MEV-05 negative net EV).
+            - id: degraded
+              value: degraded
+              brief: Stage executed with degraded provenance (e.g. unverified bytecode).
+            - id: needs_market
+              value: needs_market
+              brief: Chora halted due to missing explicit market parameters.
+            - id: viable_alpha
+              value: viable_alpha
+              brief: Chora economic sweep classified opportunity as viable alpha.
+            - id: marginal_gas_bound
+              value: marginal_gas_bound
+              brief: Chora economic sweep classified opportunity as marginal/gas-bound.
+            - id: dominated_by_competition
+              value: dominated_by_competition
+              brief: Opportunity dominated by builder-bribe competition.
+        requirement_level: recommended
+        brief: Zero-content gate or stage outcome status for Domain I MEV spans.
+        examples: ["passed", "custody_blocked_audit_scope", "failed"]
+
+      - id: aristoteles.mev.candidates_in
+        type: int
+        requirement_level: recommended
+        brief: Number of candidate targets entering a Domain I MEV funnel stage.
+        examples: [500, 20]
+
+      - id: aristoteles.mev.candidates_out
+        type: int
+        requirement_level: recommended
+        brief: Number of candidate targets surviving a Domain I MEV funnel stage.
+        examples: [120, 5]
+
+      - id: aristoteles.mev.archetype
+        type:
+          allow_custom_values: false
+          members:
+            - id: lt_01
+              value: LT-01
+              brief: Modified fork curve or hook drift.
+            - id: lt_02
+              value: LT-02
+              brief: Permissionless state crank and skim.
+            - id: lt_03
+              value: LT-03
+              brief: Dutch or decay liquidation and bad-debt cliff.
+            - id: lt_04
+              value: LT-04
+              brief: Oracle lag and OEV boundary.
+            - id: lt_05
+              value: LT-05
+              brief: Exotic token paired with standard wrapper.
+            - id: lt_06
+              value: LT-06
+              brief: Cross-venue fragmented multi-hop cycle.
+            - id: none
+              value: none
+              brief: Multi-archetype aggregate or unassigned pre-G3 stage.
+        requirement_level: recommended
+        brief: Canonical Domain I long-tail MEV mechanism archetype identifier (LT-01..LT-06).
+        examples: ["LT-01", "LT-03", "LT-06", "none"]
+
+      - id: aristoteles.mev.duration_ms
+        type: int
+        requirement_level: recommended
+        brief: Elapsed execution timing in milliseconds for a Domain I MEV stage or simulation.
+        examples: [14, 240]
+
+      - id: aristoteles.mev.status_code
+        type: string
+        requirement_level: recommended
+        brief: Structured zero-content status code for a Domain I MEV stage or gate decision.
+        examples: ["OK", "CUSTODY_BLOCKED_AUDIT_SCOPE", "PASS", "FAIL"]
+
+      - id: aristoteles.mev.verdict
+        type:
+          allow_custom_values: false
+          members:
+            - id: pass
+              value: PASS
+              brief: Simulation scorecard passed revert-rate and net-EV gates.
+            - id: fail
+              value: FAIL
+              brief: Simulation scorecard failed revert-rate, net-EV, or custody gates.
+            - id: blocked
+              value: BLOCKED
+              brief: Execution blocked by engagement_airgap or keyless custody invariant.
+        requirement_level: recommended
+        brief: Terminal verdict emitted by /mev-sim backtest harness.
+        examples: ["PASS", "FAIL", "BLOCKED"]
+
+      - id: aristoteles.mev.chain_id
+        type: int
+        requirement_level: recommended
+        brief: EVM chain ID for the Domain I MEV run (zero-content numeric identifier).
+        examples: [1, 8453, 42161]
+
+      - id: aristoteles.mev.dropped_airgap_count
+        type: int
+        requirement_level: recommended
+        brief: Count of candidates dropped by Gate G0 engagement_airgap exclusion.
+        examples: [0, 1]
+
+      - id: aristoteles.mev.dropped_solvency_count
+        type: int
+        requirement_level: recommended
+        brief: Count of candidates dropped by Gate G1/G3 solvency or honeypot veto.
+        examples: [0, 12]
+
+      - id: aristoteles.mev.slip_mode
+        type:
+          allow_custom_values: false
+          members:
+            - id: exact_backrun
+              value: exact_backrun
+              brief: Exact top-of-block or backrun replay immediately after state mutation.
+            - id: plus_1_tx
+              value: plus_1_tx
+              brief: Ordering degradation replay with +1 transaction slip.
+            - id: plus_1_block
+              value: plus_1_block
+              brief: Latency degradation replay with +1 block slip.
+        requirement_level: recommended
+        brief: Latency or ordering perturbation mode evaluated by /mev-sim.
+        examples: ["exact_backrun", "plus_1_tx", "plus_1_block"]
+
+      - id: aristoteles.mev.revert_rate
+        type: double
+        requirement_level: recommended
+        brief: Observed transaction revert rate in [0.0, 1.0] during /mev-sim historical replay.
+        examples: [0.005, 0.015]
+
       - id: aristoteles.custody.class
         type:
           allow_custom_values: false
@@ -373,3 +560,24 @@ groups:
         deprecated: "Forbidden globally by OBS-INV-01. Record aristoteles.artifact.sha256 and aristoteles.techne.spill_bytes instead."
         requirement_level: opt_in
         brief: Raw MCP tool output payload (FORBIDDEN by OBS-INV-01).
+
+      - id: aristoteles.mev.contract_address
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01 (Domain I ADR-0014). Never emit target contract addresses into OTLP spans; record aristoteles.artifact.sha256 and gate counts instead."
+        requirement_level: opt_in
+        brief: Raw MEV target contract address (FORBIDDEN by OBS-INV-01).
+
+      - id: aristoteles.mev.alpha_params
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01 (Domain I ADR-0014). Never emit alpha sizing/trigger parameters into OTLP spans; record aristoteles.artifact.sha256 instead."
+        requirement_level: opt_in
+        brief: Raw MEV alpha parameters payload (FORBIDDEN by OBS-INV-01).
+
+      - id: aristoteles.mev.private_key
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01 and Domain I keyless custody invariant. Research and simulation planes must never hold or emit private signing keys."
+        requirement_level: opt_in
+        brief: Private signing key material (FORBIDDEN by OBS-INV-01).

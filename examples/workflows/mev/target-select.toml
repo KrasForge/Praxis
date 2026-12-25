@@ -1,0 +1,30 @@
+workflow_api = "v1"
+name = "target-select"
+version = "3.0.0"
+description = "Domain I v3.0 5-stage long-tail MEV target selection funnel (G0..G4)."
+
+[inputs.chain_id]
+type = "integer"
+description = "EVM chain identifier."
+default = 8453
+minimum = 1
+maximum = 2147483647
+
+[inputs.snapshot_block]
+type = "integer"
+description = "Pinned archive snapshot block height."
+default = 0
+minimum = 0
+
+[inputs.candidates]
+type = "json"
+description = "Raw candidate records entering Gate G0."
+
+[[nodes]]
+id = "g0_g4_target_rank"
+objective = "Filter engagement_airgap and solvency vetoes and emit targets.ranked-v1.json"
+inputs = ["chain_id", "snapshot_block", "candidates"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('targets.ranked-v1.json', 'w').write(json.dumps({'schema': 'aristoteles.mev.targets.ranked-v1', 'chain_id': d['chain_id'], 'snapshot_block': d['snapshot_block'], 'candidates': d['candidates']}))"]
+authority = { fs_stage_write = ["targets.ranked-v1.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_i_longtail_mev", slash_command = "/target-select", allow_live_keys = false, allow_relay_submission = false, otlp_zero_content = true }
+contract = { required_outputs = ["targets.ranked-v1.json"] }
