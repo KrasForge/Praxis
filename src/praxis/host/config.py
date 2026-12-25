@@ -22,6 +22,9 @@ APPROVER = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}(/([A-Za-z0-9][A-Za-z0-9._@+-]{
 EXECUTORS = frozenset({"fake", "local"})
 PUBLICATION_MODES = frozenset({"off", "manual", "auto"})
 BUILTIN_VALIDATORS = frozenset({"plan", "noesis-bundle", "logos-proof", "laplace-replay"})
+BASANOS_VALIDATOR = "basanos"
+BASANOS_DEFAULT_PATH = "/v1/validate"
+BASANOS_DEFAULT_PORT = 8350
 CLIENT_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 EVENT_TYPE = re.compile(r"[a-z][a-z0-9_-]{0,63}(\.[a-z][a-z0-9_-]{0,63}){1,7}")
 DECLARATIVE_TRIGGER_KINDS = frozenset({"webhook_mtls"})
@@ -92,6 +95,20 @@ class LogosConfig:
     client_certfile: str | None = None
     client_keyfile: str | None = None
     path: str = "/mcp"
+    timeout_seconds: float = 120.0
+
+
+@dataclass(frozen=True)
+class BasanosConfig:
+    """Basanos ``audit-core`` (:8350) remote validator configuration."""
+
+    base_url: str
+    token_env: str | None = None
+    token_file: str | None = None
+    ca_file: str | None = None
+    client_certfile: str | None = None
+    client_keyfile: str | None = None
+    path: str = BASANOS_DEFAULT_PATH
     timeout_seconds: float = 120.0
 
 
@@ -266,6 +283,7 @@ class HostConfig:
     laplace: LaplaceConfig | None = None
     heavy_lock: HeavyLockConfig | None = None
     trigger_rules: tuple[DeclarativeTriggerConfig, ...] = ()
+    basanos: BasanosConfig | None = None
 
     def effect_rule(self, kind: str, target: str) -> EffectPolicyRule | None:
         return max((r for r in self.effect_policy if r.matches(kind, target)), key=lambda r: r.specificity, default=None)
@@ -301,7 +319,7 @@ def load_host_config(path: Path) -> HostConfig:
 def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
     _closed("root", data, {
         "data_dir", "executors", "server", "clients", "noesis", "limits", "retention",
-        "effects", "effect_policy", "planning", "decision_signers", "remote", "validators", "logos", "laplace",
+        "effects", "effect_policy", "planning", "decision_signers", "remote", "validators", "logos", "basanos", "laplace",
         "worker_server", "sandbox", "authority", "event_signers", "triggers", "trigger_limits", "trigger_rules",
         "heavy_lock", "heavy_lock_file", "heavy_lock_dir", "heavy_slots", "heavy_services",
     })
@@ -310,6 +328,10 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
         raise HostConfigError("data_dir", "required")
     executors = _unique_choice("executors", data.get("executors", ["fake"]), EXECUTORS)
     logos = None if "logos" not in data else _logos(data["logos"])
+    basanos = None if "basanos" not in data else _basanos(data["basanos"])
+    validators = _validators(data.get("validators", []))
+    if basanos is not None and any(v.name == BASANOS_VALIDATOR for v in validators):
+        raise HostConfigError("basanos", "already configured in validators")
     rules = _effect_policy(data.get("effect_policy", []))
     if logos is None and any(r.proofs for r in rules):
         raise HostConfigError("effect_policy", "proofs require [logos]")
@@ -334,7 +356,7 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
         _planning(data.get("planning", {})),
         _decision_signers(data.get("decision_signers", [])),
         remote,
-        _validators(data.get("validators", [])),
+        validators,
         worker_server,
         _sandbox(data.get("sandbox", {})),
         _authority(data["authority"]) if "authority" in data else HostConfig.authority,
@@ -344,6 +366,7 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
         None if "laplace" not in data else _laplace(data["laplace"]),
         _parse_heavy_lock(data),
         trigger_rules,
+        basanos,
     )
 
 
@@ -551,6 +574,23 @@ def _logos(data: Any) -> LogosConfig:
     timeout = _num_range("logos.timeout_seconds", data.get("timeout_seconds", 120.0), 0, 600, strict_low=True)
     ca_file, client_cert, client_key = _client_tls("logos", data, scheme)
     return LogosConfig(base_url, token_env, token_file, ca_file, client_cert, client_key, path, timeout)
+
+
+def _basanos(data: Any) -> BasanosConfig:
+    _closed("basanos", data, {
+        "base_url", "token_env", "token_file", "ca_file", "client_certfile", "client_keyfile", "path", "timeout_seconds",
+    })
+    base_url, scheme = _http_origin("basanos.base_url", data.get("base_url"), "non-loopback Basanos requires https")
+    token_env = _opt_env("basanos.token_env", data.get("token_env"))
+    token_file = _path("basanos.token_file", data.get("token_file"))
+    if (token_env is None) == (token_file is None):
+        raise HostConfigError("basanos.token_env", "configure exactly one of token_env or token_file")
+    path = _abs_path("basanos.path", data.get("path", BASANOS_DEFAULT_PATH))
+    timeout = _num_range("basanos.timeout_seconds", data.get("timeout_seconds", 120.0), 0, 600, strict_low=True)
+    ca_file, client_cert, client_key = _client_tls("basanos", data, scheme)
+    if not is_loopback(urlsplit(base_url).hostname or "") and (client_cert is None or ca_file is None):
+        raise HostConfigError("basanos.client_certfile", "non-loopback validator requires ca_file and a client certificate")
+    return BasanosConfig(base_url, token_env, token_file, ca_file, client_cert, client_key, path, timeout)
 
 
 def _laplace(data: Any) -> LaplaceConfig:

@@ -1,0 +1,109 @@
+{
+  "schema": "praxis.process-graph",
+  "schema_version": 2,
+  "nodes": [
+    {
+      "node_id": "poll_watch_set",
+      "spec": {
+        "objective": "Poll HTTP ETag, S3, and JetStream cursors plus 1/7/30-day silent web edit diffs and protocol upgrade events",
+        "executor": "local",
+        "metadata": {
+          "workflow": "sentinel",
+          "depth": "recon",
+          "tier_safe": [
+            "nano",
+            "compact"
+          ]
+        },
+        "contract": {
+          "required_outputs": [
+            "watch_delta.json"
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "watch_delta.json"
+        ],
+        "net_egress_fqdns": [],
+        "mcp_scopes": [
+          "metron/poll_sensors",
+          "noesis/watch_diff"
+        ],
+        "secret_handles": [],
+        "cpu_sec": 90,
+        "mem_mb": 512
+      }
+    },
+    {
+      "node_id": "triage_material_change",
+      "spec": {
+        "objective": "Assay material protocol upgrade or circuit-breaker delta and post Modulo Inbox alert or trigger bounty-scout",
+        "executor": "techne_leased",
+        "metadata": {
+          "workflow": "sentinel",
+          "depth": "recon",
+          "harness": {
+            "profile": "epistemic-researcher",
+            "task_class": "sentinel_triage",
+            "limits": {
+              "wall_seconds": 300,
+              "cost_usd": 0.50,
+              "unproductive_turns": 3
+            }
+          }
+        },
+        "contract": {
+          "required_outputs": [
+            "sentinel_alert.json"
+          ],
+          "validators": [
+            {
+              "check_id": "basanos_delta_check",
+              "validator": "basanos",
+              "required": false,
+              "parameters": {
+                "mode": "delta-triage"
+              }
+            }
+          ]
+        }
+      },
+      "authority": {
+        "fs_read": [],
+        "fs_stage_write": [
+          "sentinel_alert.json"
+        ],
+        "net_egress_fqdns": [],
+        "mcp_scopes": [
+          "noesis/verify",
+          "modulo/post_inbox_card"
+        ],
+        "secret_handles": [],
+        "cpu_sec": 120,
+        "mem_mb": 1024
+      },
+      "receives": [
+        {
+          "from": "poll_watch_set",
+          "path": "watch_delta.json"
+        }
+      ],
+      "when": {
+        "from": "poll_watch_set",
+        "path": "watch_delta.json",
+        "field": "material_change",
+        "equals": true
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "prerequisite": "poll_watch_set",
+      "dependent": "triage_material_change",
+      "requirement": "success",
+      "on_failure": "block"
+    }
+  ]
+}

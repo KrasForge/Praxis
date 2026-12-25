@@ -122,9 +122,18 @@ max_active = 20
 # idempotency_field = "event_id"
 # heavy = false
 
+# Optional Basanos (audit-core :8350 POST /v1/validate) remote validator.
+# [basanos]
+# base_url = "https://audit-core.internal:8350"
+# path = "/v1/validate"
+# token_env = "PRAXIS_BASANOS_TOKEN"
+# ca_file = "/etc/praxis/tls/internal-ca.pem"
+# client_certfile = "/etc/praxis/tls/praxis.pem"
+# client_keyfile = "/etc/praxis/tls/praxis.key"
+
 # Optional flock semaphore coordinating heavy solver dispatches with Oikos single-server tiers.
 # [heavy_lock]
 # lock_file = "/run/oikos/locks/heavy_solver.flock"
 # slots = 1
 # wait_seconds = 300
-# services = ["metron", "metron_mcp", "logos", "audit_core", "laplace", "chora", "morphe"]
+# services = ["metron", "metron_mcp", "logos", "audit_core", "basanos", "laplace", "chora", "morphe"]

@@ -24,11 +24,12 @@ from praxis.validators.protocol import CheckResult, CheckStatus, ValidationInput
 
 DEFAULT_LOCK_FILENAME = "heavy_solver.flock"
 DEFAULT_HEAVY_SERVICES = frozenset({
-    "METRON", "METRON_MCP", "LOGOS", "AUDIT_CORE", "LAPLACE", "CHORA", "MORPHE",
+    "METRON", "METRON_MCP", "LOGOS", "AUDIT_CORE", "BASANOS", "LAPLACE", "CHORA", "MORPHE",
 })
 _SERVICE_ALIASES = {
     "LOGOS_PROOF": "LOGOS",
     "LAPLACE_REPLAY": "LAPLACE",
+    "BASANOS": "AUDIT_CORE",
 }
 
 

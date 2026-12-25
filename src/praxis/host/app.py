@@ -26,7 +26,7 @@ from praxis.executors.remote import RemoteExecutor
 from praxis.host import decisions
 from praxis.host.auth import HostSecurity
 from praxis.host.config import (
-    CLIENT_ID, HostConfig, HostConfigError, LimitsConfig, LogosConfig, NoesisConfig, RemoteValidatorConfig, ServerConfig, load_host_config,
+    BASANOS_VALIDATOR, CLIENT_ID, HostConfig, HostConfigError, LimitsConfig, LogosConfig, NoesisConfig, RemoteValidatorConfig, ServerConfig, load_host_config,
 )
 from praxis.host.effects import HostEffects, build_adapters
 from praxis.host.heavy_lock import HeavyLock, HeavyLockedValidator, trigger_heavy_override
@@ -684,6 +684,7 @@ def restart_key(config: HostConfig) -> tuple[Any, ...]:
             noesis.base_url, noesis.ingest_path, noesis.publication, noesis.memory_path, noesis.receipt_key_env,
         ),
         None if config.logos is None else (config.logos.base_url, config.logos.path),
+        config.basanos,
         config.laplace,
         config.heavy_lock,
     )
@@ -994,6 +995,7 @@ def build_host(
     remote_transports: Mapping[str, JSONTransport] | None = None,
     redaction: RedactionPolicy | None = None,
     logos: JSONTransport | None = None,
+    basanos: JSONTransport | None = None,
 ) -> Host:
     env = os.environ if environ is None else environ
     root = Path(config.data_dir).resolve()
@@ -1001,7 +1003,7 @@ def build_host(
     lock = acquire_controller(root)
     try:
         return _build_host(
-            config, root, lock, env, executors, noesis_transport, config_path, effect_adapters, remote_transports, redaction, logos,
+            config, root, lock, env, executors, noesis_transport, config_path, effect_adapters, remote_transports, redaction, logos, basanos,
         )
     except BaseException:
         release_controller(lock)
@@ -1020,6 +1022,7 @@ def _build_host(
     remote_transports: Mapping[str, JSONTransport] | None = None,
     redaction: RedactionPolicy | None = None,
     logos: JSONTransport | None = None,
+    basanos: JSONTransport | None = None,
 ) -> Host:
     workspaces = LocalWorkspaces(root / "workspaces")
     authority = Authority()
@@ -1088,6 +1091,22 @@ def _build_host(
         proofs = SwappableTransport(logos_transport(config.logos, env, redaction) if logos is None else logos)
         validators[LOGOS_PROOF] = _guard_validator(
             LOGOS_PROOF, LogosValidator(proofs, config.logos.path), base_url=config.logos.base_url,
+        )
+    if config.basanos is not None:
+        basanos_cfg = RemoteValidatorConfig(
+            BASANOS_VALIDATOR,
+            config.basanos.base_url,
+            config.basanos.path,
+            config.basanos.token_env,
+            config.basanos.token_file,
+            config.basanos.ca_file,
+            config.basanos.client_certfile,
+            config.basanos.client_keyfile,
+            config.basanos.timeout_seconds,
+        )
+        basanos_tx: JSONTransport = ValidatorTransport(basanos_cfg, env, redaction) if basanos is None else basanos
+        validators[BASANOS_VALIDATOR] = _guard_validator(
+            BASANOS_VALIDATOR, RemoteValidator(basanos_tx, config.basanos.path), base_url=config.basanos.base_url,
         )
     if config.laplace is not None:
         lap = config.laplace
