@@ -200,6 +200,79 @@ groups:
         brief: Milliseconds spent waiting on /run/oikos/locks/heavy_solver.flock.
         examples: [0, 1200]
 
+      - id: aristoteles.basanos.phase
+        type:
+          allow_custom_values: false
+          members:
+            - id: p0
+              value: p0
+              brief: Scoping phase.
+            - id: p1
+              value: p1
+              brief: Fingerprinting and CPG extraction phase.
+            - id: p2
+              value: p2
+              brief: Threat modeling and invariant specification phase.
+            - id: p3
+              value: p3
+              brief: Automated static triage phase.
+            - id: p4
+              value: p4
+              brief: Manual blind multi-lane review phase.
+            - id: p5
+              value: p5
+              brief: Dynamic analysis, fuzzing, and formal discharge phase.
+            - id: p6
+              value: p6
+              brief: Exploit development and three-gate validation phase.
+            - id: p7
+              value: p7
+              brief: Severity triage phase.
+            - id: p8
+              value: p8
+              brief: Reporting and disclosure packaging phase.
+            - id: p9
+              value: p9
+              brief: Remediation verification phase.
+            - id: p10
+              value: p10
+              brief: Runtime monitoring placement and reaudit-delta phase.
+        requirement_level: recommended
+        brief: Active Basanos assurance lifecycle phase (p0-p10) for the span (ADR-0015 §4.2).
+        examples: ["p0", "p2", "p6", "p10"]
+
+      - id: aristoteles.basanos.tool
+        type: string
+        requirement_level: recommended
+        brief: Basanos phase-scoped tool or surgical lens invoked by the span (ADR-0015 §4.2).
+        examples: ["cpg_slice", "design-model-check", "exploit-validation", "chora-sweep"]
+
+      - id: aristoteles.basanos.ledger_status
+        type:
+          allow_custom_values: false
+          members:
+            - id: ran
+              value: ran
+              brief: Tool executed and closed cleanly in phase-ledger.json.
+            - id: skipped
+              value: skipped
+              brief: Tool ruled out dynamically by target-profile or engagement_mode.
+            - id: degraded
+              value: degraded
+              brief: Tool executed in degraded mode with a recorded reason.
+            - id: waived
+              value: waived
+              brief: Tool closed via an explicit attributed waiver.
+            - id: open
+              value: open
+              brief: Tool remains open and unclosed in phase-ledger.json.
+            - id: errored
+              value: errored
+              brief: Tool terminated with an unrecovered error.
+        requirement_level: recommended
+        brief: Closure status recorded for the tool in Basanos phase-ledger.json (ADR-0015 §3, §4.2).
+        examples: ["ran", "skipped", "degraded", "waived"]
+
       - id: aristoteles.custody.class
         type:
           allow_custom_values: false

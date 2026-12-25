@@ -30,6 +30,7 @@ _SERVICE_ALIASES = {
     "LOGOS_PROOF": "LOGOS",
     "LAPLACE_REPLAY": "LAPLACE",
     "BASANOS": "AUDIT_CORE",
+    "BASANOS_AUDIT": "AUDIT_CORE",
 }
 PAUSE_REASONS = frozenset({
     "suspended",

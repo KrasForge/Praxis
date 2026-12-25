@@ -29,8 +29,10 @@ BUILTIN_VALIDATORS = frozenset({
     "noesis-wiki-bundle",
     "logos-proof",
     "laplace-replay",
+    "basanos-audit",
 })
 BASANOS_VALIDATOR = "basanos"
+BASANOS_AUDIT_VALIDATOR = "basanos-audit"
 BASANOS_DEFAULT_PATH = "/v1/validate"
 BASANOS_DEFAULT_PORT = 8350
 CLIENT_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
