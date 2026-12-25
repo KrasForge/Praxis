@@ -111,3 +111,10 @@ types = ["modulo.capture.created", "modulo.ledger.imported", "modulo.gate.resolv
 [triggers]
 runs_per_minute = 30
 max_active = 20
+
+# Optional flock semaphore coordinating heavy solver dispatches with Oikos single-server tiers.
+# [heavy_lock]
+# lock_file = "/run/oikos/locks/heavy_solver.flock"
+# slots = 1
+# wait_seconds = 300
+# services = ["metron", "metron_mcp", "logos", "audit_core", "laplace", "chora", "morphe"]
