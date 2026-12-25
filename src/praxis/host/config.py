@@ -24,6 +24,9 @@ PUBLICATION_MODES = frozenset({"off", "manual", "auto"})
 BUILTIN_VALIDATORS = frozenset({"plan", "noesis-bundle", "logos-proof", "laplace-replay"})
 CLIENT_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 EVENT_TYPE = re.compile(r"[a-z][a-z0-9_-]{0,63}(\.[a-z][a-z0-9_-]{0,63}){1,7}")
+DECLARATIVE_TRIGGER_KINDS = frozenset({"webhook_mtls"})
+IDEMPOTENCY_FIELD = re.compile(r"[A-Za-z0-9_-]{1,64}(\.[A-Za-z0-9_-]{1,64}){0,7}")
+OWNER_IDENTITY = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}(/[A-Za-z0-9][A-Za-z0-9._@+-]{0,127})?")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 ENV_NAME = re.compile(r"[A-Z_][A-Z0-9_]*")
 GRANTABLE = {
@@ -225,6 +228,20 @@ class TriggersConfig:
 
 
 @dataclass(frozen=True)
+class DeclarativeTriggerConfig:
+    """A host.toml declarative trigger rule (PRAXIS-201)."""
+
+    id: str
+    kind: str
+    allowed_client: str
+    graph_template: str
+    idempotency_field: str = "event_id"
+    heavy: bool = False
+    owner: str | None = None
+    event_type: str | None = None
+
+
+@dataclass(frozen=True)
 class HostConfig:
     data_dir: str
     clients: tuple[ClientConfig, ...]
@@ -248,6 +265,7 @@ class HostConfig:
     triggers: TriggersConfig = TriggersConfig()
     laplace: LaplaceConfig | None = None
     heavy_lock: HeavyLockConfig | None = None
+    trigger_rules: tuple[DeclarativeTriggerConfig, ...] = ()
 
     def effect_rule(self, kind: str, target: str) -> EffectPolicyRule | None:
         return max((r for r in self.effect_policy if r.matches(kind, target)), key=lambda r: r.specificity, default=None)
@@ -257,6 +275,9 @@ class HostConfig:
 
     def client(self, identity: str) -> ClientConfig | None:
         return next((c for c in self.clients if c.id == identity), None)
+
+    def trigger_rule(self, trigger_id: str) -> DeclarativeTriggerConfig | None:
+        return next((r for r in self.trigger_rules if r.id == trigger_id), None)
 
 
 def is_loopback(host: str) -> bool:
@@ -281,7 +302,7 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
     _closed("root", data, {
         "data_dir", "executors", "server", "clients", "noesis", "limits", "retention",
         "effects", "effect_policy", "planning", "decision_signers", "remote", "validators", "logos", "laplace",
-        "worker_server", "sandbox", "authority", "event_signers", "triggers",
+        "worker_server", "sandbox", "authority", "event_signers", "triggers", "trigger_limits", "trigger_rules",
         "heavy_lock", "heavy_lock_file", "heavy_lock_dir", "heavy_slots", "heavy_services",
     })
     data_dir = _path("data_dir", data.get("data_dir"))
@@ -299,6 +320,7 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
     worker_server = None if "worker_server" not in data else _server(data["worker_server"], "worker_server")
     if worker_server is not None and (worker_server.host, worker_server.port) == (server.host, server.port):
         raise HostConfigError("worker_server.port", "already used by server")
+    trigger_limits, trigger_rules = _parse_triggers_and_rules(data)
     return HostConfig(
         data_dir,
         _clients(data.get("clients")),
@@ -318,9 +340,10 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
         _authority(data["authority"]) if "authority" in data else HostConfig.authority,
         logos,
         _event_signers(data.get("event_signers", [])),
-        _triggers(data.get("triggers", {})),
+        trigger_limits,
         None if "laplace" not in data else _laplace(data["laplace"]),
         _parse_heavy_lock(data),
+        trigger_rules,
     )
 
 
@@ -342,10 +365,61 @@ def _event_signers(data: Any) -> tuple[EventSigner, ...]:
     return tuple(signers)
 
 
-def _triggers(data: Any) -> TriggersConfig:
+def _triggers(data: Any, name: str = "triggers") -> TriggersConfig:
     limits = {"runs_per_minute": 10_000, "max_active": 10_000, "max_depth": 100, "max_triggers": 10_000}
-    _closed("triggers", data, set(limits))
-    return TriggersConfig(**{key: _int_range(f"triggers.{key}", value, 1, limits[key]) for key, value in data.items()})
+    _closed(name, data, set(limits))
+    return TriggersConfig(**{key: _int_range(f"{name}.{key}", value, 1, limits[key]) for key, value in data.items()})
+
+
+def _parse_triggers_and_rules(data: Mapping[str, Any]) -> tuple[TriggersConfig, tuple[DeclarativeTriggerConfig, ...]]:
+    if "triggers" in data:
+        raw = data["triggers"]
+        if isinstance(raw, Mapping):
+            if "trigger_limits" in data:
+                raise HostConfigError("trigger_limits", "cannot combine [trigger_limits] with [triggers] table")
+            return _triggers(raw, "triggers"), _declarative_triggers(data.get("trigger_rules", []), "trigger_rules")
+        if isinstance(raw, list):
+            if "trigger_rules" in data:
+                raise HostConfigError("trigger_rules", "cannot combine [[trigger_rules]] with [[triggers]] array")
+            return _triggers(data.get("trigger_limits", {}), "trigger_limits"), _declarative_triggers(raw, "triggers")
+        raise HostConfigError("triggers", "expected table or array of tables")
+    return _triggers(data.get("trigger_limits", {}), "trigger_limits"), _declarative_triggers(data.get("trigger_rules", []), "trigger_rules")
+
+
+def _declarative_triggers(data: Any, name: str = "triggers") -> tuple[DeclarativeTriggerConfig, ...]:
+    if not isinstance(data, list):
+        raise HostConfigError(name, "expected array of tables")
+    allowed = {"id", "kind", "allowed_client", "graph_template", "idempotency_field", "heavy", "owner", "event_type"}
+    entries: list[DeclarativeTriggerConfig] = []
+    for i, item in enumerate(data):
+        f = f"{name}[{i}]"
+        _closed(f, item, allowed)
+        tid = item.get("id")
+        if not isinstance(tid, str) or not CLIENT_ID.fullmatch(tid):
+            raise HostConfigError(f + ".id", "expected lowercase identifier")
+        kind = item.get("kind")
+        if kind not in DECLARATIVE_TRIGGER_KINDS:
+            raise HostConfigError(f + ".kind", "expected one of " + ", ".join(sorted(DECLARATIVE_TRIGGER_KINDS)))
+        allowed_client = item.get("allowed_client")
+        if not isinstance(allowed_client, str) or not CLIENT_ID.fullmatch(allowed_client):
+            raise HostConfigError(f + ".allowed_client", "expected lowercase client identifier")
+        graph_template = _path(f + ".graph_template", item.get("graph_template"))
+        if graph_template is None:
+            raise HostConfigError(f + ".graph_template", "required")
+        idem = item.get("idempotency_field", "event_id")
+        if not isinstance(idem, str) or not IDEMPOTENCY_FIELD.fullmatch(idem):
+            raise HostConfigError(f + ".idempotency_field", "expected field path such as event_id")
+        heavy = _bool(f + ".heavy", item.get("heavy", False))
+        owner = item.get("owner")
+        if owner is not None and (not isinstance(owner, str) or not OWNER_IDENTITY.fullmatch(owner)):
+            raise HostConfigError(f + ".owner", "expected client or client/principal")
+        event_type = item.get("event_type")
+        if event_type is not None and (not isinstance(event_type, str) or not EVENT_TYPE.fullmatch(event_type)):
+            raise HostConfigError(f + ".event_type", "expected event type such as modulo.capture.created")
+        entries.append(DeclarativeTriggerConfig(tid, kind, allowed_client, graph_template, idem, heavy, owner, event_type))
+    if len({e.id for e in entries}) != len(entries):
+        raise HostConfigError(name, "duplicate trigger id")
+    return tuple(entries)
 
 
 def _sandbox(data: Any) -> SandboxLimits:

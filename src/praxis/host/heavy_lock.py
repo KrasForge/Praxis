@@ -8,7 +8,7 @@ Slot files follow the exact naming and JSON holder metadata layout used by Oikos
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 import contextlib
 import errno
 import fcntl
@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import time
+from typing import Any
 from urllib.parse import urlsplit
 
 from praxis.kernel.contracts import Check
@@ -33,6 +34,14 @@ _SERVICE_ALIASES = {
 
 def normalize_service(name: str) -> str:
     return name.strip().replace("-", "_").upper()
+
+
+def trigger_heavy_override(metadata: Mapping[str, Any]) -> bool | None:
+    """Return explicit heavy boolean set by a declarative trigger, or ``None`` if unset."""
+    trigger = metadata.get("praxis_trigger")
+    if isinstance(trigger, Mapping) and type(trigger.get("heavy")) is bool:
+        return bool(trigger["heavy"])
+    return None
 
 
 def slot_files(lock_file: Path, slots: int) -> tuple[Path, ...]:
@@ -136,12 +145,21 @@ class HeavyLockedValidator:
 
     protocol_version = 1
 
-    def __init__(self, inner: Validator, lock: HeavyLock, service: str):
+    def __init__(
+        self,
+        inner: Validator,
+        lock: HeavyLock,
+        service: str,
+        bypass: Callable[[str], bool] | None = None,
+    ):
         self.inner = inner
         self.lock = lock
         self.service = service
+        self.bypass = bypass
 
     async def validate(self, source: ValidationInput, check: Check) -> CheckResult:
+        if self.bypass is not None and self.bypass(source.process_id):
+            return await self.inner.validate(source, check)
         try:
             async with self.lock.slot(note=f"praxis:{self.service}"):
                 return await self.inner.validate(source, check)

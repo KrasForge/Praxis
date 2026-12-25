@@ -112,6 +112,16 @@ types = ["modulo.capture.created", "modulo.ledger.imported", "modulo.gate.resolv
 runs_per_minute = 30
 max_active = 20
 
+# Declarative mTLS webhook triggers (PRAXIS-201).
+# Use [[trigger_rules]] alongside [triggers] limits, or [[triggers]] alongside [trigger_limits].
+# [[trigger_rules]]
+# id = "modulo_capture_triage"
+# kind = "webhook_mtls"
+# allowed_client = "modulo"
+# graph_template = "/etc/praxis/graphs/capture_triage.v2.json"
+# idempotency_field = "event_id"
+# heavy = false
+
 # Optional flock semaphore coordinating heavy solver dispatches with Oikos single-server tiers.
 # [heavy_lock]
 # lock_file = "/run/oikos/locks/heavy_solver.flock"

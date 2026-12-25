@@ -8,12 +8,14 @@ import asyncio
 from collections import deque
 from collections.abc import Callable
 from contextlib import suppress
+import copy
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import json
 import logging
+from pathlib import Path
 import sqlite3
 import time
 from typing import Any
@@ -21,7 +23,7 @@ from typing import Any
 from praxis._shared import canonical_bytes, fresh_uuid, sha256_hex
 from praxis.api.service import APIError
 from praxis.host.auth import PRINCIPAL
-from praxis.host.config import HostConfig
+from praxis.host.config import DeclarativeTriggerConfig, HostConfig
 from praxis.host.decisions import DecisionError, open_envelope
 from praxis.kernel.grants import AuthorityGrant, GrantError
 from praxis.kernel.graph_document import FIELD, GraphDocumentError
@@ -489,6 +491,134 @@ class TriggerService:
         await self._advance(result)
         # Who sends a webhook is told that it arrived, and nothing about the runs of the owner.
         return {"event_id": event_id, "duplicate": result["duplicate"]}
+
+    # -- declarative host.toml triggers (PRAXIS-201)
+
+    @staticmethod
+    def _load_graph_template(rule: DeclarativeTriggerConfig, payload: dict[str, Any], event_id: str) -> dict[str, Any]:
+        path = Path(rule.graph_template)
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except OSError:
+            raise APIError(503, "graph_template_unavailable", {"trigger_id": rule.id}) from None
+        try:
+            template = load_object(raw)
+        except ValueError:
+            raise APIError(422, "invalid_graph_template", {"trigger_id": rule.id}) from None
+        document = copy.deepcopy(template)
+        nodes = document.get("nodes")
+        if not isinstance(nodes, list):
+            raise APIError(422, "invalid_graph_template", {"trigger_id": rule.id})
+        trigger_meta = {"id": rule.id, "event_id": event_id, "heavy": rule.heavy}
+        for node in nodes:
+            if isinstance(node, dict) and isinstance(node.get("spec"), dict):
+                spec = node["spec"]
+                inputs = spec.get("inputs")
+                spec["inputs"] = {**(inputs if isinstance(inputs, dict) else {}), "trigger_event": copy.deepcopy(payload)}
+                metadata = spec.get("metadata")
+                spec["metadata"] = {**(metadata if isinstance(metadata, dict) else {}), "praxis_trigger": trigger_meta}
+        return document
+
+    async def fire_declarative(
+        self,
+        trigger_id: str,
+        client_id: str | None,
+        principal: str | None,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Fire a host.toml declarative ``webhook_mtls`` trigger with ``event_id`` deduplication."""
+        rule = self.config().trigger_rule(trigger_id)
+        if rule is None:
+            raise APIError(404, "trigger_not_found")
+        scope = f"rule:{rule.id}"
+        event_id = ""
+        admitted_nodes: list[str] = []
+        try:
+            if client_id is None or client_id != rule.allowed_client:
+                raise APIError(403, "client_not_authorized")
+            if not isinstance(payload, dict):
+                raise APIError(422, "invalid_event")
+            if rule.event_type is not None:
+                seen_type = payload.get("type") if "type" in payload else payload.get("event_type")
+                if seen_type != rule.event_type:
+                    raise APIError(422, "event_type_mismatch")
+            try:
+                raw_event_id = _value_at(payload, rule.idempotency_field)
+            except ValueError:
+                raise APIError(422, "missing_idempotency_field", {"field": rule.idempotency_field}) from None
+            if not isinstance(raw_event_id, str) or not 1 <= len(raw_event_id) <= MAX_EVENT_ID:
+                raise APIError(422, "invalid_idempotency_field", {"field": rule.idempotency_field})
+            event_id = raw_event_id
+            owner = rule.owner if rule.owner is not None else (f"{client_id}/{principal}" if principal is not None else client_id)
+            if not self._may_start(owner):
+                raise APIError(403, "owner_not_authorized")
+            source = f"declarative:{rule.id}"
+            digest = sha256_hex(canonical_bytes(payload))
+            event_type = rule.event_type or (
+                payload["type"] if isinstance(payload.get("type"), str) else "webhook_mtls"
+            )
+            with self.store._transaction() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                seen = conn.execute(
+                    "SELECT digest FROM trigger_events WHERE owner=? AND source=? AND event_id=?",
+                    (owner, source, event_id),
+                ).fetchone()
+                if seen is not None:
+                    if seen[0] != digest:
+                        raise APIError(409, "event_conflict")
+                    row = conn.execute(
+                        "SELECT graph_id, refused FROM trigger_runs WHERE trigger_id=? AND source=? AND event_id=?",
+                        (rule.id, source, event_id),
+                    ).fetchone()
+                    graph_id = None if row is None else row[0]
+                    owner_pid = None if graph_id is None else self.graphs.owner_of(graph_id)
+                    existing = None if owner_pid is None else self.graphs.materialized(owner_pid)
+                    nodes = {} if existing is None else dict(existing.get("nodes", {}))
+                    return {
+                        "trigger_id": rule.id,
+                        "event_id": event_id,
+                        "duplicate": True,
+                        "graph_id": graph_id,
+                        "process_id": owner_pid,
+                        "nodes": nodes,
+                        "heavy": rule.heavy,
+                    }
+                self._limit(conn, owner)
+                document = self._load_graph_template(rule, payload, event_id)
+                try:
+                    record = self.graphs.admit(document, owner)
+                except GraphDocumentError as exc:
+                    raise APIError(422, exc.code, {"path": exc.path}) from None
+                except PlanningError as exc:
+                    raise APIError(exc.status, exc.code) from None
+                admitted_nodes.extend(record["nodes"].values())
+                now = self.clock()
+                conn.execute(
+                    "INSERT INTO trigger_events VALUES (?,?,?,?,?,?,?)",
+                    (owner, source, event_id, digest, event_type, 0, now),
+                )
+                conn.execute(
+                    "INSERT INTO trigger_runs (trigger_id, owner, source, event_id, graph_id, refused, depth, at) VALUES (?,?,?,?,?,?,?,?)",
+                    (rule.id, owner, source, event_id, record["graph_id"], None, 0, now),
+                )
+        except APIError as exc:
+            if admitted_nodes:
+                self.graphs.kernel.forget(admitted_nodes)
+            raise self._refuse(scope, exc, event_id) from None
+        except BaseException:
+            if admitted_nodes:
+                self.graphs.kernel.forget(admitted_nodes)
+            raise
+        await self.graphs.advance(record["owner"])
+        return {
+            "trigger_id": rule.id,
+            "event_id": event_id,
+            "duplicate": False,
+            "graph_id": record["graph_id"],
+            "process_id": record["owner"],
+            "nodes": dict(record["nodes"]),
+            "heavy": rule.heavy,
+        }
 
     # -- schedules
 
