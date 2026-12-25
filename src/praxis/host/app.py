@@ -54,6 +54,7 @@ from praxis.remote.asgi import WorkerApplication
 from praxis.storage.graphs import GraphStore
 from praxis.storage.sqlite import SQLiteStore
 from praxis.transport.http import HTTPTransport, JSONTransport
+from praxis.validators.basanos import BASANOS_AUDIT, BasanosValidator
 from praxis.validators.command import CommandValidator
 from praxis.validators.laplace import LAPLACE_REPLAY, LaplaceReplayValidator
 from praxis.validators.logos import LOGOS_PROOF, LogosValidator
@@ -1087,12 +1088,15 @@ def _build_host(
         return validator
 
     noesis_validator = NoesisBundleValidator(CommandValidator(authority))
+    basanos_validator = BasanosValidator()
     validators: dict[str, Validator] = {
         "plan": PlanValidator(lambda: frozenset(registry) | remote_names, lambda pid: kernel.budgets.limits.get(pid), lambda: allowlist(live["config"])),
         NOESIS_BUNDLE: noesis_validator,
         COMPOSE_RELEASE: noesis_validator,
         NOESIS_KG_BUNDLE: noesis_validator,
         NOESIS_WIKI_BUNDLE: noesis_validator,
+        BASANOS_AUDIT: _guard_validator(BASANOS_AUDIT, basanos_validator),
+        BASANOS_VALIDATOR: _guard_validator(BASANOS_VALIDATOR, basanos_validator),
         **{
             entry.name: _guard_validator(
                 entry.name, RemoteValidator(ValidatorTransport(entry, env, redaction), entry.path), base_url=entry.base_url,
