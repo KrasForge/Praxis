@@ -200,6 +200,155 @@ groups:
         brief: Milliseconds spent waiting on /run/oikos/locks/heavy_solver.flock.
         examples: [0, 1200]
 
+      - id: aristoteles.oikos.heavy_solver_flock_wait_ms
+        type: int
+        requirement_level: recommended
+        brief: Milliseconds spent waiting on /run/oikos/locks/heavy_solver.flock (ADR-0019 SAB-OPS-01).
+        examples: [0, 450]
+
+      - id: aristoteles.oikos.slice_name
+        type:
+          allow_custom_values: false
+          members:
+            - id: oikos_core
+              value: oikos-core.slice
+              brief: Core system, mesh, eBPF sensor, and OTLP collector slice.
+            - id: modulo_plane
+              value: modulo-plane.slice
+              brief: Modulo control plane, PostgreSQL RLS, and Chora CSR projector slice.
+            - id: praxis_cells
+              value: praxis-cells.slice
+              brief: Ephemeral Bubblewrap/Kata Praxis worktree cells slice.
+            - id: oikos_solvers
+              value: oikos-solvers.slice
+              brief: Serialized heavy formal, physics, EDA, and archive solver slice.
+        requirement_level: recommended
+        brief: Oikos cgroup v2 host resource partition slice (ADR-0019 §2.1).
+        examples: ["oikos-core.slice", "modulo-plane.slice", "praxis-cells.slice", "oikos-solvers.slice"]
+
+      - id: aristoteles.oikos.memory_usage_mib
+        type: int
+        requirement_level: recommended
+        brief: Observed cgroup v2 slice memory usage in MiB (ADR-0019).
+        examples: [1024, 3200]
+
+      - id: aristoteles.oikos.psi_some_avg10
+        type: double
+        requirement_level: recommended
+        brief: Linux Pressure Stall Information (PSI) some avg10 percentage for the slice.
+        examples: [0.0, 2.45]
+
+      - id: aristoteles.oikos.otlp_schema_violation_count
+        type: int
+        requirement_level: recommended
+        brief: Count of dropped or rejected OTLP span schema/content-policy violations (ADR-0019 SAB-OPS-04).
+        examples: [0, 1]
+
+      - id: aristoteles.morphe.stage
+        type:
+          allow_custom_values: false
+          members:
+            - id: spec_hardware
+              value: spec_hardware
+              brief: Domain IV /spec-hardware EARS capsule, SystemRDL, and SDC budget compilation.
+            - id: rtl_synth
+              value: rtl_synth
+              brief: Domain IV /rtl-synth HDL synthesis, lint, and Souffle CDC check.
+            - id: formal_rtl
+              value: formal_rtl
+              brief: Domain IV /formal-rtl SymbiYosys/Z3/Lean/LEC formal proof stage.
+            - id: hw_cosim
+              value: hw_cosim
+              brief: Domain IV /hw-cosim Verilator + Laplace deterministic HW/SW co-simulation.
+            - id: phys_place_route
+              value: phys_place_route
+              brief: Domain IV /phys-place-route OpenROAD/OpenSTA/KLayout/Netgen physical closure.
+            - id: physics_sweep
+              value: physics_sweep
+              brief: Domain IV /physics-sweep Logos-Chora multi-physics thermal and PDN droop sweep.
+            - id: pcb_check
+              value: pcb_check
+              brief: Domain IV /pcb-check KiCad ERC/DRC, Clingo power-tree, and BOM lifecycle scan.
+            - id: silicon_audit
+              value: silicon_audit
+              brief: Domain IV /silicon-audit Basanos hw_rtl p0-p10 hardware security audit.
+            - id: fpga_bitstream
+              value: fpga_bitstream
+              brief: Domain IV /fpga-bitstream reproducible FPGA bitstream closure and signing.
+            - id: signoff
+              value: signoff
+              brief: Domain IV terminal hardware sign-off receipt validation stage.
+        requirement_level: recommended
+        brief: Active Domain IV Morphe hardware/EDA workflow stage (ADR-0018 zero-content).
+        examples: ["rtl_synth", "formal_rtl", "phys_place_route", "signoff"]
+
+      - id: aristoteles.morphe.slack_ns
+        type: double
+        requirement_level: recommended
+        brief: Worst-case OpenSTA setup or hold timing slack in nanoseconds.
+        examples: [0.18, 0.09]
+
+      - id: aristoteles.morphe.cell_count
+        type: int
+        requirement_level: recommended
+        brief: Synthesized or placed standard-cell or FPGA LUT count.
+        examples: [4820, 65400]
+
+      - id: aristoteles.morphe.drc_count
+        type: int
+        requirement_level: recommended
+        brief: Physical Design Rule Check (DRC) violation count.
+        examples: [0]
+
+      - id: aristoteles.morphe.lvs_count
+        type: int
+        requirement_level: recommended
+        brief: Layout-vs-Schematic (LVS) mismatch count.
+        examples: [0]
+
+      - id: aristoteles.morphe.solver_runtime_ms
+        type: int
+        requirement_level: recommended
+        brief: Elapsed EDA or multi-physics solver runtime in milliseconds.
+        examples: [1250, 48200]
+
+      - id: aristoteles.morphe.custody_mode
+        type:
+          allow_custom_values: false
+          members:
+            - id: open_pdk_local
+              value: open_pdk_local
+              brief: Local open-PDK execution mode (SKY130, GF180MCU, IHP-SG13G2, ASAP7).
+            - id: pdk_nda_airgap
+              value: pdk_nda_airgap
+              brief: Commercial NDA PDK or proprietary IP air-gapped TLP:RED execution mode.
+        requirement_level: recommended
+        brief: Domain IV foundry PDK custody mode (ADR-0018 §1, SAB-HW-06).
+        examples: ["open_pdk_local", "pdk_nda_airgap"]
+
+      - id: aristoteles.morphe.pdk_tier
+        type:
+          allow_custom_values: false
+          members:
+            - id: open_pdk
+              value: open_pdk
+              brief: Open-source foundry PDK tier.
+            - id: commercial_nda_airgap
+              value: commercial_nda_airgap
+              brief: Commercial NDA foundry PDK tier (zero-content, never emit PDK name).
+            - id: fpga_open
+              value: fpga_open
+              brief: Open-source FPGA toolchain tier (Yosys/nextpnr).
+            - id: fpga_vendor
+              value: fpga_vendor
+              brief: Vendor batch-mode FPGA toolchain tier.
+            - id: pcb_kicad
+              value: pcb_kicad
+              brief: Multi-layer PCB KiCad toolchain tier.
+        requirement_level: recommended
+        brief: Zero-content PDK or hardware target tier identifier (replaces proprietary PDK names).
+        examples: ["open_pdk", "commercial_nda_airgap", "fpga_open"]
+
       - id: aristoteles.basanos.phase
         type:
           allow_custom_values: false
@@ -479,6 +628,12 @@ groups:
             - id: tlp_restricted
               value: tlp_restricted
               brief: TLP:RED / TLP:AMBER restricted data confined to local 0600 traces.parquet (OBS-INV-02).
+            - id: pdk_nda_airgap
+              value: pdk_nda_airgap
+              brief: Foundry NDA PDK air-gapped TLP:RED data confined to local 0600 traces.parquet (ADR-0018 SAB-HW-06).
+            - id: personal_vault
+              value: personal_vault
+              brief: Modulo Life OS personal_vault TLP:RED data confined to local 0600 traces.parquet (ADR-0019 SAB-LIFE-02).
         requirement_level: required
         brief: Data custody classification governing OBS-INV-02 telemetry routing.
         examples: ["public_reference", "engagement_airgap"]
@@ -581,3 +736,38 @@ groups:
         deprecated: "Forbidden globally by OBS-INV-01 and Domain I keyless custody invariant. Research and simulation planes must never hold or emit private signing keys."
         requirement_level: opt_in
         brief: Private signing key material (FORBIDDEN by OBS-INV-01).
+
+      - id: aristoteles.morphe.nda_pdk_name
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01 (ADR-0018 MORPHE-116 / SAB-HW-06). Never log commercial NDA PDK names; emit aristoteles.morphe.pdk_tier instead."
+        requirement_level: opt_in
+        brief: Commercial NDA foundry PDK name (FORBIDDEN by OBS-INV-01).
+
+      - id: aristoteles.morphe.proprietary_rtl_source
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01 (ADR-0018 MORPHE-116). Never emit proprietary RTL source text in OTLP spans; record aristoteles.artifact.sha256 instead."
+        requirement_level: opt_in
+        brief: Proprietary RTL source snippet (FORBIDDEN by OBS-INV-01).
+
+      - id: aristoteles.life.journal_title
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01 (ADR-0019 SAB-OPS-04 / SAB-LIFE-02). Never emit personal_vault journal titles in OTLP spans."
+        requirement_level: opt_in
+        brief: Personal vault journal title (FORBIDDEN by OBS-INV-01).
+
+      - id: aristoteles.life.raw_prompt_snippet
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01 (ADR-0019 SAB-OPS-04). Never emit raw prompt snippets in OTLP spans."
+        requirement_level: opt_in
+        brief: Raw personal or agent prompt snippet (FORBIDDEN by OBS-INV-01).
+
+      - id: aristoteles.oikos.raw_file_path
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01 (ADR-0019 SAB-OPS-04). Never emit raw host filesystem paths in OTLP spans; record aristoteles.artifact.sha256 instead."
+        requirement_level: opt_in
+        brief: Raw host filesystem path (FORBIDDEN by OBS-INV-01).

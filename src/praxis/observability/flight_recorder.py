@@ -57,11 +57,16 @@ FORBIDDEN_CONTENT_ATTRIBUTES: frozenset[str] = frozenset(
         "aristoteles.mev.contract_address",
         "aristoteles.mev.alpha_params",
         "aristoteles.mev.private_key",
+        "aristoteles.morphe.nda_pdk_name",
+        "aristoteles.morphe.proprietary_rtl_source",
+        "aristoteles.life.journal_title",
+        "aristoteles.life.raw_prompt_snippet",
+        "aristoteles.oikos.raw_file_path",
     }
 )
 
 RESTRICTED_CUSTODY_CLASSES: frozenset[str] = frozenset(
-    {"engagement_airgap", "owner_private", "tlp_restricted"}
+    {"engagement_airgap", "owner_private", "tlp_restricted", "pdk_nda_airgap", "personal_vault"}
 )
 FORWARDABLE_CUSTODY_CLASSES: frozenset[str] = frozenset(
     {"public_reference", "topical_corpus"}
@@ -284,6 +289,9 @@ def sanitize_span_attributes(
         encoded = canonical_bytes(stripped_payload)
         cleaned.setdefault("aristoteles.artifact.sha256", sha256_hex(encoded))
         cleaned.setdefault("aristoteles.techne.spill_bytes", len(encoded))
+        prior_violations = cleaned.get("aristoteles.oikos.otlp_schema_violation_count")
+        base_count = prior_violations if type(prior_violations) is int and prior_violations >= 0 else 0
+        cleaned["aristoteles.oikos.otlp_schema_violation_count"] = base_count + len(stripped_payload)
 
     return cleaned
 
@@ -585,7 +593,12 @@ def _span_to_row(span: FlightSpan) -> tuple[Any, ...]:
         _coerce_str_attr(attrs.get("aristoteles.artifact.sha256")),
         _coerce_int_attr(attrs.get("aristoteles.techne.spill_bytes")),
         _coerce_int_attr(attrs.get("aristoteles.techne.scrubber_redactions")),
-        _coerce_int_attr(attrs.get("aristoteles.oikos.flock_wait_ms")),
+        _coerce_int_attr(
+            attrs.get(
+                "aristoteles.oikos.heavy_solver_flock_wait_ms",
+                attrs.get("aristoteles.oikos.flock_wait_ms"),
+            )
+        ),
         _coerce_bool_attr(attrs.get("aristoteles.phylax.canary_triggered")),
         json.dumps(attrs, sort_keys=True, allow_nan=False),
     )

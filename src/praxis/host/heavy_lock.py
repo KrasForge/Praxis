@@ -32,6 +32,8 @@ _SERVICE_ALIASES = {
     "BASANOS": "AUDIT_CORE",
     "BASANOS_AUDIT": "AUDIT_CORE",
     "MEV_SIM_RUNNER": "MEV_SIM",
+    "MORPHE_SIGNOFF": "MORPHE",
+    "MORPHE_EDA": "MORPHE",
 }
 PAUSE_REASONS = frozenset({
     "suspended",

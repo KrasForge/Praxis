@@ -1,0 +1,36 @@
+workflow_api = "v1"
+name = "infra-plan"
+version = "1.0.0"
+description = "Domain V /infra-plan: verify NixOS/systemd/cgroup/RLS rollout with Basanos infra_policy and Ed25519 gate."
+
+[inputs.target_id]
+type = "string"
+description = "Target change, cycle, session, or enclave identifier."
+pattern = "[a-zA-Z0-9][a-zA-Z0-9/_-]{2,63}"
+max_length = 64
+
+[inputs.payload]
+type = "json"
+description = "Structured workflow input payload."
+default = {}
+
+[[nodes]]
+id = "verify_host_manifest"
+objective = "Verify host manifest 4-slice cgroup bounds and policy_reachability_diff"
+inputs = ["target_id", "payload"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('oikos.host_manifest-v1.json', 'w').write(json.dumps({'target_id': d['target_id'], 'custody_tier': 'internal_eng', 'status': 'ready'}))"]
+authority = { fs_stage_write = ["oikos.host_manifest-v1.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_v_oikos_ops", slash_command = "/infra-plan", custody_tier = "internal_eng", otlp_zero_content = true, require_ed25519_inbox_receipt = true }
+contract = { required_outputs = ["oikos.host_manifest-v1.json"], validators = [{ check_id = "infra_plan_gate", validator = "oikos-ops", required = true, parameters = { manifest_path = "oikos.host_manifest-v1.json" } }] }
+
+[[nodes]]
+id = "modulo_ed25519_decision_gate"
+objective = "Await Ed25519-signed Modulo Reviewer Inbox decision to unblock /infra-plan"
+needs = ["verify_host_manifest"]
+receives = [{ from = "verify_host_manifest", path = "oikos.host_manifest-v1.json" }]
+approval = { prompt = "Sign Ed25519 Modulo Inbox decision to actuate verified /infra-plan host rollout?", approvers = ["modulo/*"], expires_seconds = 86400 }
+inputs = ["target_id"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('modulo_decision_receipt.json', 'w').write(json.dumps({'target_id': d['target_id'], 'unblocked_by': 'ed25519_modulo_inbox'}))"]
+authority = { fs_stage_write = ["modulo_decision_receipt.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_v_oikos_ops", slash_command = "/infra-plan", custody_tier = "internal_eng", modulo_inbox_gate = true, require_ed25519_inbox_receipt = true, otlp_zero_content = true }
+contract = { required_outputs = ["modulo_decision_receipt.json"] }
