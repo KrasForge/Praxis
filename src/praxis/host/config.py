@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from praxis.executors.limits import SandboxLimits
 from praxis.host.decisions import DecisionSigner, parse_signer
+from praxis.host.heavy_lock import DEFAULT_HEAVY_SERVICES, DEFAULT_LOCK_FILENAME, normalize_service
 from praxis.host.remote import RemoteConfig, RemoteConfigError, parse_remote
 from praxis.kernel.grants import AuthorityGrant, GrantError
 
@@ -98,6 +99,16 @@ class LaplaceConfig:
     command: tuple[str, ...]
     timeout_seconds: float = 900.0
     allow_build: bool = False
+
+
+@dataclass(frozen=True)
+class HeavyLockConfig:
+    """Optional flock slot semaphore coordinating heavy solver runs with Oikos."""
+
+    lock_file: str
+    slots: int = 1
+    wait_seconds: float = 300.0
+    services: frozenset[str] = DEFAULT_HEAVY_SERVICES
 
 
 @dataclass(frozen=True)
@@ -236,6 +247,7 @@ class HostConfig:
     event_signers: tuple[EventSigner, ...] = ()
     triggers: TriggersConfig = TriggersConfig()
     laplace: LaplaceConfig | None = None
+    heavy_lock: HeavyLockConfig | None = None
 
     def effect_rule(self, kind: str, target: str) -> EffectPolicyRule | None:
         return max((r for r in self.effect_policy if r.matches(kind, target)), key=lambda r: r.specificity, default=None)
@@ -270,6 +282,7 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
         "data_dir", "executors", "server", "clients", "noesis", "limits", "retention",
         "effects", "effect_policy", "planning", "decision_signers", "remote", "validators", "logos", "laplace",
         "worker_server", "sandbox", "authority", "event_signers", "triggers",
+        "heavy_lock", "heavy_lock_file", "heavy_lock_dir", "heavy_slots", "heavy_services",
     })
     data_dir = _path("data_dir", data.get("data_dir"))
     if data_dir is None:
@@ -307,6 +320,7 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
         _event_signers(data.get("event_signers", [])),
         _triggers(data.get("triggers", {})),
         None if "laplace" not in data else _laplace(data["laplace"]),
+        _parse_heavy_lock(data),
     )
 
 
@@ -476,6 +490,56 @@ def _laplace(data: Any) -> LaplaceConfig:
         _num_range("laplace.timeout_seconds", data.get("timeout_seconds", 900.0), 0, 7200, strict_low=True),
         _bool("laplace.allow_build", data.get("allow_build", False)),
     )
+
+
+_HEAVY_TOP_KEYS = frozenset({"heavy_lock_file", "heavy_lock_dir", "heavy_slots", "heavy_services"})
+_HEAVY_SERVICE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+def _parse_heavy_lock(data: Mapping[str, Any]) -> HeavyLockConfig | None:
+    top_present = _HEAVY_TOP_KEYS & set(data)
+    if "heavy_lock" in data:
+        if top_present:
+            raise HostConfigError("heavy_lock", "cannot combine [heavy_lock] with top-level heavy_* keys")
+        return _heavy_lock(data["heavy_lock"])
+    if not top_present:
+        return None
+    table: dict[str, Any] = {}
+    if "heavy_lock_file" in data:
+        table["lock_file"] = data["heavy_lock_file"]
+    if "heavy_lock_dir" in data:
+        table["lock_dir"] = data["heavy_lock_dir"]
+    if "heavy_slots" in data:
+        table["slots"] = data["heavy_slots"]
+    if "heavy_services" in data:
+        table["services"] = data["heavy_services"]
+    return _heavy_lock(table)
+
+
+def _heavy_lock(data: Any) -> HeavyLockConfig:
+    _closed("heavy_lock", data, {"lock_file", "lock_dir", "slots", "wait_seconds", "services"})
+    lock_file = _path("heavy_lock.lock_file", data.get("lock_file"))
+    lock_dir = _path("heavy_lock.lock_dir", data.get("lock_dir"))
+    if (lock_file is None) == (lock_dir is None):
+        raise HostConfigError("heavy_lock.lock_file", "configure exactly one of lock_file or lock_dir")
+    resolved = lock_file if lock_file is not None else str(Path(lock_dir) / DEFAULT_LOCK_FILENAME)  # type: ignore[arg-type]
+    slots = _int_range("heavy_lock.slots", data.get("slots", 1), 1, 64)
+    wait_seconds = _num_range("heavy_lock.wait_seconds", data.get("wait_seconds", 300.0), 0, 86400)
+    raw_services = data.get("services")
+    if raw_services is None:
+        services = DEFAULT_HEAVY_SERVICES
+    else:
+        if (
+            not isinstance(raw_services, list)
+            or not raw_services
+            or any(not isinstance(item, str) or not _HEAVY_SERVICE_NAME.fullmatch(item) for item in raw_services)
+        ):
+            raise HostConfigError("heavy_lock.services", "expected nonempty list of service names")
+        normalized = [normalize_service(item) for item in raw_services]
+        if len(set(normalized)) != len(normalized):
+            raise HostConfigError("heavy_lock.services", "duplicate service name")
+        services = frozenset(normalized)
+    return HeavyLockConfig(resolved, slots, wait_seconds, services)
 
 
 def _limits(data: Any) -> LimitsConfig:

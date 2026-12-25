@@ -19,6 +19,7 @@ from praxis.executors.limits import SandboxLimits
 from praxis.executors.local import LocalProcessExecutor
 from praxis.executors.outcomes import Outcome, OutcomeStatus
 from praxis.executors.protocol import Executor
+from praxis.host.heavy_lock import HeavyLock
 from praxis.kernel.events import Event
 from praxis.kernel.lifecycle import TERMINAL, State
 from praxis.kernel.runtime import Kernel
@@ -169,6 +170,7 @@ class RemoteRuntime:
     scheduler: DistributedScheduler
     app: WorkerApplication
     leases: LeaseService | None = None
+    heavy_lock: HeavyLock | None = None
     tasks: dict[str, asyncio.Task[Any]] = field(default_factory=dict)
     waiting: dict[str, str] = field(default_factory=dict)  # process id -> executor, oldest first
 
@@ -252,6 +254,12 @@ class RemoteRuntime:
         policy = WorkerPlacementPolicy(executor)
         try:
             await self.wait_for_worker(process_id, policy)
+            if self.heavy_lock is not None and self.heavy_lock.matches(executor):
+                try:
+                    async with self.heavy_lock.slot(note=f"praxis:{executor}"):
+                        return await self.scheduler.run(process_id, policy)
+                except TimeoutError:
+                    raise WorkerError("heavy_slot_busy") from None
             return await self.scheduler.run(process_id, policy)
         except WorkerError as exc:
             if proc.state in TERMINAL:
@@ -271,6 +279,8 @@ def build_remote(
     store: SQLiteStore,
     environ: Mapping[str, str],
     transports: Mapping[str, JSONTransport] | None = None,
+    *,
+    heavy_lock: HeavyLock | None = None,
 ) -> RemoteRuntime:
     def authenticate(credential: str, worker_id: str) -> str | None:
         entry, digest = config.worker(worker_id), _digest(credential)
@@ -300,7 +310,7 @@ def build_remote(
         for name in config.leased_executors:
             kernel.executors[name] = LeaseExecutor(name, leases)
     rpc = RegistryRPC(heartbeats, leases, LEASE_FIELDS)
-    return RemoteRuntime(config, registry, heartbeats, scheduler, WorkerApplication(rpc), leases)
+    return RemoteRuntime(config, registry, heartbeats, scheduler, WorkerApplication(rpc), leases, heavy_lock)
 
 
 @dataclass(frozen=True)

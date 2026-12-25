@@ -920,7 +920,10 @@ class Kernel:
             # An outcome that was journaled before the end stays, unless it needs the verdict that was lost.
             journaled = outcome is not None and outcome.status is not OutcomeStatus.COMPLETED
             if outcome is None or not journaled:
-                outcome = Outcome(OutcomeStatus.UNAVAILABLE, "host_restarted", retryable=True)
+                executor = self.executors.get(proc.spec.executor)
+                is_local = proc.spec.executor == "local" or (executor is not None and executor.descriptor.name == "local")
+                reason = "local_host_restarted" if is_local else "host_restarted"
+                outcome = Outcome(OutcomeStatus.UNAVAILABLE, reason, retryable=True)
             self.verification.pop(pid, None)  # of an earlier attempt
             if self.generations is not None:
                 self.generations.tombstone(pid)

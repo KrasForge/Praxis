@@ -27,6 +27,7 @@ from praxis.host.config import (
     HostConfig, HostConfigError, LimitsConfig, LogosConfig, NoesisConfig, RemoteValidatorConfig, ServerConfig, load_host_config,
 )
 from praxis.host.effects import HostEffects, build_adapters
+from praxis.host.heavy_lock import HeavyLock, HeavyLockedValidator
 from praxis.host.limits import Limiter, Rejection
 from praxis.host.publisher import TARGET, PublicationWorker, Publisher, result_payload
 from praxis.host.remote import RemoteRuntime, build_remote
@@ -554,6 +555,7 @@ def restart_key(config: HostConfig) -> tuple[Any, ...]:
         ),
         None if config.logos is None else (config.logos.base_url, config.logos.path),
         config.laplace,
+        config.heavy_lock,
     )
 
 
@@ -605,6 +607,7 @@ class Host:
     worker_listener: Listener | None = None
     logos_transport: SwappableTransport | None = None
     rebuild_logos: bool = True
+    heavy_lock: HeavyLock | None = None
 
     def close(self) -> None:
         self.store.close()
@@ -914,19 +917,45 @@ def _build_host(
             transport = SwappableTransport(noesis_transport)
         providers["noesis"] = DomainScopedProvider(NoesisContextProvider(transport), config.noesis.context_domains)
     live: dict[str, HostConfig] = {"config": config}
+    heavy_lock = (
+        None
+        if config.heavy_lock is None
+        else HeavyLock(
+            Path(config.heavy_lock.lock_file),
+            slots=config.heavy_lock.slots,
+            wait_seconds=config.heavy_lock.wait_seconds,
+            services=config.heavy_lock.services,
+        )
+    )
+
+    def _guard_validator(name: str, validator: Validator, *, base_url: str | None = None) -> Validator:
+        if heavy_lock is not None and heavy_lock.matches(name, base_url=base_url):
+            return HeavyLockedValidator(validator, heavy_lock, name)
+        return validator
+
     validators: dict[str, Validator] = {
         "plan": PlanValidator(lambda: frozenset(registry) | remote_names, lambda pid: kernel.budgets.limits.get(pid), lambda: allowlist(live["config"])),
         "noesis-bundle": NoesisBundleValidator(CommandValidator(authority)),
-        **{entry.name: RemoteValidator(ValidatorTransport(entry, env, redaction), entry.path) for entry in config.validators},
+        **{
+            entry.name: _guard_validator(
+                entry.name, RemoteValidator(ValidatorTransport(entry, env, redaction), entry.path), base_url=entry.base_url,
+            )
+            for entry in config.validators
+        },
     }
     proofs: SwappableTransport | None = None
     if config.logos is not None:
         proofs = SwappableTransport(logos_transport(config.logos, env, redaction) if logos is None else logos)
-        validators[LOGOS_PROOF] = LogosValidator(proofs, config.logos.path)
+        validators[LOGOS_PROOF] = _guard_validator(
+            LOGOS_PROOF, LogosValidator(proofs, config.logos.path), base_url=config.logos.base_url,
+        )
     if config.laplace is not None:
         lap = config.laplace
-        validators[LAPLACE_REPLAY] = LaplaceReplayValidator(
-            lap.command, timeout=lap.timeout_seconds, allow_build=lap.allow_build, limits=config.sandbox,
+        validators[LAPLACE_REPLAY] = _guard_validator(
+            LAPLACE_REPLAY,
+            LaplaceReplayValidator(
+                lap.command, timeout=lap.timeout_seconds, allow_build=lap.allow_build, limits=config.sandbox,
+            ),
         )
     kernel = Kernel(
         store, workspaces, registry, authority=authority, context_providers=providers,
@@ -970,7 +999,7 @@ def _build_host(
             worker = PublicationWorker(publisher)
     planning = PlanMaterializer(kernel, GraphStore(store), lambda: allowlist(live["config"]))
     control = HostControlPlane(kernel, effects, config, publisher, policy, planning, security.owner)
-    remote = None if config.remote is None else build_remote(config.remote, kernel, store, env, remote_transports)
+    remote = None if config.remote is None else build_remote(config.remote, kernel, store, env, remote_transports, heavy_lock=heavy_lock)
     control.remote = remote
     planning.start = control.start_process
     graphs = GraphService(
@@ -992,6 +1021,7 @@ def _build_host(
     )
     host.live, host.lock, host.remote = live, lock, remote
     host.logos_transport, host.rebuild_logos = proofs, logos is None
+    host.heavy_lock = heavy_lock
     if remote is not None:
         app.remote = remote
         if config.worker_server is None:
