@@ -1,0 +1,302 @@
+# Canonical OpenTelemetry Weaver Semantic Convention Registry for Aristoteles (ADR-0014)
+# Validated in CI via OpenTelemetry Weaver (`weaver registry live-check`) and
+# Praxis deterministic schema-conformance checks (`praxis.observability.registry`).
+groups:
+  - id: registry.gen_ai
+    type: attribute_group
+    brief: OpenTelemetry GenAI semantic conventions for Aristoteles LLM turns.
+    attributes:
+      - id: gen_ai.system
+        type:
+          allow_custom_values: true
+          members:
+            - id: techne_model
+              value: techne.model
+              brief: Local Techne model daemon.
+            - id: anthropic
+              value: anthropic
+              brief: Anthropic API provider.
+            - id: google
+              value: google
+              brief: Google Gemini API provider.
+            - id: openai
+              value: openai
+              brief: OpenAI API provider.
+        requirement_level: recommended
+        brief: Provider or local daemon handling the LLM turn.
+        examples: ["techne.model", "anthropic", "google", "openai"]
+
+      - id: gen_ai.request.model
+        type: string
+        requirement_level: recommended
+        brief: Exact pinned model identifier requested for the LLM turn.
+        examples: ["claude-sonnet-4-20250514", "gemini-2.5-pro", "qwen3-32b-local"]
+
+      - id: gen_ai.usage.input_tokens
+        type: int
+        requirement_level: recommended
+        brief: Prompt tokens consumed during the LLM turn.
+        examples: [4096]
+
+      - id: gen_ai.usage.output_tokens
+        type: int
+        requirement_level: recommended
+        brief: Completion tokens generated during the LLM turn.
+        examples: [512]
+
+      - id: gen_ai.usage.cache_read_input_tokens
+        type: int
+        requirement_level: recommended
+        brief: Prompt-cache hit tokens verifying PrefixGuard health.
+        examples: [3840]
+
+      - id: gen_ai.response.finish_reasons
+        type: string[]
+        requirement_level: recommended
+        brief: Finish reasons returned by the model (stop, tool_calls, length, content_filter).
+        examples: [["stop"], ["tool_calls"], ["length"], ["content_filter"]]
+
+  - id: registry.mcp
+    type: attribute_group
+    brief: MCP 2026-07-28 tool invocation and explicit outcome conventions.
+    attributes:
+      - id: mcp.method
+        type: string
+        requirement_level: recommended
+        brief: JSON-RPC MCP method name (e.g. tools/call).
+        examples: ["tools/call"]
+
+      - id: mcp.tool.name
+        type: string
+        requirement_level: recommended
+        brief: Fully qualified MCP tool name invoked by the span.
+        examples:
+          - "noesis/verify"
+          - "chora/personalized_pagerank"
+          - "logos/check"
+          - "laplace/replay"
+
+      - id: mcp.tool.outcome
+        type:
+          allow_custom_values: false
+          members:
+            - id: ok
+              value: ok
+              brief: Tool succeeded normally.
+            - id: tool_error
+              value: tool_error
+              brief: JSON-RPC succeeded, but payload returned isError=true.
+            - id: abstain
+              value: abstain
+              brief: Valid epistemic abstention (Noesis ABSTAIN, Logos UNKNOWN_OR_TIMEOUT).
+            - id: protocol_error
+              value: protocol_error
+              brief: Transport, timeout, auth (401/403), or JSON-RPC schema failure.
+        requirement_level: required
+        brief: Disjoint four-state outcome classification for every MCP tool span.
+        examples: ["ok", "tool_error", "abstain", "protocol_error"]
+
+      - id: mcp.tool.args_sha256
+        type: string
+        requirement_level: recommended
+        brief: Lowercase SHA-256 hex digest of canonicalized MCP tool arguments (replaces raw arguments).
+        examples: ["e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"]
+
+  - id: registry.aristoteles
+    type: attribute_group
+    brief: Aristoteles cross-stack execution, custody, and flight-recorder attributes.
+    attributes:
+      - id: aristoteles.praxis.process_id
+        type: string
+        requirement_level: required
+        brief: Root ProcessGraph v2 execution identifier.
+        examples: ["proc_01JFX9A2B3C4D5E6F7G8H9"]
+
+      - id: aristoteles.praxis.node_id
+        type: string
+        requirement_level: recommended
+        brief: Graph node identifier within ProcessGraph v2.
+        examples: ["r2b_adversarial_counter_hunt"]
+
+      - id: aristoteles.praxis.attempt_id
+        type: int
+        requirement_level: recommended
+        brief: Generation-fenced retry attempt number.
+        examples: [1, 2]
+
+      - id: aristoteles.praxis.span_role
+        type:
+          allow_custom_values: false
+          members:
+            - id: root
+              value: root
+              brief: Root process execution span.
+            - id: node
+              value: node
+              brief: ProcessGraph node span.
+            - id: llm_turn
+              value: llm_turn
+              brief: Agent LLM inference turn span.
+            - id: mcp_call
+              value: mcp_call
+              brief: MCP tool invocation span.
+            - id: verification
+              value: verification
+              brief: Formal or epistemic verification node span.
+            - id: synthesis
+              value: synthesis
+              brief: Terminal synthesis span.
+            - id: commit
+              value: commit
+              brief: Terminal state publication or commit span.
+        requirement_level: opt_in
+        brief: Structural role of the span within a ProcessGraph trajectory.
+        examples: ["root", "llm_turn", "mcp_call", "verification", "synthesis", "commit"]
+
+      - id: aristoteles.techne.profile
+        type: string
+        requirement_level: recommended
+        brief: Active Techne agent profile identifier.
+        examples: ["epistemic-researcher", "security-auditor"]
+
+      - id: aristoteles.techne.phase
+        type:
+          allow_custom_values: true
+          members:
+            - id: scope
+              value: scope
+              brief: Initial scoping GrantView phase.
+            - id: acquire_and_falsify
+              value: acquire_and_falsify
+              brief: Evidence acquisition and adversarial falsification phase.
+            - id: synthesize
+              value: synthesize
+              brief: Terminal synthesis GrantView phase.
+        requirement_level: recommended
+        brief: Current GrantView phase of the agent turn.
+        examples: ["scope", "acquire_and_falsify", "synthesize"]
+
+      - id: aristoteles.techne.prefix_cache_hit
+        type: boolean
+        requirement_level: recommended
+        brief: True when PrefixGuard byte-identical prompt prefix held for the LLM turn.
+        examples: [true, false]
+
+      - id: aristoteles.techne.spill_bytes
+        type: int
+        requirement_level: recommended
+        brief: Bytes spilled to .praxis/artifacts/<sha256> under the >2048 byte spill rule.
+        examples: [0, 8192]
+
+      - id: aristoteles.techne.scrubber_redactions
+        type: int
+        requirement_level: recommended
+        brief: Count of secret or PII patterns stripped by Techne Scrubber.
+        examples: [0, 1]
+
+      - id: aristoteles.oikos.flock_wait_ms
+        type: int
+        requirement_level: recommended
+        brief: Milliseconds spent waiting on /run/oikos/locks/heavy_solver.flock.
+        examples: [0, 1200]
+
+      - id: aristoteles.custody.class
+        type:
+          allow_custom_values: false
+          members:
+            - id: public_reference
+              value: public_reference
+              brief: Public reference material eligible for Tier 2 OTLP fan-out.
+            - id: topical_corpus
+              value: topical_corpus
+              brief: Topical research corpus eligible for Tier 2 OTLP fan-out.
+            - id: engagement_airgap
+              value: engagement_airgap
+              brief: Air-gapped client engagement data restricted to local 0600 traces.parquet (OBS-INV-02).
+            - id: owner_private
+              value: owner_private
+              brief: Owner-private data restricted to local 0600 traces.parquet (OBS-INV-02).
+            - id: tlp_restricted
+              value: tlp_restricted
+              brief: TLP:RED / TLP:AMBER restricted data confined to local 0600 traces.parquet (OBS-INV-02).
+        requirement_level: required
+        brief: Data custody classification governing OBS-INV-02 telemetry routing.
+        examples: ["public_reference", "engagement_airgap"]
+
+      - id: aristoteles.artifact.sha256
+        type: string
+        requirement_level: recommended
+        brief: Content-addressed SHA-256 digest of input/output artifact replacing plaintext payloads.
+        examples: ["e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"]
+
+      - id: aristoteles.usage.cost_usd
+        type: double
+        requirement_level: recommended
+        brief: Estimated USD cost attributed to the span or LLM turn.
+        examples: [0.06]
+
+      - id: aristoteles.phylax.canary_triggered
+        type: boolean
+        requirement_level: opt_in
+        brief: True when a Phylax workspace canary tripped during this span.
+        examples: [false, true]
+
+  - id: registry.aristoteles.forbidden
+    type: attribute_group
+    brief: Plaintext content attributes forbidden globally by OBS-INV-01 (Zero-Content-by-Default).
+    attributes:
+      - id: gen_ai.prompt
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01. Record aristoteles.artifact.sha256 and gen_ai.usage.input_tokens instead."
+        requirement_level: opt_in
+        brief: Raw prompt text (FORBIDDEN by OBS-INV-01).
+
+      - id: gen_ai.completion
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01. Record aristoteles.artifact.sha256 and gen_ai.usage.output_tokens instead."
+        requirement_level: opt_in
+        brief: Raw completion text (FORBIDDEN by OBS-INV-01).
+
+      - id: gen_ai.input.messages
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01. Never emit raw prompt messages in spans."
+        requirement_level: opt_in
+        brief: Raw GenAI input message payload (FORBIDDEN by OBS-INV-01).
+
+      - id: gen_ai.output.messages
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01. Never emit raw completion messages in spans."
+        requirement_level: opt_in
+        brief: Raw GenAI output message payload (FORBIDDEN by OBS-INV-01).
+
+      - id: gen_ai.system_instructions
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01. Never emit raw system instructions in spans."
+        requirement_level: opt_in
+        brief: Raw system instructions text (FORBIDDEN by OBS-INV-01).
+
+      - id: mcp.tool.arguments
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01. Record mcp.tool.args_sha256 and aristoteles.techne.spill_bytes instead."
+        requirement_level: opt_in
+        brief: Raw MCP tool argument payload (FORBIDDEN by OBS-INV-01).
+
+      - id: mcp.tool.result
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01. Record aristoteles.artifact.sha256 and aristoteles.techne.spill_bytes instead."
+        requirement_level: opt_in
+        brief: Raw MCP tool result payload (FORBIDDEN by OBS-INV-01).
+
+      - id: mcp.tool.output
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01. Record aristoteles.artifact.sha256 and aristoteles.techne.spill_bytes instead."
+        requirement_level: opt_in
+        brief: Raw MCP tool output payload (FORBIDDEN by OBS-INV-01).

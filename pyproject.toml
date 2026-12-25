@@ -9,15 +9,23 @@ description = "Harness-independent process execution kernel"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
+dependencies = [
+    "duckdb>=1.2.0",
+    "pyyaml>=6.0.0",
+]
 
 [project.scripts]
 praxis = "praxis.cli:main"
+praxis-eval = "praxis.observability.eval:main"
 
 [dependency-groups]
-dev = ["pytest==9.0.3", "ruff==0.13.0", "mypy==1.18.1"]
+dev = ["pytest==9.0.3", "ruff==0.13.0", "mypy==1.18.1", "types-pyyaml>=6.0.0"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/praxis"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"registry/aristoteles_otel.yaml" = "praxis/observability/_registry/aristoteles_otel.yaml"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
