@@ -1,0 +1,36 @@
+workflow_api = "v1"
+name = "enclave-purge"
+version = "1.0.0"
+description = "Domain VI /enclave-purge: Ed25519-ordered cascading cryptographic shred across PG RLS, DuckDB, and Praxis."
+
+[inputs.target_id]
+type = "string"
+description = "Target change, cycle, session, or enclave identifier."
+pattern = "[a-zA-Z0-9][a-zA-Z0-9/_-]{2,63}"
+max_length = 64
+
+[inputs.payload]
+type = "json"
+description = "Structured workflow input payload."
+default = {}
+
+[[nodes]]
+id = "cascading_enclave_shred"
+objective = "Shred enclave across PostgreSQL RLS, Noesis DuckDB, and Praxis bundles with Ed25519 receipt (MODULO-208)"
+inputs = ["target_id", "payload"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('enclave_purge_receipt.json', 'w').write(json.dumps({'target_id': d['target_id'], 'custody_tier': 'engagement_airgap', 'status': 'ready'}))"]
+authority = { fs_stage_write = ["enclave_purge_receipt.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_vi_modulo_life_os", slash_command = "/enclave-purge", custody_tier = "engagement_airgap", otlp_zero_content = true, require_ed25519_inbox_receipt = true }
+contract = { required_outputs = ["enclave_purge_receipt.json"], validators = [{ check_id = "enclave_purge_gate", validator = "oikos-ops", required = true, parameters = { require_manifest = false, purge_receipt_path = "enclave_purge_receipt.json", require_purge_receipt = true } }] }
+
+[[nodes]]
+id = "modulo_ed25519_decision_gate"
+objective = "Await Ed25519-signed Modulo Reviewer Inbox decision to unblock /enclave-purge"
+needs = ["cascading_enclave_shred"]
+receives = [{ from = "cascading_enclave_shred", path = "enclave_purge_receipt.json" }]
+approval = { prompt = "Sign Ed25519 Modulo Inbox order authorizing irreversible /enclave-purge shredding?", approvers = ["modulo/*"], expires_seconds = 86400 }
+inputs = ["target_id"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('modulo_decision_receipt.json', 'w').write(json.dumps({'target_id': d['target_id'], 'unblocked_by': 'ed25519_modulo_inbox'}))"]
+authority = { fs_stage_write = ["modulo_decision_receipt.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_vi_modulo_life_os", slash_command = "/enclave-purge", custody_tier = "engagement_airgap", modulo_inbox_gate = true, require_ed25519_inbox_receipt = true, otlp_zero_content = true }
+contract = { required_outputs = ["modulo_decision_receipt.json"] }

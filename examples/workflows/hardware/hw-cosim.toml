@@ -1,0 +1,43 @@
+workflow_api = "v1"
+name = "hw-cosim"
+version = "1.0.0"
+description = "Domain IV /hw-cosim: Verilator C++ and Laplace deterministic HW/SW co-simulation with SystemRDL hash check."
+
+[inputs.capsule_id]
+type = "string"
+description = "Hardware change capsule identifier (hw_changes/<id>)."
+pattern = "[a-z0-9][a-z0-9/_-]{2,63}"
+max_length = 64
+
+[inputs.tier]
+type = "integer"
+description = "Domain IV 3-tier hardware escalation level (1=patch, 2=capsule, 3=tapeout sign-off)."
+default = 2
+minimum = 1
+maximum = 3
+
+[inputs.pdk_nda_airgap]
+type = "boolean"
+description = "Enable TLP:RED zero-egress foundry NDA PDK air-gap (SAB-HW-06)."
+default = false
+
+[[nodes]]
+id = "verilator_laplace_cosim"
+objective = "Run Verilator C++ firmware co-simulation under Laplace fault schedules and SystemRDL SHA-256 check"
+inputs = ["capsule_id", "tier", "pdk_nda_airgap"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('hw_cosim_report.json', 'w').write(json.dumps({'capsule_id': d['capsule_id'], 'tier': d['tier'], 'stage': 'hw_cosim', 'pdk_nda_airgap': d['pdk_nda_airgap']}))"]
+authority = { fs_stage_write = ["hw_cosim_report.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_iv_hardware_eda", slash_command = "/hw-cosim", morphe_stage = "hw_cosim", otlp_zero_content = true, heavy_solver_flock = "/run/oikos/locks/heavy_solver.flock" }
+contract = { required_outputs = ["hw_cosim_report.json"] }
+
+[[nodes]]
+id = "modulo_inbox_signoff"
+objective = "Pause at Modulo Reviewer Inbox for human Tier escalation sign-off on /hw-cosim"
+needs = ["verilator_laplace_cosim"]
+receives = [{ from = "verilator_laplace_cosim", path = "hw_cosim_report.json" }]
+approval = { prompt = "Approve Domain IV /hw-cosim firmware MMIO parity and mutation kill-rate report?", approvers = ["modulo/*"], expires_seconds = 86400 }
+inputs = ["capsule_id", "tier"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('modulo_signoff_card.json', 'w').write(json.dumps({'capsule_id': d['capsule_id'], 'tier': d['tier'], 'sink': 'modulo://inbox/domain_iv_signoff'}))"]
+authority = { fs_stage_write = ["modulo_signoff_card.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_iv_hardware_eda", slash_command = "/hw-cosim", morphe_stage = "hw_cosim", modulo_inbox_gate = true, require_ed25519_inbox_receipt = true, otlp_zero_content = true }
+contract = { required_outputs = ["modulo_signoff_card.json"] }

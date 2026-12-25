@@ -1,0 +1,36 @@
+workflow_api = "v1"
+name = "vault-review"
+version = "1.0.0"
+description = "Domain VI /vault-review: local-only personal_vault weekly retrospective with zero cloud egress."
+
+[inputs.target_id]
+type = "string"
+description = "Target change, cycle, session, or enclave identifier."
+pattern = "[a-zA-Z0-9][a-zA-Z0-9/_-]{2,63}"
+max_length = 64
+
+[inputs.payload]
+type = "json"
+description = "Structured workflow input payload."
+default = {}
+
+[[nodes]]
+id = "run_local_vault_review"
+objective = "Run local-only personal_vault weekly retrospective across journal, ledger, and spaced review (SAB-LIFE-02)"
+inputs = ["target_id", "payload"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('vault_session.json', 'w').write(json.dumps({'target_id': d['target_id'], 'custody_tier': 'personal_vault', 'status': 'ready'}))"]
+authority = { fs_stage_write = ["vault_session.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_vi_modulo_life_os", slash_command = "/vault-review", custody_tier = "personal_vault", otlp_zero_content = true, require_ed25519_inbox_receipt = true }
+contract = { required_outputs = ["vault_session.json"], validators = [{ check_id = "vault_review_gate", validator = "oikos-ops", required = true, parameters = { require_manifest = false, vault_session_path = "vault_session.json", require_vault_policy = true } }] }
+
+[[nodes]]
+id = "modulo_ed25519_decision_gate"
+objective = "Await Ed25519-signed Modulo Reviewer Inbox decision to unblock /vault-review"
+needs = ["run_local_vault_review"]
+receives = [{ from = "run_local_vault_review", path = "vault_session.json" }]
+approval = { prompt = "Sign Ed25519 Modulo Inbox closure for local-only /vault-review?", approvers = ["modulo/*"], expires_seconds = 86400 }
+inputs = ["target_id"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('modulo_decision_receipt.json', 'w').write(json.dumps({'target_id': d['target_id'], 'unblocked_by': 'ed25519_modulo_inbox'}))"]
+authority = { fs_stage_write = ["modulo_decision_receipt.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_vi_modulo_life_os", slash_command = "/vault-review", custody_tier = "personal_vault", modulo_inbox_gate = true, require_ed25519_inbox_receipt = true, otlp_zero_content = true }
+contract = { required_outputs = ["modulo_decision_receipt.json"] }

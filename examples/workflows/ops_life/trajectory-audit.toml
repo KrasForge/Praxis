@@ -1,0 +1,36 @@
+workflow_api = "v1"
+name = "trajectory-audit"
+version = "1.0.0"
+description = "Domain V /trajectory-audit: DuckDB analysis of ADR-0014 traces.parquet enforcing zero-content OTLP."
+
+[inputs.target_id]
+type = "string"
+description = "Target change, cycle, session, or enclave identifier."
+pattern = "[a-zA-Z0-9][a-zA-Z0-9/_-]{2,63}"
+max_length = 64
+
+[inputs.payload]
+type = "json"
+description = "Structured workflow input payload."
+default = {}
+
+[[nodes]]
+id = "audit_otlp_scorecard"
+objective = "Audit traces.parquet and verify otlp_schema_violation_count == 0 (SAB-OPS-04)"
+inputs = ["target_id", "payload"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('scorecard.json', 'w').write(json.dumps({'target_id': d['target_id'], 'custody_tier': 'internal_eng', 'status': 'ready'}))"]
+authority = { fs_stage_write = ["scorecard.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_v_oikos_ops", slash_command = "/trajectory-audit", custody_tier = "internal_eng", otlp_zero_content = true, require_ed25519_inbox_receipt = true }
+contract = { required_outputs = ["scorecard.json"], validators = [{ check_id = "trajectory_audit_gate", validator = "oikos-ops", required = true, parameters = { require_manifest = false, scorecard_path = "scorecard.json", require_zero_content_otlp = true } }] }
+
+[[nodes]]
+id = "modulo_ed25519_decision_gate"
+objective = "Await Ed25519-signed Modulo Reviewer Inbox decision to unblock /trajectory-audit"
+needs = ["audit_otlp_scorecard"]
+receives = [{ from = "audit_otlp_scorecard", path = "scorecard.json" }]
+approval = { prompt = "Sign Ed25519 Modulo Inbox review for /trajectory-audit zero-content scorecard?", approvers = ["modulo/*"], expires_seconds = 86400 }
+inputs = ["target_id"]
+argv = ["/usr/bin/python3", "-c", "import json, sys; d = json.load(sys.stdin); open('modulo_decision_receipt.json', 'w').write(json.dumps({'target_id': d['target_id'], 'unblocked_by': 'ed25519_modulo_inbox'}))"]
+authority = { fs_stage_write = ["modulo_decision_receipt.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_v_oikos_ops", slash_command = "/trajectory-audit", custody_tier = "internal_eng", modulo_inbox_gate = true, require_ed25519_inbox_receipt = true, otlp_zero_content = true }
+contract = { required_outputs = ["modulo_decision_receipt.json"] }

@@ -59,6 +59,8 @@ from praxis.validators.command import CommandValidator
 from praxis.validators.laplace import LAPLACE_REPLAY, LaplaceReplayValidator
 from praxis.validators.logos import LOGOS_PROOF, LogosValidator
 from praxis.validators.mev import MEV_SIM, MevSimValidator
+from praxis.validators.morphe import MORPHE_SIGNOFF, MorpheValidator
+from praxis.validators.oikos_ops import OIKOS_OPS, OikosOpsValidator
 from praxis.validators.noesis import (
     COMPOSE_RELEASE,
     NOESIS_BUNDLE,
@@ -1091,6 +1093,8 @@ def _build_host(
     noesis_validator = NoesisBundleValidator(CommandValidator(authority))
     basanos_validator = BasanosValidator()
     mev_sim_validator = MevSimValidator()
+    morphe_validator = MorpheValidator()
+    oikos_ops_validator = OikosOpsValidator()
     validators: dict[str, Validator] = {
         "plan": PlanValidator(lambda: frozenset(registry) | remote_names, lambda pid: kernel.budgets.limits.get(pid), lambda: allowlist(live["config"])),
         NOESIS_BUNDLE: noesis_validator,
@@ -1100,6 +1104,8 @@ def _build_host(
         BASANOS_AUDIT: _guard_validator(BASANOS_AUDIT, basanos_validator),
         BASANOS_VALIDATOR: _guard_validator(BASANOS_VALIDATOR, basanos_validator),
         MEV_SIM: _guard_validator(MEV_SIM, mev_sim_validator),
+        MORPHE_SIGNOFF: _guard_validator(MORPHE_SIGNOFF, morphe_validator),
+        OIKOS_OPS: _guard_validator(OIKOS_OPS, oikos_ops_validator),
         **{
             entry.name: _guard_validator(
                 entry.name, RemoteValidator(ValidatorTransport(entry, env, redaction), entry.path), base_url=entry.base_url,
