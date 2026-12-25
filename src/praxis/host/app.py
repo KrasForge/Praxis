@@ -61,6 +61,7 @@ from praxis.validators.logos import LOGOS_PROOF, LogosValidator
 from praxis.validators.mev import MEV_SIM, MevSimValidator
 from praxis.validators.morphe import MORPHE_SIGNOFF, MorpheValidator
 from praxis.validators.oikos_ops import OIKOS_OPS, OikosOpsValidator
+from praxis.validators.sim_gate import SIM_GATE, SimGateValidator
 from praxis.validators.noesis import (
     COMPOSE_RELEASE,
     NOESIS_BUNDLE,
@@ -1095,6 +1096,10 @@ def _build_host(
     mev_sim_validator = MevSimValidator()
     morphe_validator = MorpheValidator()
     oikos_ops_validator = OikosOpsValidator()
+    sim_gate_validator = SimGateValidator(
+        cache_dir=root / "sim_gate_cache",
+        artifacts_dir=root / ".praxis" / "artifacts",
+    )
     validators: dict[str, Validator] = {
         "plan": PlanValidator(lambda: frozenset(registry) | remote_names, lambda pid: kernel.budgets.limits.get(pid), lambda: allowlist(live["config"])),
         NOESIS_BUNDLE: noesis_validator,
@@ -1106,6 +1111,7 @@ def _build_host(
         MEV_SIM: _guard_validator(MEV_SIM, mev_sim_validator),
         MORPHE_SIGNOFF: _guard_validator(MORPHE_SIGNOFF, morphe_validator),
         OIKOS_OPS: _guard_validator(OIKOS_OPS, oikos_ops_validator),
+        SIM_GATE: _guard_validator(SIM_GATE, sim_gate_validator),
         **{
             entry.name: _guard_validator(
                 entry.name, RemoteValidator(ValidatorTransport(entry, env, redaction), entry.path), base_url=entry.base_url,

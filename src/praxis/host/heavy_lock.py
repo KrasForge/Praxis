@@ -34,6 +34,7 @@ _SERVICE_ALIASES = {
     "MEV_SIM_RUNNER": "MEV_SIM",
     "MORPHE_SIGNOFF": "MORPHE",
     "MORPHE_EDA": "MORPHE",
+    "SIM_GATE": "CHORA",
 }
 PAUSE_REASONS = frozenset({
     "suspended",
