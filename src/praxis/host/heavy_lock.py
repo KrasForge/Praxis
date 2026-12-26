@@ -36,6 +36,7 @@ _SERVICE_ALIASES = {
     "MORPHE_EDA": "MORPHE",
     "SIM_GATE": "CHORA",
     "PROOF_GATE": "LOGOS",
+    "REPLAY_GATE": "LAPLACE",
 }
 PAUSE_REASONS = frozenset({
     "suspended",
