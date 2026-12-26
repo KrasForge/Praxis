@@ -35,6 +35,7 @@ _SERVICE_ALIASES = {
     "MORPHE_SIGNOFF": "MORPHE",
     "MORPHE_EDA": "MORPHE",
     "SIM_GATE": "CHORA",
+    "PROOF_GATE": "LOGOS",
 }
 PAUSE_REASONS = frozenset({
     "suspended",
