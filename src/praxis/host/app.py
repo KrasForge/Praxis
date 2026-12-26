@@ -64,6 +64,7 @@ from praxis.validators.oikos_ops import OIKOS_OPS, OikosOpsValidator
 from praxis.validators.proof_gate import PROOF_GATE, ProofGateValidator
 from praxis.validators.replay_gate import REPLAY_GATE, ReplayGateValidator
 from praxis.validators.sim_gate import SIM_GATE, SimGateValidator
+from praxis.validators.swe_patch import SWE_PATCH, SwePatchValidator
 from praxis.validators.noesis import (
     COMPOSE_RELEASE,
     NOESIS_BUNDLE,
@@ -1110,6 +1111,7 @@ def _build_host(
         cache_dir=root / "replay_gate_cache",
         artifacts_dir=root / ".praxis" / "artifacts",
     )
+    swe_patch_validator = SwePatchValidator()
     validators: dict[str, Validator] = {
         "plan": PlanValidator(lambda: frozenset(registry) | remote_names, lambda pid: kernel.budgets.limits.get(pid), lambda: allowlist(live["config"])),
         NOESIS_BUNDLE: noesis_validator,
@@ -1124,6 +1126,7 @@ def _build_host(
         SIM_GATE: _guard_validator(SIM_GATE, sim_gate_validator),
         PROOF_GATE: _guard_validator(PROOF_GATE, proof_gate_validator),
         REPLAY_GATE: _guard_validator(REPLAY_GATE, replay_gate_validator),
+        SWE_PATCH: _guard_validator(SWE_PATCH, swe_patch_validator),
         **{
             entry.name: _guard_validator(
                 entry.name, RemoteValidator(ValidatorTransport(entry, env, redaction), entry.path), base_url=entry.base_url,

@@ -36,6 +36,7 @@ BUILTIN_VALIDATORS = frozenset({
     "sim-gate",
     "proof-gate",
     "replay-gate",
+    "swe-patch",
 })
 BASANOS_VALIDATOR = "basanos"
 BASANOS_AUDIT_VALIDATOR = "basanos-audit"
@@ -45,6 +46,7 @@ OIKOS_OPS_VALIDATOR = "oikos-ops"
 SIM_GATE_VALIDATOR = "sim-gate"
 PROOF_GATE_VALIDATOR = "proof-gate"
 REPLAY_GATE_VALIDATOR = "replay-gate"
+SWE_PATCH_VALIDATOR = "swe-patch"
 BASANOS_DEFAULT_PATH = "/v1/validate"
 BASANOS_DEFAULT_PORT = 8350
 CLIENT_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
