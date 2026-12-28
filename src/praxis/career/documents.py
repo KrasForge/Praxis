@@ -93,12 +93,17 @@ def _compile(template: str, document: Mapping[str, Any], identity: Mapping[str, 
     typst = _tool("typst")
     with tempfile.TemporaryDirectory(prefix="career-") as name:
         root = Path(name)
-        source = resources.files("praxis.career").joinpath("templates", template).read_text(encoding="utf-8")
-        (root / "main.typ").write_text(source, encoding="utf-8")
+        ours = resources.files("praxis.career").joinpath("templates")
+        (root / "main.typ").write_text(ours.joinpath(template).read_text(encoding="utf-8"), encoding="utf-8")
+        (root / "quaesitor.typ").write_text(ours.joinpath("quaesitor.typ").read_text(encoding="utf-8"), encoding="utf-8")
+        (root / "fonts").mkdir()
+        for font in ours.joinpath("fonts").iterdir():
+            if font.name.endswith(".ttf"):
+                (root / "fonts" / font.name).write_bytes(font.read_bytes())
         data = json.dumps({"document": document, "identity": identity}, ensure_ascii=False)
         (root / "data.json").write_text(data, encoding="utf-8")
-        # Only the fonts within Typst, so that the result does not depend on the machine.
-        _run([typst, "compile", "--root", str(root), "--ignore-system-fonts", "--pdf-standard", "a-2b", "main.typ",
+        # Only the fonts within Typst and ours, so that the result does not depend on the machine.
+        _run([typst, "compile", "--root", str(root), "--ignore-system-fonts", "--font-path", str(root / "fonts"), "--pdf-standard", "a-2b", "main.typ",
               "out.pdf"], root)
         return (root / "out.pdf").read_bytes()
 
@@ -111,6 +116,13 @@ def compile_documents(bundle: Mapping[str, Any], identity: Any) -> dict[str, byt
         "cv.pdf": _compile(CV_TEMPLATES[profile["typst_cv_template"]], cv_document(bundle), me),
         "cover_letter.pdf": _compile(COVER_TEMPLATES[profile["typst_cover_template"]], cover_document(bundle), me),
     }
+
+
+def page_count(raw: bytes) -> int:
+    with tempfile.TemporaryDirectory(prefix="career-") as name:
+        (Path(name) / "in.pdf").write_bytes(raw)
+        said = _run([_tool("pdfinfo"), "in.pdf"], Path(name))
+    return int(found[1]) if (found := re.search(r"^Pages:\s+(\d+)", said, re.M)) else 0
 
 
 def _squeeze(text: str) -> str:

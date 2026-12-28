@@ -196,13 +196,13 @@ def career() -> list[Schema]:
     date: Schema = {"type": "string", "pattern": "^([0-9]{4}(-(0[1-9]|1[0-2]))?|Present)$"}
     claim = closed({"claim_id": text(128), "text": text(1200), "evidence_spans": rows(closed({
         "kb_id": dossier, "doc_sha256": DIGEST, "byte_start": NATURAL, "byte_end": {"type": "integer", "minimum": 1}}), 16, 1)})
-    vacancy = {"metron_dataset": text(300), "vacancy_id": text(300), "role_title": text(300), "apply_url_sha256": DIGEST,
+    vacancy = {"metron_dataset": text(300), "vacancy_id": text(300), "role_title": text(300), "employer": text(300), "apply_url_sha256": DIGEST,
                "apply_url": {"type": "string", "pattern": "^https://", "maxLength": 2000}, "employer_d000_id": {"type": ["string", "null"]}}
     section = {"section": {"enum": sorted(career_bundle._HEADINGS["en"])}, "entry_note_id": text(300), "organization": text(300),
                "title": text(300), "date_range": closed({"start": date, "end": date}, ["start"]), "bullets": rows(claim, 12, 1)}
     bundle = closed({
         "schema": {"const": career_bundle.BUNDLE_SCHEMA}, "bundle_id": text(128), "custody_class": {"const": "owner_private"},
-        "tlp": {"const": "TLP:AMBER"}, "vacancy": closed(vacancy, set(vacancy) - {"employer_d000_id"}),
+        "tlp": {"const": "TLP:AMBER"}, "vacancy": closed(vacancy, set(vacancy) - {"employer", "employer_d000_id"}),
         "template_profile": closed({
             "typst_cv_template": {"enum": sorted(career_bundle.CV_TEMPLATES)}, "locale": text(5), "max_cv_pages": {"enum": [1, 2]},
             "typst_cover_template": {"enum": sorted(career_bundle.COVER_TEMPLATES)}}),

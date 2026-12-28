@@ -14,8 +14,8 @@ from praxis._shared import canonical_bytes, sha256_hex
 
 BUNDLE_SCHEMA = "aristoteles.career.bundle-v1"
 DOSSIER_KB = "kb_career_dossier"
-CV_TEMPLATES = {"templates/cv_systems_formal_v2.typ": "cv_systems_formal_v2.typ"}
-COVER_TEMPLATES = {"templates/cover_concise_engineering_v1.typ": "cover_concise_engineering_v1.typ"}
+CV_TEMPLATES = {f"templates/{name}": name for name in ("cv_quaesitor_v1.typ", "cv_systems_formal_v2.typ")}
+COVER_TEMPLATES = {f"templates/{name}": name for name in ("cover_quaesitor_v1.typ", "cover_concise_engineering_v1.typ")}
 
 _HEX = re.compile(r"[0-9a-f]{64}")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
@@ -103,8 +103,8 @@ def check_bundle(value: Any) -> Mapping[str, Any]:
     _text(bundle["bundle_id"], "bundle_id", 128, _ID)
 
     vacancy = _table(bundle["vacancy"], "vacancy", {
-        "metron_dataset", "vacancy_id", "role_title", "apply_url", "apply_url_sha256"}, frozenset({"employer_d000_id"}))
-    for key in ("metron_dataset", "vacancy_id", "role_title", *(k for k in ("employer_d000_id",) if vacancy.get(k))):
+        "metron_dataset", "vacancy_id", "role_title", "apply_url", "apply_url_sha256"}, frozenset({"employer", "employer_d000_id"}))
+    for key in ("metron_dataset", "vacancy_id", "role_title", *(k for k in ("employer", "employer_d000_id") if vacancy.get(k))):
         _text(vacancy[key], f"vacancy.{key}", 300)
     url = _text(vacancy["apply_url"], "vacancy.apply_url", 2000)
     parts = urlsplit(url)
@@ -193,11 +193,11 @@ def cv_document(bundle: Mapping[str, Any]) -> dict[str, Any]:
     blocks: dict[str, list[dict[str, Any]]] = {}
     for section in bundle["tailored_cv_sections"]:
         dates = section.get("date_range") or {}
-        blocks.setdefault(_HEADINGS[lang][section["section"]], []).append({
+        blocks.setdefault(section["section"], []).append({
             "title": section.get("title", ""), "organization": section.get("organization", ""),
             "dates": " – ".join(_date(dates[key], lang) for key in ("start", "end") if key in dates),
             "bullets": [bullet["text"] for bullet in section["bullets"]]})
-    return {"lang": lang, "blocks": [{"heading": heading, "entries": entries} for heading, entries in blocks.items()]}
+    return {"lang": lang, "blocks": [{"kind": kind, "heading": _HEADINGS[lang][kind], "entries": entries} for kind, entries in blocks.items()]}
 
 
 def cover_document(bundle: Mapping[str, Any]) -> dict[str, Any]:

@@ -20,7 +20,7 @@ from praxis.workspaces.local import LocalWorkspaces
 
 COMMANDS = frozenset({
     *(("python3", "-m", "praxis.career", step) for step in ("prepare", "authorize", "receipt")),
-    *(("python3", "-m", "techne.browser_cell", step, "--job", ".") for step in ("stage", "submit", "deliver")),
+    *(("python3", "-m", "techne.browser_cell", step, "--job", ".") for step in ("tailor", "stage", "submit", "deliver")),
 })
 #: What a command may see of the worker's environment. The token of the worker is not among it.
 _NAMES = frozenset({"PATH", "HOME", "LANG", "TZDIR", "LOCALE_ARCHIVE", "FONTCONFIG_FILE", "PYTHONPATH", "SSL_CERT_FILE", "NIX_SSL_CERT_FILE"})

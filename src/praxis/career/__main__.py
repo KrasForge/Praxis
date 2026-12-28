@@ -1,6 +1,7 @@
-"""The steps of an application as workflow nodes: ``python -m praxis.career prepare|authorize|receipt|compile``.
+"""The steps of an application as workflow nodes: ``python -m praxis.career prepare|typeset|authorize|receipt|compile``.
 
 - ``prepare`` reads ``{"run_id", "bundle", "receipt"}`` and writes the files that the ``career-bundle`` gate checks.
+- ``typeset`` makes the PDFs of ``career.bundle-v1.json`` in this directory and says what is wrong with them, as JSON.
 - ``authorize`` reads ``{"staged", "signoff"}`` and fails unless a person has signed exactly this.
 - ``receipt`` reads the same and ``submission.json`` of the browser, and writes ``submission_receipt.json``.
 - ``compile`` makes the PDFs of a bundle on its own.
@@ -22,8 +23,8 @@ import sys
 from typing import Any
 
 from praxis.career import signoff
-from praxis.career.bundle import BundleError, check_bundle
-from praxis.career.documents import DocumentError, compile_documents
+from praxis.career.bundle import BundleError, check_bundle, cover_document, cv_document, leaks
+from praxis.career.documents import DocumentError, compile_documents, inspect_pdf, page_count
 from praxis.host.checkpoint_resume import ArtifactDriftError
 from praxis.host.decisions import DecisionError, DecisionSigner
 from praxis.kernel import ed25519
@@ -35,6 +36,18 @@ def _compile(bundle_text: str, out: Path) -> None:
     identity = json.loads(Path(file).read_text(encoding="utf-8") if file else os.environ["PRAXIS_CAREER_IDENTITY"])
     for name, raw in compile_documents(check_bundle(load_value(bundle_text)), identity).items():
         (out / name).write_bytes(raw)
+
+
+def _typeset(here: Path) -> dict[str, Any]:
+    """What the gate of the host will say about these PDFs, before it says it. For whoever chooses what goes into them."""
+    text = (here / "career.bundle-v1.json").read_text(encoding="utf-8")
+    bundle = check_bundle(load_value(text))
+    _compile(text, here)
+    cv, letter = (here / "cv.pdf").read_bytes(), (here / "cover_letter.pdf").read_bytes()
+    problems = [f"CUSTODY_EGRESS_DENIED: {found}" for found in leaks(bundle)]
+    problems += [f"cv: {e}" for e in inspect_pdf(cv, cv_document(bundle), max_pages=bundle["template_profile"]["max_cv_pages"])]
+    problems += [f"letter: {e}" for e in inspect_pdf(letter, cover_document(bundle), max_pages=1)]
+    return {"problems": problems, "cv_pages": page_count(cv), "letter_pages": page_count(letter)}
 
 
 def _write(path: Path, value: Any) -> None:
@@ -62,7 +75,7 @@ def _receipt(given: Any, submission: Any, now: datetime) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="praxis.career")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("prepare", "authorize", "receipt"):
+    for name in ("prepare", "typeset", "authorize", "receipt"):
         commands.add_parser(name)
     compiling = commands.add_parser("compile")
     compiling.add_argument("--bundle", type=Path, required=True)
@@ -73,6 +86,9 @@ def main(argv: list[str] | None = None) -> int:
         if options.command == "compile":
             _compile(options.bundle.read_text(encoding="utf-8"), options.out)
             return 0
+        if options.command == "typeset":
+            print(json.dumps(found := _typeset(here), ensure_ascii=False))
+            return 1 if found["problems"] else 0
         given = json.load(sys.stdin)
         if options.command == "prepare":
             _write(here / "run.json", {"run_id": given["run_id"]})

@@ -263,11 +263,13 @@
         },
         "typst_cover_template": {
           "enum": [
-            "templates/cover_concise_engineering_v1.typ"
+            "templates/cover_concise_engineering_v1.typ",
+            "templates/cover_quaesitor_v1.typ"
           ]
         },
         "typst_cv_template": {
           "enum": [
+            "templates/cv_quaesitor_v1.typ",
             "templates/cv_systems_formal_v2.typ"
           ]
         }
@@ -294,6 +296,11 @@
         "apply_url_sha256": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "employer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
         },
         "employer_d000_id": {
           "type": [

@@ -386,6 +386,46 @@ def test_the_workflows_compile_and_only_submit_wants_a_signature() -> None:
     assert not any(n.authority.net_egress_fqdns for n in (*first.nodes, *second.nodes))
 
 
+def test_tailoring_is_checked_like_a_bundle_from_elsewhere() -> None:
+    folder = Path(__file__).parents[1] / "examples" / "workflows" / "ops_life"
+    tailor, stage = (parse_workflow((folder / f"{n}.toml").read_bytes()) for n in ("job-tailor", "job-stage"))
+    made = parse_graph(tailor.compile({"run_id": "run-1", "vacancy": {}}))
+    assert [n.node_id for n in made.nodes] == ["tailor_and_compile", "stage_browser_form", "deliver_to_modulo"]
+    given = parse_graph(stage.compile({"run_id": "run-1", "bundle": {}, "receipt": {}}))
+    assert made.nodes[0].spec.contract == given.nodes[0].spec.contract  # the same files, and the same gate over them
+
+
+@needs_pdf
+@pytest.mark.parametrize("lang", ["de-DE", "en-GB"])
+def test_the_quaesitor_design_reads_like_the_bundle(tmp_path: Path, lang: str) -> None:
+    bundle = load("grounded.bundle.json")
+    bundle["template_profile"] |= {"typst_cv_template": "templates/cv_quaesitor_v1.typ", "locale": lang,
+                                   "typst_cover_template": "templates/cover_quaesitor_v1.typ"}
+    claim = bundle["tailored_cv_sections"][0]["bullets"][0]
+    long = "Python, FastAPI, DuckDB, PostgreSQL, Kubernetes, Terraform, Ansible, Argo CD, Prüfprotokolle, Effizienz"
+    bundle["tailored_cv_sections"] += [
+        {"section": "skills", "title": title, "bullets": [{**claim, "claim_id": title, "text": long}]} for title in ("Daten", "Betrieb")]
+    bundle["tailored_cv_sections"].insert(0, {"section": "summary", "bullets": [{**claim, "claim_id": "sum"}]})
+    (tmp_path / "career.bundle-v1.json").write_text(json.dumps(bundle))
+    done = subprocess.run([sys.executable, "-m", "praxis.career", "typeset"], cwd=tmp_path, capture_output=True, text=True,
+                          env={**os.environ, "PRAXIS_CAREER_IDENTITY": json.dumps(IDENTITY)})
+    assert (done.returncode, json.loads(done.stdout)) == (0, {"problems": [], "cv_pages": 1, "letter_pages": 1}), done.stderr
+    fonts = subprocess.run(["pdffonts", "cv.pdf"], cwd=tmp_path, capture_output=True, text=True).stdout
+    assert "Newsreader" in fonts and "Geist" in fonts and "Libertinus" not in fonts
+
+
+@needs_pdf
+def test_typeset_says_what_does_not_fit(tmp_path: Path) -> None:
+    bundle = load("grounded.bundle.json")
+    claim = bundle["cover_letter"]["paragraphs"][0]
+    bundle["cover_letter"]["paragraphs"] = [{**claim, "claim_id": f"p{n}", "text": "A long sentence about work. " * 40} for n in range(8)]
+    (tmp_path / "career.bundle-v1.json").write_text(json.dumps(bundle))
+    done = subprocess.run([sys.executable, "-m", "praxis.career", "typeset"], cwd=tmp_path, capture_output=True, text=True,
+                          env={**os.environ, "PRAXIS_CAREER_IDENTITY": json.dumps(IDENTITY)})
+    found = json.loads(done.stdout)
+    assert done.returncode == 1 and found["letter_pages"] > 1 and found["problems"][0].startswith("letter: PDF_PAGE_BUDGET_EXCEEDED")
+
+
 def test_no_attribute_may_name_an_employer_or_an_answer() -> None:
     registry = load_otel_registry()
     names = {f"aristoteles.career.{n}" for n in ("employer_name", "apply_url", "candidate_pii", "screening_answer_text", "cover_letter_body")}
@@ -402,7 +442,7 @@ def test_a_career_worker_runs_its_own_commands_and_no_others(tmp_path: Path, mon
 
     folder = Path(__file__).parents[1] / "examples" / "workflows" / "ops_life"
     used = {tuple(node.spec.inputs["argv"]) for name, given in (
-        ("job-stage", {"run_id": "run-1", "bundle": {}, "receipt": {}}), ("job-submit", {"bundle": {}, "staged": {}, "signoff": {}}))
+        ("job-stage", {"run_id": "run-1", "bundle": {}, "receipt": {}}), ("job-tailor", {"run_id": "run-1", "vacancy": {}}), ("job-submit", {"bundle": {}, "staged": {}, "signoff": {}}))
         for node in parse_graph(parse_workflow((folder / f"{name}.toml").read_bytes()).compile(given)).nodes}
     assert used == COMMANDS
 
