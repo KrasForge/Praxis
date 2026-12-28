@@ -567,6 +567,15 @@ groups:
             - id: icims
               value: icims
               brief: Form of the kind icims.
+            - id: softgarden
+              value: softgarden
+              brief: Form of the kind softgarden.
+            - id: recruitee
+              value: recruitee
+              brief: Form of the kind recruitee.
+            - id: join
+              value: join
+              brief: Form of the kind join.
             - id: generic
               value: generic
               brief: Form of the kind generic.
