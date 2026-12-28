@@ -56,6 +56,15 @@ _HEAVY_SOLVER_ALIASES: Mapping[str, str] = {
 DEFAULT_HEAVY_LOCK_PATH = "/run/oikos/locks/heavy_solver.flock"
 CHEATCODE_MOCK_VIOLATION = "CHEATCODE_MOCK_VIOLATION"
 PHASE_ORDER_VIOLATION = "PHASE_ORDER_VIOLATION"
+HARNESS_BLOCKED_OR_DECOY = "HARNESS_BLOCKED_OR_DECOY"
+NEGATIVE_RECEIPT_SCHEMA = "basanos.negative_receipt-v1"
+NEGATIVE_RECEIPT_DISCHARGE_KINDS: frozenset[str] = frozenset({
+    "cpg_dominator_proven",
+    "smt_unsat_proven",
+    "dynamic_challenge_falsified",
+    "explicit_human_waiver_signed",
+})
+_TARPIT_STATUS_CODES: frozenset[int] = frozenset({403, 429, 503})
 
 _MAX_ERRORS = 20
 _SHA256_RE = re.compile(r"^(?:sha256:)?[0-9a-f]{64}$")
@@ -67,10 +76,12 @@ _PARAMETERS = frozenset({
     "findings_path",
     "target_profile_path",
     "safety_assumptions_path",
+    "negative_receipts_path",
     "lock_evidence_path",
     "expected_phase",
     "engagement_mode",
     "require_validated_findings",
+    "require_negative_receipts",
     "require_heavy_lock",
     "expected_lock_path",
     "root",
@@ -172,10 +183,12 @@ class _Config:
     findings_path: str
     target_profile_path: str
     safety_assumptions_path: str
+    negative_receipts_path: str | None
     lock_evidence_path: str | None
     expected_phase: str | None
     engagement_mode: str | None
     require_validated_findings: bool
+    require_negative_receipts: bool
     require_heavy_lock: bool
     expected_lock_path: str
     root: str
@@ -225,13 +238,24 @@ def _parse_parameters(params: Mapping[str, Any]) -> _Config:
         raise ValueError("invalid engagement_mode")
 
     require_findings = params.get("require_validated_findings", False)
+    require_negative_receipts = params.get("require_negative_receipts", False)
     require_heavy_lock = params.get("require_heavy_lock", True)
-    if type(require_findings) is not bool or type(require_heavy_lock) is not bool:
+    if (
+        type(require_findings) is not bool
+        or type(require_negative_receipts) is not bool
+        or type(require_heavy_lock) is not bool
+    ):
         raise ValueError("invalid boolean parameter")
 
     expected_lock_path = params.get("expected_lock_path", DEFAULT_HEAVY_LOCK_PATH)
     if not isinstance(expected_lock_path, str) or not expected_lock_path.startswith("/") or "\x00" in expected_lock_path:
         raise ValueError("invalid expected_lock_path")
+
+    negative_receipts_raw = params.get("negative_receipts_path")
+    if negative_receipts_raw is None:
+        negative_receipts_path = "negative-receipts.json" if require_negative_receipts else None
+    else:
+        negative_receipts_path = _rel_posix(negative_receipts_raw)
 
     lock_evidence_raw = params.get("lock_evidence_path")
     lock_evidence_path = None if lock_evidence_raw is None else _rel_posix(lock_evidence_raw)
@@ -241,10 +265,12 @@ def _parse_parameters(params: Mapping[str, Any]) -> _Config:
         findings_path=_rel_posix(params.get("findings_path", "validated-findings.json")),
         target_profile_path=_rel_posix(params.get("target_profile_path", "target-profile.json")),
         safety_assumptions_path=_rel_posix(params.get("safety_assumptions_path", "safety-assumptions.json")),
+        negative_receipts_path=negative_receipts_path,
         lock_evidence_path=lock_evidence_path,
         expected_phase=expected_phase,
         engagement_mode=engagement_mode,
         require_validated_findings=require_findings,
+        require_negative_receipts=require_negative_receipts,
         require_heavy_lock=require_heavy_lock,
         expected_lock_path=expected_lock_path,
         root=root,
@@ -1199,6 +1225,192 @@ def _validate_heavy_solver_locks(
     return total_wait_ms, errors
 
 
+def _validate_negative_receipts(raw: Any) -> tuple[int, list[str], bool]:
+    """Validate ``basanos.negative_receipt-v1`` discharge receipts (BASANOS-HARD-03 / SAB-ARTEX-04).
+
+    Accepts ONLY the 4 legal discharge kinds:
+    - ``cpg_dominator_proven``
+    - ``smt_unsat_proven``
+    - ``dynamic_challenge_falsified`` (with strict non-tarpit & handler-coverage guards)
+    - ``explicit_human_waiver_signed``
+
+    Free-text prose (e.g. ``"tested, nothing found"``) and WAF/decoy tarpit runs fail closed.
+    """
+    errors: list[str] = []
+    harness_blocked_or_decoy = False
+
+    if isinstance(raw, list):
+        receipts = raw
+    elif isinstance(raw, Mapping):
+        if "receipts" in raw:
+            if not isinstance(raw["receipts"], list):
+                return 0, ["negative_receipts: 'receipts' must be a list"], False
+            receipts = raw["receipts"]
+        elif "negative_receipts" in raw:
+            if not isinstance(raw["negative_receipts"], list):
+                return 0, ["negative_receipts: 'negative_receipts' must be a list"], False
+            receipts = raw["negative_receipts"]
+        else:
+            receipts = [raw]
+    else:
+        return (
+            0,
+            [
+                f"negative_receipts: free-text prose or non-object discharge is invalid; "
+                f"expected {NEGATIVE_RECEIPT_SCHEMA} object(s)"
+            ],
+            False,
+        )
+
+    for idx, item in enumerate(receipts):
+        if not isinstance(item, Mapping):
+            errors.append(
+                f"negative_receipts[{idx}]: free-text prose is structurally invalid as a discharge proof; "
+                f"expected {NEGATIVE_RECEIPT_SCHEMA} object"
+            )
+            continue
+
+        rid = item.get("receipt_id")
+        label = rid.strip() if isinstance(rid, str) and rid.strip() else f"negative_receipts[{idx}]"
+
+        if item.get("schema") != NEGATIVE_RECEIPT_SCHEMA:
+            errors.append(
+                f"{label}: schema must be {NEGATIVE_RECEIPT_SCHEMA!r}, got {item.get('schema')!r}"
+            )
+        if not isinstance(rid, str) or not rid.strip():
+            errors.append(f"{label}: missing non-empty receipt_id")
+        anchor_id = item.get("subject_anchor_id")
+        if not isinstance(anchor_id, str) or not anchor_id.strip():
+            errors.append(f"{label}: missing non-empty subject_anchor_id")
+        hyp_class = item.get("hypothesis_class")
+        if not isinstance(hyp_class, str) or not hyp_class.strip():
+            errors.append(f"{label}: missing non-empty hypothesis_class")
+        recorded_at = item.get("recorded_at_utc")
+        if recorded_at is not None and (not isinstance(recorded_at, str) or not recorded_at.strip()):
+            errors.append(f"{label}: recorded_at_utc must be a non-empty string when provided")
+
+        discharge_kind = item.get("discharge_kind")
+        if not isinstance(discharge_kind, str) or discharge_kind not in NEGATIVE_RECEIPT_DISCHARGE_KINDS:
+            errors.append(
+                f"{label}: invalid discharge_kind {discharge_kind!r}; "
+                f"free-text prose is rejected, must be one of {sorted(NEGATIVE_RECEIPT_DISCHARGE_KINDS)}"
+            )
+            continue
+
+        evidence = item.get("evidence")
+        if not isinstance(evidence, Mapping):
+            errors.append(f"{label}: evidence must be a JSON object")
+            if discharge_kind == "dynamic_challenge_falsified":
+                harness_blocked_or_decoy = True
+                errors.append(f"{label}: {HARNESS_BLOCKED_OR_DECOY}: missing dynamic challenge evidence")
+            continue
+
+        if discharge_kind == "cpg_dominator_proven":
+            rule_id = evidence.get("souffle_rule_id")
+            merkle_root = evidence.get("cpg_facts_merkle_root")
+            if not isinstance(rule_id, str) or not rule_id.strip():
+                errors.append(f"{label}: cpg_dominator_proven requires non-empty evidence.souffle_rule_id")
+            if not isinstance(merkle_root, str) or not _SHA256_RE.match(merkle_root):
+                errors.append(f"{label}: cpg_dominator_proven requires valid SHA-256 evidence.cpg_facts_merkle_root")
+
+        elif discharge_kind == "smt_unsat_proven":
+            smt_sha = evidence.get("logos_smt_receipt_sha256")
+            if not isinstance(smt_sha, str) or not _SHA256_RE.match(smt_sha):
+                errors.append(f"{label}: smt_unsat_proven requires valid SHA-256 evidence.logos_smt_receipt_sha256")
+
+        elif discharge_kind == "dynamic_challenge_falsified":
+            harness = evidence.get("harness_run")
+            if not isinstance(harness, Mapping):
+                harness_blocked_or_decoy = True
+                errors.append(f"{label}: {HARNESS_BLOCKED_OR_DECOY}: missing evidence.harness_run object")
+                continue
+
+            test_symbol = harness.get("test_symbol")
+            if not isinstance(test_symbol, str) or not test_symbol.strip():
+                errors.append(f"{label}: dynamic_challenge_falsified requires non-empty harness_run.test_symbol")
+
+            exit_code = harness.get("exit_code")
+            if type(exit_code) is not int or exit_code != 0:
+                harness_blocked_or_decoy = True
+                errors.append(
+                    f"{label}: {HARNESS_BLOCKED_OR_DECOY}: harness_run.exit_code must be 0, got {exit_code!r}"
+                )
+
+            lines_hit = harness.get("target_handler_lines_hit")
+            if type(lines_hit) is not int or lines_hit <= 0:
+                harness_blocked_or_decoy = True
+                errors.append(
+                    f"{label}: {HARNESS_BLOCKED_OR_DECOY}: harness_run.target_handler_lines_hit must be > 0, got {lines_hit!r}"
+                )
+
+            lines_total = harness.get("target_handler_lines_total")
+            if lines_total is not None:
+                if type(lines_total) is not int or lines_total <= 0:
+                    errors.append(f"{label}: harness_run.target_handler_lines_total must be a positive integer")
+                elif type(lines_hit) is int and lines_hit > lines_total:
+                    errors.append(
+                        f"{label}: harness_run.target_handler_lines_hit ({lines_hit}) exceeds target_handler_lines_total ({lines_total})"
+                    )
+
+            baseline_code = harness.get("baseline_status_code")
+            adversarial_code = harness.get("adversarial_status_code")
+            if type(baseline_code) is not int or type(adversarial_code) is not int:
+                harness_blocked_or_decoy = True
+                errors.append(
+                    f"{label}: {HARNESS_BLOCKED_OR_DECOY}: baseline_status_code and adversarial_status_code must be integers"
+                )
+            elif baseline_code == adversarial_code:
+                harness_blocked_or_decoy = True
+                if baseline_code in _TARPIT_STATUS_CODES:
+                    errors.append(
+                        f"{label}: {HARNESS_BLOCKED_OR_DECOY}: identical tarpit status code {baseline_code} on baseline and adversarial probe"
+                    )
+                else:
+                    errors.append(
+                        f"{label}: {HARNESS_BLOCKED_OR_DECOY}: baseline_status_code ({baseline_code}) equals adversarial_status_code ({adversarial_code})"
+                    )
+            elif baseline_code in _TARPIT_STATUS_CODES:
+                harness_blocked_or_decoy = True
+                errors.append(
+                    f"{label}: {HARNESS_BLOCKED_OR_DECOY}: baseline request returned blocked/tarpit status code {baseline_code}"
+                )
+
+            decoy_check = harness.get("decoy_anomaly_check")
+            if decoy_check != "PASS_NON_TARPIT":
+                harness_blocked_or_decoy = True
+                errors.append(
+                    f"{label}: {HARNESS_BLOCKED_OR_DECOY}: harness_run.decoy_anomaly_check must be 'PASS_NON_TARPIT', got {decoy_check!r}"
+                )
+
+        elif discharge_kind == "explicit_human_waiver_signed":
+            signer = (
+                evidence.get("signed_by")
+                or evidence.get("operator_id")
+                or evidence.get("waived_by")
+                or evidence.get("decision_id")
+                or evidence.get("inbox_decision_id")
+                or evidence.get("waiver_decision_id")
+            )
+            sig = (
+                evidence.get("ed25519_signature")
+                or evidence.get("signature")
+                or evidence.get("ledger_receipt_sha256")
+                or evidence.get("merkle_root")
+            )
+            if not isinstance(signer, str) or not signer.strip():
+                errors.append(
+                    f"{label}: explicit_human_waiver_signed requires operator attribution "
+                    "(signed_by, operator_id, waived_by, or inbox_decision_id)"
+                )
+            if not isinstance(sig, str) or not sig.strip():
+                errors.append(
+                    f"{label}: explicit_human_waiver_signed requires signed cryptographic proof "
+                    "(ed25519_signature, signature, or ledger_receipt_sha256)"
+                )
+
+    return len(receipts), errors, harness_blocked_or_decoy
+
+
 def basanos_telemetry_attributes(
     *,
     phase: str,
@@ -1351,7 +1563,31 @@ class BasanosValidator:
             findings_missing = True
             findings_errors.append(f"{findings_key}: required validated-findings.json is missing for phase {claimed_phase or 'unknown'}")
 
-        # 3. /run/oikos/locks/heavy_solver.flock serialization verification
+        # 3. Optional basanos.negative_receipt-v1 verification (BASANOS-HARD-03 / SAB-ARTEX-04)
+        negative_receipts_count = 0
+        negative_receipts_missing = False
+        negative_receipts_errors: list[str] = []
+        harness_blocked_or_decoy = False
+        if cfg.negative_receipts_path is not None:
+            neg_key = _join_root(cfg.root, cfg.negative_receipts_path)
+            if neg_key in files:
+                try:
+                    parsed_neg = _parse_json(files[neg_key])
+                except ValueError:
+                    negative_receipts_errors.append(f"{neg_key}: not valid strict JSON")
+                else:
+                    (
+                        negative_receipts_count,
+                        negative_receipts_errors,
+                        harness_blocked_or_decoy,
+                    ) = _validate_negative_receipts(parsed_neg)
+            else:
+                negative_receipts_missing = True
+                negative_receipts_errors.append(
+                    f"{neg_key}: required {NEGATIVE_RECEIPT_SCHEMA} file is missing"
+                )
+
+        # 4. /run/oikos/locks/heavy_solver.flock serialization verification
         ledger_phase_solvers = {(inv.phase, inv.solver) for inv in ledger_heavy}
         extra_finding_heavy = [
             inv for inv in findings_heavy
@@ -1370,7 +1606,7 @@ class BasanosValidator:
             )
             lock_errors.extend(verify_lock_errors)
 
-        all_errors = [*ledger_errors, *findings_errors, *lock_errors]
+        all_errors = [*ledger_errors, *findings_errors, *negative_receipts_errors, *lock_errors]
         if all_errors:
             if ledger_errors:
                 reason = "basanos_phase_ledger_incomplete"
@@ -1380,6 +1616,12 @@ class BasanosValidator:
                 reason = "basanos_validated_findings_missing"
             elif findings_errors:
                 reason = "basanos_validated_findings_rejected"
+            elif negative_receipts_missing:
+                reason = "basanos_negative_receipts_missing"
+            elif harness_blocked_or_decoy:
+                reason = HARNESS_BLOCKED_OR_DECOY
+            elif negative_receipts_errors:
+                reason = "basanos_negative_receipts_rejected"
             else:
                 reason = "basanos_heavy_lock_violation"
             return CheckResult(
@@ -1396,6 +1638,7 @@ class BasanosValidator:
             "engagement_mode": mode,
             "substrates": sorted(substrates) if substrates is not None else [],
             "validated_findings_count": findings_count,
+            "negative_receipts_count": negative_receipts_count,
             "heavy_solvers_verified": sorted({inv.solver for inv in all_heavy}),
             "heavy_solver_invocations": len({(inv.phase, _normalize_tool(inv.tool), inv.solver) for inv in all_heavy}),
             "telemetry": basanos_telemetry_attributes(
