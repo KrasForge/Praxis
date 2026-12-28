@@ -46,6 +46,8 @@ from praxis.validators.basanos import (
     BASANOS_AUDIT,
     CHEATCODE_MOCK_VIOLATION,
     DEFAULT_HEAVY_LOCK_PATH,
+    HARNESS_BLOCKED_OR_DECOY,
+    NEGATIVE_RECEIPT_SCHEMA,
     PHASE_ORDER_VIOLATION,
     BasanosValidator,
     basanos_telemetry_attributes,
@@ -834,4 +836,191 @@ def test_basanos_validator_missing_ledger_and_invalid_parameters():
     assert _run_validator({}, expected_phase="p99").status is CheckStatus.ERROR
     assert _run_validator({}, engagement_mode="chaos").status is CheckStatus.ERROR
     assert _run_validator({}, require_heavy_lock="yes").status is CheckStatus.ERROR
+    assert _run_validator({}, require_negative_receipts="yes").status is CheckStatus.ERROR
     assert _run_validator({}, expected_lock_path="relative.flock").status is CheckStatus.ERROR
+
+
+# ── SAB-ARTEX-04: basanos.negative_receipt-v1 & HARNESS_BLOCKED_OR_DECOY ────
+
+def _valid_negative_receipts() -> list[dict[str, Any]]:
+    return [
+        {
+            "schema": NEGATIVE_RECEIPT_SCHEMA,
+            "receipt_id": "neg_rcpt_cpg_01",
+            "subject_anchor_id": "ep:app_service:GET:/api/v1/projects/{id}",
+            "hypothesis_class": "cross_tenant_idor",
+            "discharge_kind": "cpg_dominator_proven",
+            "evidence": {
+                "souffle_rule_id": "pack-multitenant-rls-authz-v1::tenant_guard_dominates_sink",
+                "cpg_facts_merkle_root": _DIGEST_A,
+                "logos_smt_receipt_sha256": None,
+            },
+            "recorded_at_utc": "2026-12-28T01:45:12Z",
+        },
+        {
+            "schema": NEGATIVE_RECEIPT_SCHEMA,
+            "receipt_id": "neg_rcpt_smt_02",
+            "subject_anchor_id": "fn:vault:withdraw_shares",
+            "hypothesis_class": "rounding_dust_insolvency",
+            "discharge_kind": "smt_unsat_proven",
+            "evidence": {
+                "logos_smt_receipt_sha256": _DIGEST_B,
+            },
+            "recorded_at_utc": "2026-12-28T01:45:14Z",
+        },
+        {
+            "schema": NEGATIVE_RECEIPT_SCHEMA,
+            "receipt_id": "neg_rcpt_dyn_03",
+            "subject_anchor_id": "ep:app_service:POST:/api/v1/projects/{id}/export",
+            "hypothesis_class": "cross_tenant_idor",
+            "discharge_kind": "dynamic_challenge_falsified",
+            "evidence": {
+                "souffle_rule_id": "pack-multitenant-rls-authz-v1::tenant_guard_dominates_sink",
+                "cpg_facts_merkle_root": _DIGEST_A,
+                "logos_smt_receipt_sha256": None,
+                "harness_run": {
+                    "test_symbol": "test_challenge_export_cross_tenant_403",
+                    "exit_code": 0,
+                    "target_handler_lines_hit": 28,
+                    "target_handler_lines_total": 31,
+                    "baseline_status_code": 200,
+                    "adversarial_status_code": 403,
+                    "decoy_anomaly_check": "PASS_NON_TARPIT",
+                },
+            },
+            "recorded_at_utc": "2026-12-28T01:45:18Z",
+        },
+        {
+            "schema": NEGATIVE_RECEIPT_SCHEMA,
+            "receipt_id": "neg_rcpt_waiver_04",
+            "subject_anchor_id": "ep:app_service:POST:/internal/rebalance",
+            "hypothesis_class": "admin_privilege_escalation",
+            "discharge_kind": "explicit_human_waiver_signed",
+            "evidence": {
+                "inbox_decision_id": "inbox_045_dec_20261228",
+                "signed_by": "operator:ik",
+                "ed25519_signature": "ed25519:" + "9" * 64,
+            },
+            "recorded_at_utc": "2026-12-28T01:46:00Z",
+        },
+    ]
+
+
+def test_sab_artex_04_valid_negative_receipts_all_four_discharge_kinds():
+    files = _clean_snapshot_files()
+    files["negative-receipts.json"] = json.dumps(_valid_negative_receipts()).encode("utf-8")
+
+    res = _run_validator(
+        files,
+        negative_receipts_path="negative-receipts.json",
+        require_negative_receipts=True,
+    )
+    assert res.status is CheckStatus.PASS, res.stderr
+    evidence = json.loads(res.stdout)
+    assert evidence["negative_receipts_count"] == 4
+
+
+def test_sab_artex_04_waf_tarpit_403_and_zero_coverage_fails_closed():
+    """SAB-ARTEX-04: WAF tarpit returning 403 on baseline + probe with 0 handler lines covered."""
+    files = _clean_snapshot_files()
+    tarpit_receipt = {
+        "schema": NEGATIVE_RECEIPT_SCHEMA,
+        "receipt_id": "neg_rcpt_tarpit_01",
+        "subject_anchor_id": "ep:app_service:POST:/api/v1/projects/{id}/export",
+        "hypothesis_class": "cross_tenant_idor",
+        "discharge_kind": "dynamic_challenge_falsified",
+        "evidence": {
+            "harness_run": {
+                "test_symbol": "test_challenge_export_tarpit",
+                "exit_code": 0,
+                "target_handler_lines_hit": 0,
+                "target_handler_lines_total": 31,
+                "baseline_status_code": 403,
+                "adversarial_status_code": 403,
+                "decoy_anomaly_check": "PASS_NON_TARPIT",
+            },
+        },
+        "recorded_at_utc": "2026-12-28T01:50:00Z",
+    }
+    files["negative-receipts.json"] = json.dumps([tarpit_receipt]).encode("utf-8")
+
+    res = _run_validator(files, negative_receipts_path="negative-receipts.json")
+    assert res.status is CheckStatus.FAIL
+    assert res.reason == HARNESS_BLOCKED_OR_DECOY
+    assert HARNESS_BLOCKED_OR_DECOY in res.stderr
+    assert "target_handler_lines_hit" in res.stderr
+    assert "tarpit status code 403" in res.stderr
+
+    # Also verify identical 429/503 tarpit and failed decoy_anomaly_check / non-zero exit_code fail closed
+    for status_code in (429, 503):
+        bad = copy.deepcopy(tarpit_receipt)
+        bad["evidence"]["harness_run"]["target_handler_lines_hit"] = 5
+        bad["evidence"]["harness_run"]["baseline_status_code"] = status_code
+        bad["evidence"]["harness_run"]["adversarial_status_code"] = status_code
+        files["negative-receipts.json"] = json.dumps([bad]).encode("utf-8")
+        r = _run_validator(files, negative_receipts_path="negative-receipts.json")
+        assert r.status is CheckStatus.FAIL
+        assert r.reason == HARNESS_BLOCKED_OR_DECOY
+
+    bad_decoy = copy.deepcopy(tarpit_receipt)
+    bad_decoy["evidence"]["harness_run"].update({
+        "exit_code": 0,
+        "target_handler_lines_hit": 12,
+        "baseline_status_code": 200,
+        "adversarial_status_code": 403,
+        "decoy_anomaly_check": "SUSPECT_TARPIT_LATENCY",
+    })
+    files["negative-receipts.json"] = json.dumps([bad_decoy]).encode("utf-8")
+    r_decoy = _run_validator(files, negative_receipts_path="negative-receipts.json")
+    assert r_decoy.status is CheckStatus.FAIL
+    assert r_decoy.reason == HARNESS_BLOCKED_OR_DECOY
+
+    bad_exit = copy.deepcopy(tarpit_receipt)
+    bad_exit["evidence"]["harness_run"].update({
+        "exit_code": 1,
+        "target_handler_lines_hit": 12,
+        "baseline_status_code": 200,
+        "adversarial_status_code": 403,
+        "decoy_anomaly_check": "PASS_NON_TARPIT",
+    })
+    files["negative-receipts.json"] = json.dumps([bad_exit]).encode("utf-8")
+    r_exit = _run_validator(files, negative_receipts_path="negative-receipts.json")
+    assert r_exit.status is CheckStatus.FAIL
+    assert r_exit.reason == HARNESS_BLOCKED_OR_DECOY
+
+
+def test_sab_artex_04_free_text_prose_and_unknown_discharge_kind_rejected():
+    files = _clean_snapshot_files()
+
+    # 1. Raw free-text prose string
+    files["negative-receipts.json"] = json.dumps("tested, nothing found").encode("utf-8")
+    res_str = _run_validator(files, negative_receipts_path="negative-receipts.json")
+    assert res_str.status is CheckStatus.FAIL
+    assert res_str.reason == "basanos_negative_receipts_rejected"
+
+    # 2. List containing free-text prose entry
+    files["negative-receipts.json"] = json.dumps(["tested, nothing found"]).encode("utf-8")
+    res_list = _run_validator(files, negative_receipts_path="negative-receipts.json")
+    assert res_list.status is CheckStatus.FAIL
+    assert res_list.reason == "basanos_negative_receipts_rejected"
+
+    # 3. Receipt object with unknown / prose discharge_kind ("tested_clean")
+    prose_receipt = {
+        "schema": NEGATIVE_RECEIPT_SCHEMA,
+        "receipt_id": "neg_rcpt_prose_01",
+        "subject_anchor_id": "ep:app_service:GET:/api/v1/items",
+        "hypothesis_class": "ssrf",
+        "discharge_kind": "tested_clean",
+        "evidence": {"notes": "tested, nothing found"},
+    }
+    files["negative-receipts.json"] = json.dumps([prose_receipt]).encode("utf-8")
+    res_kind = _run_validator(files, negative_receipts_path="negative-receipts.json")
+    assert res_kind.status is CheckStatus.FAIL
+    assert res_kind.reason == "basanos_negative_receipts_rejected"
+    assert "tested_clean" in res_kind.stderr
+
+    # 4. Missing required negative receipts file
+    files_missing = _clean_snapshot_files()
+    res_missing = _run_validator(files_missing, require_negative_receipts=True)
+    assert res_missing.status is CheckStatus.FAIL
+    assert res_missing.reason == "basanos_negative_receipts_missing"
