@@ -1,0 +1,58 @@
+# ADR-0023. The executor "career_cell" is a leased worker of the kind "career" (praxis.career.executor): it runs these
+# commands and no others. It has Typst, Poppler, Techne's browser cell and Bubblewrap. Modulo starts the run.
+# Contact data, keys and the artifact store are in the environment of that worker, never in this file or in a log.
+workflow_api = "v1"
+name = "job-stage"
+version = "1.0.0"
+description = "Domain VI /job-stage: check the bundle, make the PDFs, fill in the form and stop before it is sent."
+
+[inputs.run_id]
+type = "string"
+description = "Names the application. The signature is for this run."
+pattern = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"
+max_length = 128
+
+[inputs.bundle]
+type = "json"
+description = "aristoteles.career.bundle-v1 of /job-tailor"
+
+[inputs.receipt]
+type = "json"
+description = "Receipt of the grounding gate of Noesis for this bundle"
+
+[[nodes]]
+id = "verify_and_compile"
+objective = "Make cv.pdf and cover_letter.pdf from a bundle in which every claim has evidence"
+executor = "career_cell"
+inputs = ["run_id", "bundle", "receipt"]
+argv = ["python3", "-m", "praxis.career", "prepare"]
+authority = { fs_stage_write = ["."], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_vi_modulo_life_os", slash_command = "/job-stage", custody_tier = "owner_private", otlp_zero_content = true }
+contract = { required_outputs = ["run.json", "career.bundle-v1.json", "career.grounding-receipt.json", "cv.pdf", "cover_letter.pdf"], validators = [{ check_id = "career_bundle_gate", validator = "career-bundle", required = true }] }
+
+[[nodes]]
+id = "stage_browser_form"
+objective = "Fill in the application form in the fenced browser. Its proxy allows the hosts of this form only"
+executor = "career_cell"
+needs = ["verify_and_compile"]
+receives = [
+    { from = "verify_and_compile", path = "run.json" },
+    { from = "verify_and_compile", path = "career.bundle-v1.json" },
+    { from = "verify_and_compile", path = "cv.pdf" },
+    { from = "verify_and_compile", path = "cover_letter.pdf" },
+]
+argv = ["python3", "-m", "techne.browser_cell", "stage", "--job", "."]
+authority = { fs_stage_write = ["."], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_vi_modulo_life_os", slash_command = "/job-stage", custody_tier = "owner_private", otlp_zero_content = true }
+contract = { required_outputs = ["staged_application.json"] }
+
+[[nodes]]
+id = "deliver_to_modulo"
+objective = "Put the staged application into the inbox of its owner"
+executor = "career_cell"
+needs = ["stage_browser_form"]
+receives = [{ from = "stage_browser_form", path = "staged_application.json" }]
+argv = ["python3", "-m", "techne.browser_cell", "deliver", "--job", "."]
+authority = { fs_stage_write = ["delivered.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_vi_modulo_life_os", slash_command = "/job-stage", custody_tier = "owner_private", otlp_zero_content = true }
+contract = { required_outputs = ["delivered.json"] }

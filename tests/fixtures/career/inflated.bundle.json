@@ -1,0 +1,94 @@
+{
+ "bundle_id": "career-example-01",
+ "cover_letter": {
+  "paragraphs": [
+   {
+    "claim_id": "cl-p01",
+    "evidence_spans": [
+     {
+      "byte_end": 230,
+      "byte_start": 118,
+      "doc_sha256": "cec4b55989bd7fefe8aaaccb04e724c46f23f5747686f060f5b905849346b919",
+      "kb_id": "kb_career_dossier"
+     }
+    ],
+    "text": "Formal verification kernel work with Z3 and Lean 4 is what I bring."
+   }
+  ],
+  "salutation": "Dear Hiring Team,"
+ },
+ "custody_class": "owner_private",
+ "schema": "aristoteles.career.bundle-v1",
+ "screening_answers": [
+  {
+   "answer_value": "2 years",
+   "evidence_doc_sha256": "cec4b55989bd7fefe8aaaccb04e724c46f23f5747686f060f5b905849346b919",
+   "field_key": "k8s_years",
+   "question_label": "Years of Kubernetes?",
+   "source": "kb_career_dossier"
+  }
+ ],
+ "tailored_cv_sections": [
+  {
+   "bullets": [
+    {
+     "claim_id": "cv-b01",
+     "evidence_spans": [
+      {
+       "byte_end": 230,
+       "byte_start": 118,
+       "doc_sha256": "cec4b55989bd7fefe8aaaccb04e724c46f23f5747686f060f5b905849346b919",
+       "kb_id": "kb_career_dossier"
+      }
+     ],
+     "text": "Architected a verification kernel integrating Z3, Lean 4 and Soufflé Datalog across 13 repositories."
+    },
+    {
+     "claim_id": "cv-b02",
+     "evidence_spans": [
+      {
+       "byte_end": 292,
+       "byte_start": 232,
+       "doc_sha256": "cec4b55989bd7fefe8aaaccb04e724c46f23f5747686f060f5b905849346b919",
+       "kb_id": "kb_career_dossier"
+      }
+     ],
+     "text": "5 years Kubernetes CNI kernel eBPF production experience"
+    },
+    {
+     "claim_id": "cv-b03",
+     "evidence_spans": [
+      {
+       "byte_end": 356,
+       "byte_start": 294,
+       "doc_sha256": "cec4b55989bd7fefe8aaaccb04e724c46f23f5747686f060f5b905849346b919",
+       "kb_id": "kb_career_dossier"
+      }
+     ],
+     "text": "Efficient, flexible workflows for affine offline builds."
+    }
+   ],
+   "date_range": {
+    "end": "Present",
+    "start": "2025-01"
+   },
+   "organization": "Example Labs",
+   "section": "experience",
+   "title": "Systems & Formal Verification Architect"
+  }
+ ],
+ "template_profile": {
+  "locale": "en-US",
+  "max_cv_pages": 2,
+  "typst_cover_template": "templates/cover_concise_engineering_v1.typ",
+  "typst_cv_template": "templates/cv_systems_formal_v2.typ"
+ },
+ "tlp": "TLP:AMBER",
+ "vacancy": {
+  "apply_url": "https://jobs.ashbyhq.com/example/7f3a91c2/application",
+  "apply_url_sha256": "fd509c802e818adb6b84f42ad9510a53dd17c3ae29477b686b679580ccbeeed7",
+  "metron_dataset": "metron://d840_career_vacancies/example",
+  "role_title": "Verification Engineer",
+  "vacancy_id": "ashby:example:7f3a91c2"
+ }
+}

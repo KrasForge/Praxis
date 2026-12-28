@@ -37,6 +37,7 @@ BUILTIN_VALIDATORS = frozenset({
     "proof-gate",
     "replay-gate",
     "swe-patch",
+    "career-bundle",
 })
 BASANOS_VALIDATOR = "basanos"
 BASANOS_AUDIT_VALIDATOR = "basanos-audit"
@@ -308,6 +309,8 @@ class HostConfig:
     heavy_lock: HeavyLockConfig | None = None
     trigger_rules: tuple[DeclarativeTriggerConfig, ...] = ()
     basanos: BasanosConfig | None = None
+    # Ed25519 key of Noesis' career gate. Without it no application is ever accepted.
+    career_gate_key: bytes | None = None
 
     def effect_rule(self, kind: str, target: str) -> EffectPolicyRule | None:
         return max((r for r in self.effect_policy if r.matches(kind, target)), key=lambda r: r.specificity, default=None)
@@ -345,7 +348,7 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
         "data_dir", "executors", "server", "clients", "noesis", "limits", "retention",
         "effects", "effect_policy", "planning", "decision_signers", "remote", "validators", "logos", "basanos", "laplace",
         "worker_server", "sandbox", "authority", "event_signers", "triggers", "trigger_limits", "trigger_rules",
-        "heavy_lock", "heavy_lock_file", "heavy_lock_dir", "heavy_slots", "heavy_services",
+        "heavy_lock", "heavy_lock_file", "heavy_lock_dir", "heavy_slots", "heavy_services", "career",
     })
     data_dir = _path("data_dir", data.get("data_dir"))
     if data_dir is None:
@@ -391,7 +394,16 @@ def parse_host_config(data: Mapping[str, Any]) -> HostConfig:
         _parse_heavy_lock(data),
         trigger_rules,
         basanos,
+        _career_gate_key(data["career"]) if "career" in data else None,
     )
+
+
+def _career_gate_key(data: Any) -> bytes:
+    _closed("career", data, {"gate_public_key"})
+    try:
+        return parse_signer(0, {"id": "career-gate", "client": "noesis", "public_key": data.get("gate_public_key")}).public_key
+    except ValueError:
+        raise HostConfigError("career.gate_public_key", "expected a base64 Ed25519 SubjectPublicKeyInfo") from None
 
 
 def _event_signers(data: Any) -> tuple[EventSigner, ...]:

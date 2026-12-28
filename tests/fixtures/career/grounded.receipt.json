@@ -1,0 +1,24 @@
+{
+ "answers_for_review": [],
+ "approved": true,
+ "bundle_sha256": "e7dd8418335d97a2367232b5d63ad426cbbfeabbf8082b0784662da0da2593dd",
+ "claim_ids": [
+  "cv-b01",
+  "cv-b02",
+  "cv-b03",
+  "cl-p01"
+ ],
+ "error_code": null,
+ "gate_id": "inbox.epistemic_publish_gate",
+ "gate_receipt_sha256": "67930d877039ebbc1054f945453be6fbb43b2f5fdb7b23c53c66af4c439fa16c",
+ "receipt_sha256": "10a1995f6d42320abc56775b21a3531613d6ab31c93d873e3295e4d4dc0af68c",
+ "schema": "noesis.career_grounding_receipt-v1",
+ "signature": {
+  "algorithm": "ed25519",
+  "key_id": "noesis-career-gate-v1",
+  "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEATL2uGYn1/y1lnjQ1dowiI7mRTNRZduDJRiojt8lHAnY=\n-----END PUBLIC KEY-----\n",
+  "signature_b64": "0r7SwEnq2b9MIBFfzerUE+1w21ha/RevPxCnhSL5GDsJN0T8YwUixeYmsLK2UbJzTy6bQIeYOgo2kwUc+GFPDg=="
+ },
+ "verified_at": "2026-12-28T06:07:28.580830Z",
+ "violations": []
+}

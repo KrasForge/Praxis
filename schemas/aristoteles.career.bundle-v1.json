@@ -1,0 +1,347 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KrasForge/Praxis/schemas/aristoteles.career.bundle-v1.json",
+  "title": "Tailored application, every claim with its evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "bundle_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "cover_letter": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "paragraphs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "claim_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "evidence_spans": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "byte_end": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "byte_start": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "doc_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "kb_id": {
+                      "const": "kb_career_dossier"
+                    }
+                  },
+                  "required": [
+                    "byte_end",
+                    "byte_start",
+                    "doc_sha256",
+                    "kb_id"
+                  ]
+                }
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1200
+              }
+            },
+            "required": [
+              "claim_id",
+              "evidence_spans",
+              "text"
+            ]
+          }
+        },
+        "salutation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "paragraphs",
+        "salutation"
+      ]
+    },
+    "custody_class": {
+      "const": "owner_private"
+    },
+    "schema": {
+      "const": "aristoteles.career.bundle-v1"
+    },
+    "screening_answers": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 60,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "answer_value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "evidence_doc_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "field_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "question_label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "source": {
+            "const": "kb_career_dossier"
+          }
+        },
+        "required": [
+          "answer_value",
+          "evidence_doc_sha256",
+          "field_key",
+          "question_label",
+          "source"
+        ]
+      }
+    },
+    "tailored_cv_sections": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bullets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "claim_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "evidence_spans": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 16,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "byte_end": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "byte_start": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "doc_sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "kb_id": {
+                        "const": "kb_career_dossier"
+                      }
+                    },
+                    "required": [
+                      "byte_end",
+                      "byte_start",
+                      "doc_sha256",
+                      "kb_id"
+                    ]
+                  }
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1200
+                }
+              },
+              "required": [
+                "claim_id",
+                "evidence_spans",
+                "text"
+              ]
+            }
+          },
+          "date_range": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "end": {
+                "type": "string",
+                "pattern": "^([0-9]{4}(-(0[1-9]|1[0-2]))?|Present)$"
+              },
+              "start": {
+                "type": "string",
+                "pattern": "^([0-9]{4}(-(0[1-9]|1[0-2]))?|Present)$"
+              }
+            },
+            "required": [
+              "start"
+            ]
+          },
+          "entry_note_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "organization": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "section": {
+            "enum": [
+              "education",
+              "experience",
+              "languages",
+              "open_source",
+              "projects",
+              "publications",
+              "skills",
+              "summary"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "bullets",
+          "section"
+        ]
+      }
+    },
+    "template_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "locale": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 5
+        },
+        "max_cv_pages": {
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "typst_cover_template": {
+          "enum": [
+            "templates/cover_concise_engineering_v1.typ",
+            "templates/cover_quaesitor_v1.typ"
+          ]
+        },
+        "typst_cv_template": {
+          "enum": [
+            "templates/cv_quaesitor_v1.typ",
+            "templates/cv_systems_formal_v2.typ"
+          ]
+        }
+      },
+      "required": [
+        "locale",
+        "max_cv_pages",
+        "typst_cover_template",
+        "typst_cv_template"
+      ]
+    },
+    "tlp": {
+      "const": "TLP:AMBER"
+    },
+    "vacancy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "apply_url": {
+          "type": "string",
+          "pattern": "^https://",
+          "maxLength": 2000
+        },
+        "apply_url_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "employer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "employer_d000_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "metron_dataset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "role_title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "vacancy_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      },
+      "required": [
+        "apply_url",
+        "apply_url_sha256",
+        "metron_dataset",
+        "role_title",
+        "vacancy_id"
+      ]
+    }
+  },
+  "required": [
+    "bundle_id",
+    "cover_letter",
+    "custody_class",
+    "schema",
+    "screening_answers",
+    "tailored_cv_sections",
+    "template_profile",
+    "tlp",
+    "vacancy"
+  ]
+}

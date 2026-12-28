@@ -1,0 +1,30 @@
+{
+ "answers_for_review": [],
+ "approved": false,
+ "bundle_sha256": "8f46037574cd42ecace8ea5b30d11d2dadbad9d0d0f1da1c99f212f695d35fba",
+ "claim_ids": [
+  "cv-b01",
+  "cv-b02",
+  "cv-b03",
+  "cl-p01"
+ ],
+ "error_code": "UNSUPPORTED_CLAIM_SPAN",
+ "gate_id": "inbox.epistemic_publish_gate",
+ "gate_receipt_sha256": "08451a54729bf730478fa6fb4fbb29d8be53a3e4df8ca52a256e1e51466f33b2",
+ "receipt_sha256": "6756593903851695dad5c73a08a687611e10a6f98fd3e41491c492fc6fb2f986",
+ "schema": "noesis.career_grounding_receipt-v1",
+ "signature": {
+  "algorithm": "ed25519",
+  "key_id": "noesis-career-gate-v1",
+  "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEATL2uGYn1/y1lnjQ1dowiI7mRTNRZduDJRiojt8lHAnY=\n-----END PUBLIC KEY-----\n",
+  "signature_b64": "wTuGujzVaXTDNnSV9jUdH0QNQ8qtJaQvM3RWHjgZMCtmCQDKZLPgZOEOTh+n0v2ZAql3i2n+rJeHXeazwSALDQ=="
+ },
+ "verified_at": "2026-12-28T06:07:28.607127Z",
+ "violations": [
+  {
+   "claim_id": "cv-b02",
+   "code": "UNSUPPORTED_CLAIM_SPAN",
+   "message": "the cited text does not say: number 5, name CNI, rank production"
+  }
+ ]
+}

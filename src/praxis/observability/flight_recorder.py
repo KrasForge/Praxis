@@ -62,6 +62,11 @@ FORBIDDEN_CONTENT_ATTRIBUTES: frozenset[str] = frozenset(
         "aristoteles.life.journal_title",
         "aristoteles.life.raw_prompt_snippet",
         "aristoteles.oikos.raw_file_path",
+        "aristoteles.career.employer_name",
+        "aristoteles.career.apply_url",
+        "aristoteles.career.candidate_pii",
+        "aristoteles.career.screening_answer_text",
+        "aristoteles.career.cover_letter_body",
     }
 )
 

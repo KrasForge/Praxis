@@ -58,6 +58,7 @@ from praxis.validators.basanos import BASANOS_AUDIT, BasanosValidator
 from praxis.validators.command import CommandValidator
 from praxis.validators.laplace import LAPLACE_REPLAY, LaplaceReplayValidator
 from praxis.validators.logos import LOGOS_PROOF, LogosValidator
+from praxis.validators.career import CAREER_BUNDLE, CareerBundleValidator
 from praxis.validators.mev import MEV_SIM, MevSimValidator
 from praxis.validators.morphe import MORPHE_SIGNOFF, MorpheValidator
 from praxis.validators.oikos_ops import OIKOS_OPS, OikosOpsValidator
@@ -1127,6 +1128,7 @@ def _build_host(
         PROOF_GATE: _guard_validator(PROOF_GATE, proof_gate_validator),
         REPLAY_GATE: _guard_validator(REPLAY_GATE, replay_gate_validator),
         SWE_PATCH: _guard_validator(SWE_PATCH, swe_patch_validator),
+        CAREER_BUNDLE: CareerBundleValidator(config.career_gate_key),
         **{
             entry.name: _guard_validator(
                 entry.name, RemoteValidator(ValidatorTransport(entry, env, redaction), entry.path), base_url=entry.base_url,
