@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KrasForge/Praxis/schemas/aristoteles.career.submission_receipt-v1.json",
+  "title": "Proof that an application was sent",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "confirmation_screenshot_artifact": {
+      "type": "string",
+      "pattern": "^artifact://sha256:[0-9a-f]{64}$"
+    },
+    "follow_ups": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "string",
+        "format": "date"
+      }
+    },
+    "receipt_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "response_artifact": {
+      "type": "string",
+      "pattern": "^artifact://sha256:[0-9a-f]{64}$"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "schema": {
+      "const": "aristoteles.career.submission_receipt-v1"
+    },
+    "signed_by": {
+      "type": "string",
+      "minLength": 1
+    },
+    "staged_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "submitted_at": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "confirmation_screenshot_artifact",
+    "follow_ups",
+    "receipt_id",
+    "response_artifact",
+    "run_id",
+    "schema",
+    "signed_by",
+    "staged_sha256",
+    "submitted_at"
+  ]
+}

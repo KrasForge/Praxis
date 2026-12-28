@@ -1,0 +1,63 @@
+# ADR-0023. The executor "career_cell" is a leased worker of the kind "career" (praxis.career.executor): it runs these
+# commands and no others. It has Typst, Poppler, Techne's browser cell and Bubblewrap. Modulo starts the run.
+# Contact data, keys and the artifact store are in the environment of that worker, never in this file or in a log.
+workflow_api = "v1"
+name = "job-submit"
+version = "1.0.0"
+description = "Domain VI /job-submit: send the one application that a person has signed in Modulo, once."
+
+[inputs.bundle]
+type = "json"
+description = "The bundle that was staged"
+
+[inputs.staged]
+type = "json"
+description = "aristoteles.career.staged_application-v1 of /job-stage"
+
+[inputs.signoff]
+type = "json"
+description = "modulo.signoff-v1 of the job_application_preview card, or {policy, signoff} of a standing permission"
+
+[[nodes]]
+id = "authorize"
+objective = "Check the signature over this staged application before a browser starts"
+executor = "career_cell"
+inputs = ["staged", "signoff"]
+argv = ["python3", "-m", "praxis.career", "authorize"]
+authority = { fs_stage_write = ["permit.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_vi_modulo_life_os", slash_command = "/job-submit", custody_tier = "owner_private", otlp_zero_content = true }
+contract = { required_outputs = ["permit.json"] }
+
+[[nodes]]
+id = "dispatch"
+objective = "Fill in the form again, compare it with what was signed (409 ArtifactDrift) and send it once"
+executor = "career_cell"
+needs = ["authorize"]
+inputs = ["bundle", "staged", "signoff"]
+argv = ["python3", "-m", "techne.browser_cell", "submit", "--job", "."]
+authority = { fs_stage_write = ["."], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_vi_modulo_life_os", slash_command = "/job-submit", custody_tier = "owner_private", otlp_zero_content = true }
+contract = { required_outputs = ["submission.json"] }
+
+[[nodes]]
+id = "archive_receipt"
+objective = "Write the receipt with the proof and the dates to follow up on"
+executor = "career_cell"
+needs = ["dispatch"]
+receives = [{ from = "dispatch", path = "submission.json" }]
+inputs = ["staged", "signoff"]
+argv = ["python3", "-m", "praxis.career", "receipt"]
+authority = { fs_stage_write = ["submission_receipt.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_vi_modulo_life_os", slash_command = "/job-submit", custody_tier = "owner_private", otlp_zero_content = true }
+contract = { required_outputs = ["submission_receipt.json"] }
+
+[[nodes]]
+id = "deliver_to_modulo"
+objective = "Hand the receipt to Modulo, which plans the follow-ups"
+executor = "career_cell"
+needs = ["archive_receipt"]
+receives = [{ from = "archive_receipt", path = "submission_receipt.json" }]
+argv = ["python3", "-m", "techne.browser_cell", "deliver", "--job", "."]
+authority = { fs_stage_write = ["delivered.json"], net_egress_fqdns = [], secret_handles = [] }
+metadata = { domain = "domain_vi_modulo_life_os", slash_command = "/job-submit", custody_tier = "owner_private", otlp_zero_content = true }
+contract = { required_outputs = ["delivered.json"] }

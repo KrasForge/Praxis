@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
+from praxis.career import bundle as career_bundle, signoff
 from praxis.kernel import graph_document, receipts
 from praxis.kernel.effects import V2_STATUSES, Effect, EffectAuthority, EffectKind, EffectStatus
 from praxis.kernel.capabilities import Resource
@@ -182,9 +183,51 @@ def effect() -> Schema:
     return document("praxis.effect-v2.json", "Praxis effect, version 2 (reads version 1)", {**body, **rule})
 
 
+def career() -> list[Schema]:
+    """The documents of ADR-0023. ``check_bundle`` and ``check_staged`` check more than a schema can say."""
+    def text(most: int) -> Schema:
+        return {**TEXT, "maxLength": most}
+
+    def rows(items: Schema, most: int, least: int = 0) -> Schema:
+        return {"type": "array", "minItems": least, "maxItems": most, "items": items}
+
+    artifact: Schema = {"type": "string", "pattern": "^artifact://sha256:[0-9a-f]{64}$"}
+    dossier: Schema = {"const": career_bundle.DOSSIER_KB}
+    date: Schema = {"type": "string", "pattern": "^([0-9]{4}(-(0[1-9]|1[0-2]))?|Present)$"}
+    claim = closed({"claim_id": text(128), "text": text(1200), "evidence_spans": rows(closed({
+        "kb_id": dossier, "doc_sha256": DIGEST, "byte_start": NATURAL, "byte_end": {"type": "integer", "minimum": 1}}), 16, 1)})
+    vacancy = {"metron_dataset": text(300), "vacancy_id": text(300), "role_title": text(300), "apply_url_sha256": DIGEST,
+               "apply_url": {"type": "string", "pattern": "^https://", "maxLength": 2000}, "employer_d000_id": {"type": ["string", "null"]}}
+    section = {"section": {"enum": sorted(career_bundle._HEADINGS["en"])}, "entry_note_id": text(300), "organization": text(300),
+               "title": text(300), "date_range": closed({"start": date, "end": date}, ["start"]), "bullets": rows(claim, 12, 1)}
+    bundle = closed({
+        "schema": {"const": career_bundle.BUNDLE_SCHEMA}, "bundle_id": text(128), "custody_class": {"const": "owner_private"},
+        "tlp": {"const": "TLP:AMBER"}, "vacancy": closed(vacancy, set(vacancy) - {"employer_d000_id"}),
+        "template_profile": closed({
+            "typst_cv_template": {"enum": sorted(career_bundle.CV_TEMPLATES)}, "locale": text(5), "max_cv_pages": {"enum": [1, 2]},
+            "typst_cover_template": {"enum": sorted(career_bundle.COVER_TEMPLATES)}}),
+        "tailored_cv_sections": rows(closed(section, ["section", "bullets"]), 40, 1),
+        "cover_letter": closed({"salutation": text(120), "paragraphs": rows(claim, 8, 1)}),
+        "screening_answers": rows(closed({"field_key": text(128), "question_label": text(1000), "answer_value": text(4000),
+                                          "source": dossier, "evidence_doc_sha256": DIGEST}), 60),
+    })
+    special: dict[str, Schema] = {
+        "schema": {"const": signoff.STAGED_SCHEMA}, "run_id": text(128), "ats_driver": TEXT, "wizard_steps": NATURAL,
+        "unresolved_human_questions": STRINGS, "submit_interceptor_locked": {"const": True}}
+    staged = closed({name: special.get(name, artifact if name in signoff._ARTIFACTS else DIGEST) for name in signoff._STAGED})
+    receipt = closed({
+        "schema": {"const": signoff.SUBMISSION_SCHEMA}, "run_id": text(128), "staged_sha256": DIGEST, "receipt_id": TEXT,
+        "signed_by": TEXT, "submitted_at": TEXT, "confirmation_screenshot_artifact": artifact, "response_artifact": artifact,
+        "follow_ups": rows({"type": "string", "format": "date"}, 2, 2)})
+    return [document(f"{name}.json", title, body) for name, title, body in (
+        (career_bundle.BUNDLE_SCHEMA, "Tailored application, every claim with its evidence", bundle),
+        (signoff.STAGED_SCHEMA, "Application that waits for a signature", staged),
+        (signoff.SUBMISSION_SCHEMA, "Proof that an application was sent", receipt))]
+
+
 def rendered() -> dict[str, str]:
     return {
-        doc["$id"].rpartition("/")[2]: json.dumps(doc, indent=2) + "\n" for doc in (process_graph(), workflow(), receipt(), effect())
+        doc["$id"].rpartition("/")[2]: json.dumps(doc, indent=2) + "\n" for doc in (process_graph(), workflow(), receipt(), effect(), *career())
     }
 
 

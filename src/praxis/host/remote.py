@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 import uuid
 
 from praxis._shared import client_ssl_context, sha256_hex
+from praxis.career.executor import CareerExecutor, career_executor
 from praxis.executors.fake import FakeExecutor
 from praxis.executors.features import ExecutorFeatures
 from praxis.executors.limits import SandboxLimits
@@ -42,7 +43,7 @@ ENV = re.compile(r"[A-Z_][A-Z0-9_]*")
 QUEUE_POLL_SECONDS = 0.25
 LEASE_POLL_SECONDS = 1.0
 logger = logging.getLogger("praxis.host")
-WORKER_KINDS = frozenset({"fake", "local"})
+WORKER_KINDS = frozenset({"fake", "local", "career"})
 
 
 class RemoteConfigError(ValueError):
@@ -379,7 +380,7 @@ def parse_worker_config(data: Mapping[str, Any]) -> WorkerConfig:
     if not isinstance(executors, Mapping) or not executors or not all(
         isinstance(k, str) and NAME.fullmatch(k) and v in WORKER_KINDS for k, v in executors.items()
     ):
-        raise RemoteConfigError('executors: expected { name = "local" | "fake" }')
+        raise RemoteConfigError('executors: expected { name = "local" | "career" | "fake" }')
     capacity = data.get("capacity", 1)
     if type(capacity) is not int or not 0 <= capacity <= 256:
         raise RemoteConfigError("capacity: expected 0..256")
@@ -441,7 +442,8 @@ class HostWorker:
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.workspaces = LocalWorkspaces(root / "workspaces")
         self.executors: dict[str, Executor] = {
-            name: LocalProcessExecutor(self.workspaces, limits=config.sandbox) if kind == "local" else FakeExecutor()
+            name: LocalProcessExecutor(self.workspaces, limits=config.sandbox) if kind == "local"
+            else career_executor(self.workspaces, config.sandbox) if kind == "career" else FakeExecutor()
             for name, kind in config.executors
         }
 
@@ -470,7 +472,7 @@ class HostWorker:
         self.state_file.write_text(json.dumps({"worker_id": worker.worker_id, "generation": worker.generation}))
         self.worker = worker
         # A connection nobody can journal is not made: an older host leaves the sandbox without a way out.
-        local = [e for e in self.executors.values() if isinstance(e, LocalProcessExecutor)]
+        local = [e for e in self.executors.values() if isinstance(e, LocalProcessExecutor) and not isinstance(e, CareerExecutor)]
         egress = DispatchedEgress(self._report_egress) if local and "egress" in await self._host_features() else None
         for executor in local:
             executor.egress = egress

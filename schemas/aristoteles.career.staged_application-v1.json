@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KrasForge/Praxis/schemas/aristoteles.career.staged_application-v1.json",
+  "title": "Application that waits for a signature",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "apply_url_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "ats_driver": {
+      "type": "string",
+      "minLength": 1
+    },
+    "bundle_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "cover_pdf_artifact": {
+      "type": "string",
+      "pattern": "^artifact://sha256:[0-9a-f]{64}$"
+    },
+    "cv_pdf_artifact": {
+      "type": "string",
+      "pattern": "^artifact://sha256:[0-9a-f]{64}$"
+    },
+    "encrypted_storage_state_artifact": {
+      "type": "string",
+      "pattern": "^artifact://sha256:[0-9a-f]{64}$"
+    },
+    "form_fields_artifact": {
+      "type": "string",
+      "pattern": "^artifact://sha256:[0-9a-f]{64}$"
+    },
+    "presubmit_screenshot_artifact": {
+      "type": "string",
+      "pattern": "^artifact://sha256:[0-9a-f]{64}$"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "schema": {
+      "const": "aristoteles.career.staged_application-v1"
+    },
+    "staged_form_state_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "submit_interceptor_locked": {
+      "const": true
+    },
+    "unresolved_human_questions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "wizard_steps": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "apply_url_sha256",
+    "ats_driver",
+    "bundle_sha256",
+    "cover_pdf_artifact",
+    "cv_pdf_artifact",
+    "encrypted_storage_state_artifact",
+    "form_fields_artifact",
+    "presubmit_screenshot_artifact",
+    "run_id",
+    "schema",
+    "staged_form_state_sha256",
+    "submit_interceptor_locked",
+    "unresolved_human_questions",
+    "wizard_steps"
+  ]
+}

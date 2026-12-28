@@ -539,6 +539,85 @@ groups:
         brief: Canonical Domain I long-tail MEV mechanism archetype identifier (LT-01..LT-06).
         examples: ["LT-01", "LT-03", "LT-06", "none"]
 
+      - id: aristoteles.career.ats_driver
+        type:
+          allow_custom_values: false
+          members:
+            - id: greenhouse
+              value: greenhouse
+              brief: Form of the kind greenhouse.
+            - id: lever
+              value: lever
+              brief: Form of the kind lever.
+            - id: ashby
+              value: ashby
+              brief: Form of the kind ashby.
+            - id: workday
+              value: workday
+              brief: Form of the kind workday.
+            - id: personio
+              value: personio
+              brief: Form of the kind personio.
+            - id: workable
+              value: workable
+              brief: Form of the kind workable.
+            - id: smartrecruiters
+              value: smartrecruiters
+              brief: Form of the kind smartrecruiters.
+            - id: icims
+              value: icims
+              brief: Form of the kind icims.
+            - id: generic
+              value: generic
+              brief: Form of the kind generic.
+        requirement_level: recommended
+        brief: Kind of the application form. Never the employer.
+        examples: ["ashby", "generic"]
+
+      - id: aristoteles.career.bundle_sha256
+        type: string
+        requirement_level: recommended
+        brief: Digest of the application bundle.
+        examples: ["7e6d5c4b3a291807f6e5d4c3b2a1908f7e6d5c4b3a291807f6e5d4c3b2a1908f"]
+
+      - id: aristoteles.career.form_fields_total
+        type: int
+        requirement_level: recommended
+        brief: Number of fields in the form.
+        examples: [14]
+
+      - id: aristoteles.career.form_fields_unresolved
+        type: int
+        requirement_level: recommended
+        brief: Number of fields that are left to a person.
+        examples: [0, 2]
+
+      - id: aristoteles.career.wizard_steps
+        type: int
+        requirement_level: recommended
+        brief: Number of pages of the form.
+        examples: [1, 5]
+
+      - id: aristoteles.career.stage_outcome
+        type:
+          allow_custom_values: false
+          members:
+            - id: staged
+              value: staged
+              brief: Staged for a signature.
+            - id: captcha_hold
+              value: captcha_hold
+              brief: A person has to solve a captcha.
+            - id: submitted
+              value: submitted
+              brief: Sent with a signature.
+            - id: drift_aborted
+              value: drift_aborted
+              brief: Not sent because the form had changed.
+        requirement_level: recommended
+        brief: How staging or sending ended.
+        examples: ["staged"]
+
       - id: aristoteles.mev.duration_ms
         type: int
         requirement_level: recommended
@@ -771,3 +850,38 @@ groups:
         deprecated: "Forbidden globally by OBS-INV-01 (ADR-0019 SAB-OPS-04). Never emit raw host filesystem paths in OTLP spans; record aristoteles.artifact.sha256 instead."
         requirement_level: opt_in
         brief: Raw host filesystem path (FORBIDDEN by OBS-INV-01).
+
+      - id: aristoteles.career.employer_name
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01 (ADR-0023 CAREER-112). Record aristoteles.career.bundle_sha256 instead."
+        requirement_level: opt_in
+        brief: Employer name (FORBIDDEN by OBS-INV-01).
+
+      - id: aristoteles.career.apply_url
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01 (ADR-0023 CAREER-112). Record aristoteles.career.bundle_sha256 instead."
+        requirement_level: opt_in
+        brief: Apply url (FORBIDDEN by OBS-INV-01).
+
+      - id: aristoteles.career.candidate_pii
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01 (ADR-0023 CAREER-112). Record aristoteles.career.bundle_sha256 instead."
+        requirement_level: opt_in
+        brief: Candidate pii (FORBIDDEN by OBS-INV-01).
+
+      - id: aristoteles.career.screening_answer_text
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01 (ADR-0023 CAREER-112). Record aristoteles.career.bundle_sha256 instead."
+        requirement_level: opt_in
+        brief: Screening answer text (FORBIDDEN by OBS-INV-01).
+
+      - id: aristoteles.career.cover_letter_body
+        type: string
+        stability: deprecated
+        deprecated: "Forbidden globally by OBS-INV-01 (ADR-0023 CAREER-112). Record aristoteles.career.bundle_sha256 instead."
+        requirement_level: opt_in
+        brief: Cover letter body (FORBIDDEN by OBS-INV-01).
