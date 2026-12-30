@@ -8,9 +8,11 @@ from typing import Any, Protocol
 from praxis._shared import dump_json, ensure_int, utc_now
 from praxis.compatibility import negotiate
 from praxis.executors.features import ExecutorFeatures
+from praxis.quota.status import check_status
 from praxis.remote.workers import WorkerError, WorkerRegistry
 
-_FEATURES = frozenset({"dispatch", "events", "results", "cancel", "reconnect", "checkpoint", "verdict", "lease", "egress"})
+_FEATURES = frozenset({"dispatch", "events", "results", "cancel", "reconnect", "checkpoint", "verdict", "lease", "egress", "quota"})
+_QUOTA_FRESH_S = 900.0
 
 
 @dataclass(frozen=True)
@@ -67,20 +69,14 @@ class Heartbeats:
         self.registry = registry
         self.clock = clock
         self.ttl = ttl_seconds
+        self.quota: dict[str, tuple[float, dict[str, Any]]] = {}  # worker -> when, its subscription pools
         with registry.store._transaction() as conn:
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS worker_status "
                 "(worker_id TEXT PRIMARY KEY, generation INTEGER, sequence INTEGER, seen REAL, capabilities TEXT)"
             )
 
-    def heartbeat(
-        self,
-        worker_id: str,
-        generation: int,
-        sequence: int,
-        capabilities: WorkerCapabilities,
-        credential: str,
-    ) -> None:
+    def _admit(self, worker_id: str, generation: int, credential: str) -> None:
         worker = self.registry.load(worker_id)
         try:
             authorized = self.registry.authenticate(credential, worker_id) == worker.principal
@@ -90,6 +86,25 @@ class Heartbeats:
             raise WorkerError("worker_unauthorized")
         if type(generation) is not int or generation != worker.generation:
             raise WorkerError("stale_worker_generation")
+
+    def report_quota(self, worker_id: str, generation: int, status: Any, credential: str) -> None:
+        self._admit(worker_id, generation, credential)
+        self.quota[worker_id] = (self.clock(), check_status(status))
+
+    def quota_status(self) -> dict[str, Any] | None:
+        """The newest report. The pools belong to one subscription, whichever worker looked last."""
+        fresh = [entry for entry in self.quota.values() if 0 <= self.clock() - entry[0] < _QUOTA_FRESH_S]
+        return max(fresh, key=lambda entry: entry[0])[1] if fresh else None
+
+    def heartbeat(
+        self,
+        worker_id: str,
+        generation: int,
+        sequence: int,
+        capabilities: WorkerCapabilities,
+        credential: str,
+    ) -> None:
+        self._admit(worker_id, generation, credential)
         ensure_int(sequence, "invalid_heartbeat_sequence", minimum=1, err=WorkerError)
         raw = capabilities.to_json()
         with self.registry.store._transaction() as conn:
@@ -130,6 +145,7 @@ _REGISTRY_FIELDS: dict[str, frozenset[str]] = {
     "register": frozenset({"operation", "worker_id", "incarnation", "protocol_version", "protocol_versions", "replace_generation"}),
     "heartbeat": frozenset({"operation", "worker_id", "generation", "sequence", "capabilities"}),
     "features": frozenset({"operation"}),
+    "quota": frozenset({"operation", "worker_id", "generation", "status"}),
 }
 
 
@@ -161,6 +177,9 @@ class RegistryRPC:
         if op == "heartbeat":
             caps = WorkerCapabilities.from_json(json.dumps(data["capabilities"]))
             self.heartbeats.heartbeat(data["worker_id"], data["generation"], data["sequence"], caps, credential)
+            return {"accepted": True}
+        if op == "quota":
+            self.heartbeats.report_quota(data["worker_id"], data["generation"], data["status"], credential)
             return {"accepted": True}
         if self.leases is not None and op in self.lease_fields:
             return await self.leases.rpc(data, credential)

@@ -84,13 +84,14 @@ class SyncClient:
         self,
         process_id: str,
         attempt_id: str,
-        operation: Literal["suspend", "resume", "signal", "cancel", "retry"],
+        operation: Literal["suspend", "resume", "signal", "cancel", "retry", "quota_resume"],
         *,
         signal: str | None = None,
         policy: Literal["self", "tree"] = "self",
         retry: dict[str, Any] | None = None,
+        mode: Literal["floor", "local"] | None = None,
     ) -> ControlReceipt:
-        return _run(self._client.control(process_id, attempt_id, operation, signal=signal, policy=policy, retry=retry))
+        return _run(self._client.control(process_id, attempt_id, operation, signal=signal, policy=policy, retry=retry, mode=mode))
 
     def receipt(self, process_id: str) -> dict[str, Any]:
         return _run(self._client.receipt(process_id))

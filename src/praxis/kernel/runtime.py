@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
+import contextlib
 from dataclasses import asdict, dataclass, replace
 from enum import Enum
 import json
@@ -33,6 +34,8 @@ from praxis.knowledge.memory import MemoryProposalError
 from praxis.knowledge.memory import proposals_from_files as memory_proposals
 from praxis.observability.runtime import RuntimeMetrics
 from praxis.observability.tracing import TraceContext, process_context
+from praxis.quota import parking
+from praxis.remote.bundle import WorkspaceBundle
 from praxis.storage.generations import GenerationLedger
 from praxis.storage.journal import EventJournal
 from praxis.storage.protocol import ProcessStore, StoreConflict, StoredEvent
@@ -189,6 +192,11 @@ class Kernel:
         self.handles: dict[str, WorkspaceHandle] = {}
         self.started: dict[str, asyncio.Event] = {}
         self.locks: dict[str, asyncio.Lock] = {}
+        # Quota parking (praxis.quota): only a runtime that also wakes the process again adds it to `parkable`.
+        self.checkpoints: parking.Checkpoints | None = None
+        self.parkable: set[str] = set()
+        self.parked: dict[str, parking.Park] = {}
+        self.unparked: dict[str, parking.Park] = {}
         self.on_pause: Callable[[str, str], None] | None = None
         self.before_resume: Callable[[str], Awaitable[bool]] | None = None
 
@@ -481,6 +489,10 @@ class Kernel:
                 if process.spec.context
                 else process.spec
             )
+            woken = self.unparked.pop(pid, None)
+            if woken is not None or parking.METADATA in exec_spec.metadata:
+                metadata = {k: v for k, v in exec_spec.metadata.items() if k != parking.METADATA}  # the host's word alone
+                exec_spec = replace(exec_spec, metadata=metadata)
             exec_spec = ProcessSpec.from_json(exec_spec.to_json())
             executor = self.executors.get(exec_name)
             preflight = self._preflight_failure(process, executor)
@@ -494,6 +506,10 @@ class Kernel:
                 if canonical is not None:
                     self.authority.require(pid, Resource.FILESYSTEM, "read", str(canonical.root))
                     tx = WorkspaceTransaction(self.workspaces, handle, canonical)
+                if woken is not None:
+                    exec_spec = replace(exec_spec, metadata={
+                        **exec_spec.metadata, parking.METADATA: self._restore_parked(process, woken, handle, tx),
+                    })
                 outcome = await self._invoke_executor(process, executor, exec_spec, handle)
         except RequiredContextUnavailable:
             outcome = Outcome(OutcomeStatus.UNAVAILABLE, "required_context_unavailable")
@@ -511,6 +527,8 @@ class Kernel:
             except BudgetExceeded:
                 outcome = Outcome(OutcomeStatus.BUDGET_EXHAUSTED, "wall_budget_exhausted")
             self.usage.record(pid, process.attempt_id, f"{process.attempt_id}:wall", wall_usage)
+            if handle is not None and await self._park(process, outcome, handle, tx):
+                return outcome
             outcome, verified = await self._verify_and_transact(process, executor, outcome, handle, tx)
         except Exception:
             outcome, verified = Outcome(OutcomeStatus.FAILED, "verification_or_commit_error"), False
@@ -539,7 +557,118 @@ class Kernel:
             except (OSError, WorkspaceError):
                 self._emit(process, "workspace.cleanup_failed", {"attempt_id": process.attempt_id})
             self.budgets.release(pid)
+            self._drop_checkpoint(pid)
         return outcome
+
+    def _drop_checkpoint(self, process_id: str) -> None:
+        if self.checkpoints is not None:
+            with contextlib.suppress(OSError):
+                self.checkpoints.drop(process_id)
+
+    async def _park(self, process: Process, outcome: Outcome, handle: WorkspaceHandle, tx: WorkspaceTransaction | None) -> bool:
+        """Suspend work whose subscription pools are used up. Its workspace is kept; its sandbox is not."""
+        pid = process.process_id
+        if self.checkpoints is None or pid not in self.parkable:
+            return False
+        park = parking.requested(outcome, process.attempt_id, time.time())
+        if park is None:
+            return False
+        try:
+            self.checkpoints.save(pid, WorkspaceBundle.capture(self.workspaces, handle))
+            park.workspace = True
+        except (OSError, ValueError):
+            pass  # too large to keep: it starts afresh at the reset, which still loses less than failing
+        async with self.locks[pid]:
+            if process.state is not State.RUNNING:
+                self.checkpoints.drop(pid)
+                return False
+            if tx is not None:
+                park.baseline = tx.baseline.snapshot_id
+                self.events.append(tx.rollback())
+            self._emit(process, "process.quota_parked", park.payload())
+            self.parked[pid] = park
+            self._move(process, State.SUSPENDED)
+        if self.generations is not None and pid in self.generation:
+            with contextlib.suppress(StoreConflict):
+                self.generations.settle(pid, self.generation[pid])
+        try:
+            self.workspaces.cleanup(handle)
+        except (OSError, WorkspaceError):
+            self._emit(process, "workspace.cleanup_failed", {"attempt_id": process.attempt_id})
+        return True
+
+    def _restore_parked(
+        self, process: Process, park: parking.Park, handle: WorkspaceHandle, tx: WorkspaceTransaction | None
+    ) -> dict[str, Any]:
+        """Put the parked workspace back, unless the canonical one has moved on since: then the work starts afresh."""
+        pid, reason = process.process_id, "restored"
+        if not park.workspace or self.checkpoints is None:
+            reason = "not_kept"
+        elif (None if tx is None else tx.baseline.snapshot_id) != park.baseline:
+            reason = "stale_baseline"
+        else:
+            try:
+                bundle = self.checkpoints.load(pid)
+            except (OSError, ValueError):
+                reason = "unreadable"
+            else:
+                bundle.restore(self.workspaces, handle)
+        self._emit(process, "process.quota_checkpoint", {"attempt_id": process.attempt_id, "workspace": reason})
+        return {"resume": reason == "restored", "override": park.mode}
+
+    async def unpark(self, process_id: str) -> bool:
+        """Give a parked process a new attempt that continues where it stopped. False if it is no longer parked."""
+        process = self.processes[process_id]
+        async with self.locks[process_id]:
+            park = self.parked.pop(process_id, None)
+            if park is None or process.state is not State.SUSPENDED:
+                return False
+            process.new_attempt(parked=True)
+            self._persist(process, Event(process_id, "process.quota_resumed", {
+                **park.payload(), "previous_attempt_id": park.attempt_id, "attempt_id": process.attempt_id, "mode": park.mode,
+            }, parent_id=process.parent_id))
+            self._new_attempt_state(process_id)
+            self.unparked[process_id] = park
+            return True
+
+    def wake(self, process_id: str, mode: str) -> ControlResult:
+        """The operator does not wait for the reset: spend the interactive reserve, or use the local model."""
+        process, park = self.processes[process_id], self.parked.get(process_id)
+        if mode not in parking.MODES:
+            raise ValueError("unknown quota override")
+        if park is None:
+            ctrl = ControlResult(True, False, "invalid_process_state")
+        else:
+            park.mode = mode
+            park.woken.set()
+            ctrl = ControlResult(True, True, "quota_resuming")
+        self._record_control(process, "quota_resume", ctrl)
+        return ctrl
+
+    def _new_attempt_state(self, process_id: str) -> None:
+        """Per-attempt state from the attempt before must not leak into the new one."""
+        self.tasks.pop(process_id, None)
+        for table in (self.verification, self.assignments, self.results, self.handles, self.invocations):
+            table.pop(process_id, None)
+        self.started[process_id] = asyncio.Event()
+
+    def _recover_parked(self) -> None:
+        for pid, process in self.processes.items():
+            if process.state in TERMINAL:
+                continue
+            last = next((ev for ev in reversed(self.events) if ev.process_id == pid
+                         and ev.type in ("process.quota_parked", "process.quota_resumed", "executor.invoked")), None)
+            if last is None or last.type == "executor.invoked" or last.payload["attempt_id"] != process.attempt_id:
+                continue
+            park = parking.Park.from_payload(last.payload)
+            if last.type == "process.quota_resumed":
+                park.mode = last.payload["mode"]
+                if process.state is State.PENDING:  # it had not been dispatched again yet
+                    self.unparked[pid] = park
+                continue
+            if process.state is State.RUNNING:  # the host ended between the two records
+                self._move(process, State.SUSPENDED)
+            self.parked[pid] = park
 
     async def join(self, parent_id: str, child_ids: list[str]) -> tuple[ChildOutcome, ...]:
         if len(set(child_ids)) != len(child_ids):
@@ -569,7 +698,9 @@ class Kernel:
                 self._record_control(process, signal.value, ctrl)
                 return ctrl
             needed = State.SUSPENDED if signal is ProcessSignal.RESUME else State.RUNNING
-            if process.state is not needed:
+            if process_id in self.parked:
+                ctrl = ControlResult(True, False, parking.REASON)
+            elif process.state is not needed:
                 ctrl = ControlResult(True, False, "invalid_process_state")
             else:
                 reacquired = False
@@ -612,10 +743,15 @@ class Kernel:
         async with self.locks[process_id]:
             if process.state in TERMINAL:
                 ctrl = ControlResult(True, False, "already_terminal")
-            elif process.state is State.PENDING:
+            elif process.state is State.PENDING or process_id in self.parked:
+                park = self.parked.pop(process_id, None)
+                self.unparked.pop(process_id, None)
                 self.results[process_id] = Outcome(OutcomeStatus.CANCELLED, "cancelled")
                 self._move(process, State.CANCELLED)
                 self.budgets.release(process_id)
+                self._drop_checkpoint(process_id)
+                if park is not None:
+                    park.woken.set()
                 ctrl = ControlResult(True, True, "cancelled")
             else:
                 ctrl = await self.executors[exec_name].cancel(process.attempt_id)
@@ -774,7 +910,7 @@ class Kernel:
                 outcome.retryable or outcome.reason in policy.retryable_reasons
             ):
                 raise RetryError("outcome_not_retryable")
-            attempt_count = len({entry.attempt_id for entry in process.history})
+            attempt_count = process.counted_attempts
             if attempt_count >= policy.max_attempts:
                 raise RetryError("retry_exhausted")
             blocker = _replay_blocker(self._durable_events(), _subtree_process_ids(self.processes, process_id))
@@ -799,11 +935,7 @@ class Kernel:
                     parent_id=process.parent_id,
                 ),
             )
-            self.tasks.pop(process_id, None)
-            # Per-attempt state from the failed attempt must not leak into the new one.
-            for table in (self.verification, self.assignments, self.results, self.handles, self.invocations):
-                table.pop(process_id, None)
-            self.started[process_id] = asyncio.Event()
+            self._new_attempt_state(process_id)
             if start:
                 self.start(process_id)
             return process.attempt_id
@@ -929,6 +1061,7 @@ class Kernel:
         for ev in list(self.events):
             self._replay_journal_event(ev)
 
+        self._recover_parked()
         self._recover_commits()
         pending, abandoned = staged_transactions(self.events)
         self.abandoned_transactions = abandoned
@@ -946,6 +1079,7 @@ class Kernel:
         interrupted = [
             proc for proc in self.processes.values()
             if proc.state in (State.RUNNING, State.SUSPENDED) and proc.spec.executor in executors
+            and proc.process_id not in self.parked
         ]
         for proc in interrupted:
             pid = proc.process_id

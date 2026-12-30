@@ -744,6 +744,42 @@ groups:
         brief: True when a Phylax workspace canary tripped during this span.
         examples: [false, true]
 
+      - id: aristoteles.quota.pool_id
+        type: string
+        requirement_level: opt_in
+        brief: Subscription pool that served the turn.
+        examples: ["claude_max", "ultra_gemini", "ultra_partner", "local_llama"]
+
+      - id: aristoteles.quota.model_id
+        type: string
+        requirement_level: opt_in
+        brief: Model of the pool that served the turn.
+        examples: ["opus", "sonnet", "gemini-4-neon-high"]
+
+      - id: aristoteles.quota.remaining_5h_pct
+        type: double
+        requirement_level: opt_in
+        brief: Percent left of the pool's 5-hour window when the turn was routed.
+        examples: [72.0]
+
+      - id: aristoteles.quota.remaining_weekly_pct
+        type: double
+        requirement_level: opt_in
+        brief: Percent left of the pool's weekly window when the turn was routed.
+        examples: [89.0]
+
+      - id: aristoteles.quota.spillover_triggered
+        type: boolean
+        requirement_level: opt_in
+        brief: True when the first pool of the waterfall was passed over.
+        examples: [false, true]
+
+      - id: aristoteles.quota.parked_until_epoch_sec
+        type: int
+        requirement_level: opt_in
+        brief: When parked work wakes; absent on a turn that ran.
+        examples: [1798618200]
+
   - id: registry.aristoteles.forbidden
     type: attribute_group
     brief: Plaintext content attributes forbidden globally by OBS-INV-01 (Zero-Content-by-Default).

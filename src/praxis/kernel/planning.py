@@ -159,7 +159,10 @@ class PlanMaterializer:
         states = {nid: self.kernel.processes[nid].state for nid in graph.nodes}
         started: list[str] = []
         for nid in graph.topological():
-            if nid in self.kernel.tasks or nid in self.launched or states[nid] is not State.PENDING:
+            if nid in self.kernel.tasks or nid in self.launched or states[nid] is not State.PENDING and nid not in self.kernel.parked:
+                continue
+            if nid in self.kernel.parked:
+                self._launch(process_id, nid)  # it had started before the host did: it waits for its reset, then goes on
                 continue
             verdict = graph.resolve(nid, states)
             go = self.admits(process_id, nid, states) if verdict.state == "runnable" else None
@@ -167,14 +170,17 @@ class PlanMaterializer:
                 await self.kernel.cancel(nid)
                 states[nid] = self.kernel.processes[nid].state
             elif go:
-                launched = self.start(nid)
-                self.launched[nid] = launched
-                launched.add_done_callback(self._done_cb(process_id, nid))
+                self._launch(process_id, nid)
                 started.append(nid)
             elif verdict.state == "failed":
                 await self.kernel.cancel(nid)
                 states[nid] = self.kernel.processes[nid].state
         return started
+
+    def _launch(self, process_id: str, nid: str) -> None:
+        launched = self.start(nid)
+        self.launched[nid] = launched
+        launched.add_done_callback(self._done_cb(process_id, nid))
 
     def _done_cb(self, pid: str, nid: str) -> Any:
         def done(_task: Any) -> None:

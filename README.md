@@ -146,6 +146,20 @@ The three agent adapters need `isolated_worker=True`. This flag is an assertion
 by the host that something else confines the worker. The flag does not make a
 sandbox. See [executors and isolation](docs/execution/executors-and-isolation.md).
 
+## Subscription quota
+
+`praxis.quota` decides which subscription serves the next turn of an agent. A worker that holds the logins, such as the
+harness of Techne, reads the policy from a TOML file. See
+[the example](examples/praxis-subscription-router.toml).
+
+- **Reserve:** the last 20% of each 5-hour and weekly window stay for the operator. Work moves to the next pool of its waterfall.
+- **Custody:** only the enclave `internal_eng` may use a cloud pool. For the others the router raises
+  `CUSTODY_EGRESS_DENIED` or takes a local model, before a program starts. A policy file cannot change that.
+- **Parking:** without a pool, the worker returns `quota_parked`. The kernel keeps the workspace, suspends the process and
+  starts it again when the first window has been reset. The wait is not a failed attempt, and it survives a restart of the host.
+- **Operator:** `GET /v1/quota` shows what the workers have reported and which processes wait. The control operation `quota_resume` with
+  `mode` `floor` spends the reserve; `local` runs on the local model.
+
 ## Serving and consuming the control plane
 
 Host the ASGI application. By default it denies anonymous access.

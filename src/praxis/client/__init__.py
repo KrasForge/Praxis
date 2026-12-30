@@ -138,11 +138,12 @@ class Client:
         self,
         process_id: str,
         attempt_id: str,
-        operation: Literal["suspend", "resume", "signal", "cancel", "retry"],
+        operation: Literal["suspend", "resume", "signal", "cancel", "retry", "quota_resume"],
         *,
         signal: str | None = None,
         policy: Literal["self", "tree"] = "self",
         retry: dict[str, Any] | None = None,
+        mode: Literal["floor", "local"] | None = None,
     ) -> ControlReceipt:
         payload = {
             "attempt_id": attempt_id,
@@ -150,6 +151,7 @@ class Client:
             "signal": signal,
             "policy": policy,
             "retry": {} if retry is None else retry,
+            **({} if mode is None else {"mode": mode}),
         }
         return await self._call(
             "POST",

@@ -39,7 +39,7 @@ def _deserialize_history(raw_entries: Any) -> list[LifecycleEntry]:
             if att_id == prev.attempt_id:
                 transition(prev.state, st)
             else:
-                if prev.state not in (State.FAILED, State.CANCELLED) or st is not State.PENDING:
+                if prev.state not in (State.FAILED, State.CANCELLED, State.SUSPENDED) or st is not State.PENDING:
                     raise ValueError("invalid retry boundary")
                 if att_id in seen_attempts:
                     raise ValueError("attempt identity reused")
@@ -81,8 +81,15 @@ class Process:
         transition(self.state, target)
         self.history.append(LifecycleEntry(target, now(), self.attempt_id))
 
-    def new_attempt(self) -> None:
-        if self.state not in (State.FAILED, State.CANCELLED):
+    @property
+    def counted_attempts(self) -> int:
+        """Attempts that count against a retry limit: one that was parked for quota did not fail."""
+        resumed = sum(a.state is State.SUSPENDED and a.attempt_id != b.attempt_id for a, b in zip(self.history, self.history[1:]))
+        return len({entry.attempt_id for entry in self.history}) - resumed
+
+    def new_attempt(self, *, parked: bool = False) -> None:
+        """A retry after a failure or, with ``parked``, the continuation of work that waited for quota."""
+        if self.state not in ((State.SUSPENDED,) if parked else (State.FAILED, State.CANCELLED)):
             raise ValueError("retry requires terminal failure")
         self.attempt_id = fresh_uuid()
         self.history.append(LifecycleEntry(State.PENDING, now(), self.attempt_id))

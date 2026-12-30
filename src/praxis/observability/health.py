@@ -36,6 +36,8 @@ class RuntimeHealth:
             return "effect_uncertain"
         if proc.state in TERMINAL:
             return None
+        if process_id in self.kernel.parked:
+            return "quota_parked"
         if proc.state is State.SUSPENDED:
             return "suspended"
         events = (
@@ -85,7 +87,7 @@ class RuntimeHealth:
         states = [e["status"] for e in executors.values()] + [w["status"] for w in workers.values()]
         if not executors and not any(w["status"] != "unavailable" for w in workers.values()):
             status = "unavailable"
-        elif "unavailable" in states or blocked or pressure:
+        elif "unavailable" in states or any(b["reason"] != "quota_parked" for b in blocked) or pressure:
             status = "degraded"
         elif queue["status"] == "saturated" or (states and all(s == "saturated" for s in states)):
             status = "saturated"

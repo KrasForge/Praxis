@@ -86,6 +86,7 @@ ROUTE_WORDS = frozenset({
     "metrics", "v1", "health", "worker", "processes", "tree", "events", "control", "approvals", "interventions",
     "publication", "plan", "materialize", "effects", "apply", "reconcile", "pending", "decision",
     "compensate", "graphs", "gates", "workflows", "runs", "triggers", "enabled", "fire", "hooks", "receipt", "receipt-key",
+    "quota",
 })
 QUIET_PATHS = frozenset({"/metrics", "/v1/health", "/v1/worker"})
 PUBLICATION_STATUS = {"accepted": 200, "duplicate": 200, "rejected": 409, "unavailable": 503}

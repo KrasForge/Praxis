@@ -288,6 +288,7 @@ class ControlPlane:
             "verification": None if report is None else json.loads(json.dumps(asdict(report))),
             "effects": _latest_effects(history),
             "usage": self.kernel.usage.total(process_id),
+            "quota": None if (park := self.kernel.parked.get(process_id)) is None else park.view(),
             "blocking_reason": self.health.blocking_reason(process_id),
             "last_event": None if not history else json.loads(history[-1].to_json()),
             "recovery": next((ev.payload for ev in reversed(history) if ev.type == "process.recovery"), None),
@@ -380,7 +381,18 @@ class ControlPlane:
             attempt = await self.kernel.retry(process_id, retry_policy, start=False)
             self.start_process(process_id)
             return {"supported": True, "applied": True, "attempt_id": attempt}
+        if operation == "quota_resume":
+            return asdict(self.kernel.wake(process_id, data.get("mode", "")))
         raise APIError(422, "unknown_control_operation")
+
+    def quota_status(self, actor: str | None) -> dict[str, Any]:
+        """What is left of the subscription pools, and which of the caller's processes wait for one."""
+        status = None if self.health.workers is None else self.health.workers.quota_status()
+        parked = [
+            {"process_id": pid, "attempt_id": park.attempt_id, **park.view()}
+            for pid, park in self.kernel.parked.items() if self.may_read(actor, pid)
+        ]
+        return {**(status or {"pools": []}), "available": status is not None, "parked": parked}
 
     async def control(self, process_id: str, data: dict[str, Any]) -> dict[str, Any]:
         self.inspect(process_id)
