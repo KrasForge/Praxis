@@ -29,7 +29,7 @@ def _classify(method: str, segs: list[str]) -> tuple[str, str | None]:
         return "submit", pid
     if segs[:2] in (["v1", "workflows"], ["v1", "triggers"]):
         return ("workflows" if method == "GET" else "submit"), pid
-    if segs in (["v1", "events"], ["v1", "receipt-key"]):
+    if segs in (["v1", "events"], ["v1", "receipt-key"], ["v1", "quota"]):
         return segs[1], pid
     if segs[:2] == ["v1", "effects"]:
         return "approvals", pid
@@ -44,7 +44,7 @@ def _stream_params(scope: dict[str, Any], headers: dict[bytes, bytes]) -> tuple[
 _MAX_REASON = 1000
 # Closed request schemas: an unknown field is an error, never silently ignored.
 _ROUTE_FIELDS: dict[str, frozenset[str]] = {
-    "control": frozenset({"operation", "attempt_id", "signal", "policy", "retry", "reason"}),
+    "control": frozenset({"operation", "attempt_id", "signal", "policy", "retry", "mode", "reason"}),
     "approvals": frozenset({"effect_id", "version", "approved", "attempt_id", "actor", "reason"}),
     "interventions": frozenset({"kind", "content", "actor", "reason", "attempt_id"}),
     "materialize": frozenset({"reason"}),
@@ -235,6 +235,8 @@ class Application:
                 return 200, self.service.gates(actor.identity)
             case ("POST", ["v1", "graphs", graph_id, "gates", node]):
                 return 200, await self.service.decide_gate(graph_id, node, data, actor.identity)
+            case ("GET", ["v1", "quota"]):
+                return 200, self.service.quota_status(actor.identity)
             case ("GET", ["v1", "receipt-key"]):
                 return 200, self.service.receipt_key()
             case ("GET", ["v1", "processes", pid, "receipt"]):

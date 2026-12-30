@@ -1,0 +1,48 @@
+# Which subscription pool serves which work. Read by the worker that holds the logins
+# (Techne's [quota] section); on Oikos it is /etc/oikos/praxis-subscription-router.toml.
+
+[governor]
+billing_mode = "subscription_only"         # API keys never reach the programs
+interactive_headroom_floor_pct = 20        # the last 20% of every window stay for the operator
+soft_spillover_threshold_pct = 30          # below this, prefer a sibling pool
+probe_cache_ttl_sec = 60
+park_on_all_pools_at_floor = true          # wait for the reset instead of failing
+wake_margin_sec = 30
+allowed_cloud_enclaves = ["internal_eng"]  # a TLP:RED enclave is refused here, whatever this says
+# default_enclave = "internal_eng"         # without it, work that names no enclave gets no cloud pool
+
+[pools.claude_max]
+adapter = "claude_cli"
+binary = "/run/current-system/sw/bin/claude"
+cred_dir = "/var/lib/oikos/credentials/claude"
+window_5h_turn_budget_est = 220            # used only when `/usage` gives no figure; learns from limits
+weekly_opus_share_cap_pct = 65
+models = { deep = "opus", fast = "sonnet" }
+
+[pools.ultra_gemini]
+adapter = "agy_cli"
+binary = "/run/current-system/sw/bin/agy"
+cred_dir = "/var/lib/oikos/credentials/agy"
+usage_group_key = "gemini"
+models = { deep = "gemini-4-neon-high", balanced = "gemini-4-carbon-high", fast = "gemini-helium-high" }
+
+[pools.ultra_partner]
+adapter = "agy_cli"
+binary = "/run/current-system/sw/bin/agy"
+cred_dir = "/var/lib/oikos/credentials/agy"
+usage_group_key = "3p"
+models = { deep = "claude-opus-5-5-high", fast = "claude-sonnet-5-5-high" }
+
+[pools.local_llama]
+adapter = "local_openai_socket"
+unix_socket = "/run/oikos/solvers/llama.sock"
+requires_heavy_flock = true
+allowed_enclaves = ["personal_vault", "internal_eng", "engagement_airgap", "pdk_nda_airgap"]
+
+[waterfalls]
+swe_plan_spec      = ["claude_max:deep", "ultra_gemini:deep", "ultra_partner:deep"]
+swe_implement      = ["ultra_gemini:fast", "claude_max:fast", "ultra_gemini:balanced", "ultra_partner:fast"]
+swe_repair_compile = ["ultra_gemini:fast", "claude_max:fast"]
+basanos_p4_lane_a  = ["claude_max:deep", "ultra_partner:deep"]
+basanos_p4_lane_b  = ["ultra_gemini:deep", "claude_max:fast"]
+red_airgap_any     = ["local_llama:local"]

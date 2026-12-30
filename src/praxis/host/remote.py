@@ -7,6 +7,7 @@ import json
 import logging
 from pathlib import Path
 import re
+import time
 import tomllib
 from typing import Any
 from urllib.parse import urlsplit
@@ -25,6 +26,7 @@ from praxis.kernel.events import Event
 from praxis.kernel.lifecycle import TERMINAL, State
 from praxis.kernel.runtime import Kernel
 from praxis.observability.redaction import RedactionPolicy
+from praxis.quota.parking import Checkpoints
 from praxis.remote.asgi import WorkerApplication
 from praxis.remote.heartbeat import Heartbeats, RegistryRPC, WorkerCapabilities
 from praxis.remote.egress import DispatchedEgress
@@ -42,6 +44,7 @@ DIGEST = re.compile(r"[0-9a-f]{64}")
 ENV = re.compile(r"[A-Z_][A-Z0-9_]*")
 QUEUE_POLL_SECONDS = 0.25
 LEASE_POLL_SECONDS = 1.0
+PARK_POLL_SECONDS = 60.0  # a suspended or corrected clock is noticed within this
 logger = logging.getLogger("praxis.host")
 WORKER_KINDS = frozenset({"fake", "local", "career"})
 
@@ -181,7 +184,10 @@ class RemoteRuntime:
         return len(self.tasks.keys() - self.waiting.keys())
 
     async def resume(self) -> None:
-        """Queue again what was waiting when the host stopped: nothing was dispatched for it yet."""
+        """Queue again what was waiting when the host stopped: nothing was dispatched for it yet.
+
+        Work that is parked for quota waits on for its reset.
+        """
         if self.leases is not None:
             self.leases.recover()
         kernel, queued = self.scheduler.kernel, dict[str, None]()
@@ -190,9 +196,9 @@ class RemoteRuntime:
                 queued[ev.process_id] = None
             elif ev.type in ("scheduler.placed", "scheduler.blocked"):
                 queued.pop(ev.process_id, None)
-        for pid in queued:
+        for pid in (*queued, *kernel.parked, *kernel.unparked):
             proc = kernel.processes.get(pid)
-            if proc is not None and proc.state is State.PENDING and proc.spec.executor in self.config.executors and pid not in self.tasks:
+            if proc is not None and (proc.state is State.PENDING or pid in kernel.parked) and proc.spec.executor in self.config.executors and pid not in self.tasks:
                 self.start(pid, proc.spec.executor)
 
     async def wait_for_worker(self, process_id: str, policy: WorkerPlacementPolicy) -> None:
@@ -248,6 +254,28 @@ class RemoteRuntime:
             del self.tasks[process_id]
 
     async def run(self, process_id: str, executor: str) -> Outcome:
+        """Run a process to its end. Between two attempts it may wait for a subscription window."""
+        kernel = self.scheduler.kernel
+        kernel.parkable.add(process_id)
+        try:
+            while True:
+                if process_id in kernel.parked and not await self._wait_for_quota(process_id):
+                    return kernel.results.get(process_id, Outcome(OutcomeStatus.CANCELLED, "cancelled"))
+                outcome = await self._run_attempt(process_id, executor)
+                if process_id not in kernel.parked:
+                    return outcome
+        finally:
+            kernel.parkable.discard(process_id)
+
+    async def _wait_for_quota(self, process_id: str) -> bool:
+        kernel = self.scheduler.kernel
+        park = kernel.parked[process_id]
+        while not park.woken.is_set() and (left := park.wake_at - time.time()) > 0:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(park.woken.wait(), min(left, PARK_POLL_SECONDS))
+        return await kernel.unpark(process_id)
+
+    async def _run_attempt(self, process_id: str, executor: str) -> Outcome:
         kernel = self.scheduler.kernel
         proc = kernel.processes[process_id]
         if proc.state in TERMINAL:
@@ -313,6 +341,7 @@ def build_remote(
         ctx = _client_ssl(entry.ca_file, entry.client_certfile, entry.client_keyfile) if entry.url.startswith("https://") else None
         return HTTPTransport(entry.url, headers={"Authorization": "Bearer " + dispatch}, timeout=30, max_bytes=16 * 1024 * 1024, ssl_context=ctx)
 
+    kernel.checkpoints = Checkpoints(kernel.workspaces.root.parent / "quota")
     scheduler = DistributedScheduler(kernel, WorkerPlacement(heartbeats), transport)
     leases = None
     if config.leased_executors:

@@ -321,7 +321,8 @@ class GraphService(PlanMaterializer):
             known = self.holds.get(pid, {})
             if view["readiness"] == "runnable" and "held" in known:
                 view["readiness"] = "held"
-            return {**view, **({"hold": known} if known else {})}
+            park = self.kernel.parked.get(pid)
+            return {**view, **({"hold": known} if known else {}), **({"quota": park.view()} if park else {})}
 
         return {
             "graph_id": graph_id, "owner": owner,

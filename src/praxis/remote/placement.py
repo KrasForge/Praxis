@@ -172,7 +172,7 @@ class DistributedScheduler:
                 self.kernel.executors.pop(name, None)
                 if self.assignments.get(process_id) is placement:
                     del self.assignments[process_id]
-        if "verdict" in caps.features and placement.attempt_id in executor.results:
+        if "verdict" in caps.features and process_id not in self.kernel.parked and placement.attempt_id in executor.results:
             approved = self.kernel.processes[process_id].state is State.COMPLETED
             # For the worker's own statistics: a lost verdict changes nothing here.
             with contextlib.suppress(Exception):
