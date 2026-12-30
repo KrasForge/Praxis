@@ -29,6 +29,7 @@ from praxis.observability.redaction import RedactionPolicy
 from praxis.quota.parking import Checkpoints
 from praxis.remote.asgi import WorkerApplication
 from praxis.remote.heartbeat import Heartbeats, RegistryRPC, WorkerCapabilities
+from praxis.remote.delegation import ChildDelegation
 from praxis.remote.egress import DispatchedEgress
 from praxis.remote.lease_worker import LeaseWorker
 from praxis.remote.leases import LEASE_FIELDS, LeaseExecutor, LeaseService
@@ -177,6 +178,7 @@ class RemoteRuntime:
     heavy_lock: HeavyLock | None = None
     tasks: dict[str, asyncio.Task[Any]] = field(default_factory=dict)
     waiting: dict[str, str] = field(default_factory=dict)  # process id -> executor, oldest first
+    children: set[str] = field(default_factory=set)  # asked for by a running process, which waits for them
 
     @property
     def running(self) -> int:
@@ -210,7 +212,9 @@ class RemoteRuntime:
         proc = kernel.processes[process_id]
 
         def ready() -> bool:
-            head = next((pid for pid, name in self.waiting.items() if name == policy.executor), process_id)
+            line = [pid for pid, name in self.waiting.items() if name == policy.executor]
+            # A child first: its parent holds a place until the child is done.
+            head = next((pid for pid in line if pid in self.children), process_id if process_id in self.children else next(iter(line), process_id))
             return head == process_id and placement.placeable(policy)
 
         if self.config.queue_seconds <= 0 or ready():
@@ -249,6 +253,14 @@ class RemoteRuntime:
         task.add_done_callback(lambda done: self._forget(process_id, done))
         return task
 
+    async def run_child(self, process_id: str) -> Outcome:
+        self.children.add(process_id)
+        try:
+            outcome: Outcome = await self.start(process_id, self.scheduler.kernel.processes[process_id].spec.executor)
+            return outcome
+        finally:
+            self.children.discard(process_id)
+
     def _forget(self, process_id: str, task: "asyncio.Task[Any]") -> None:
         if self.tasks.get(process_id) is task:
             del self.tasks[process_id]
@@ -284,7 +296,8 @@ class RemoteRuntime:
         try:
             await self.wait_for_worker(process_id, policy)
             override = trigger_heavy_override(proc.spec.metadata)
-            use_heavy = self.heavy_lock is not None and (
+            # The parent of a child holds the heavy slot already, and would wait for itself.
+            use_heavy = self.heavy_lock is not None and process_id not in self.children and (
                 override is True or (override is None and self.heavy_lock.matches(executor))
             )
             if use_heavy:
@@ -349,7 +362,11 @@ def build_remote(
         for name in config.leased_executors:
             kernel.executors[name] = LeaseExecutor(name, leases)
     rpc = RegistryRPC(heartbeats, leases, LEASE_FIELDS)
-    return RemoteRuntime(config, registry, heartbeats, scheduler, WorkerApplication(rpc), leases, heavy_lock)
+    runtime = RemoteRuntime(config, registry, heartbeats, scheduler, WorkerApplication(rpc), leases, heavy_lock)
+    scheduler.request_handler = ChildDelegation(
+        scheduler, lambda child_id: WorkerPlacementPolicy(kernel.processes[child_id].spec.executor), run=runtime.run_child,
+    ).handle
+    return runtime
 
 
 @dataclass(frozen=True)

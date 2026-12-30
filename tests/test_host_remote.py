@@ -15,6 +15,7 @@ from praxis.host.remote import HostWorker, RemoteConfigError, parse_worker_confi
 from praxis.transport.http import TransportError
 
 from test_host_effects import MODULO, call
+from test_remote_delegation import Delegating
 
 REGISTRATION = "r" * 48
 DISPATCH = "d" * 48
@@ -269,5 +270,65 @@ def test_the_endpoint_survives_the_cache_counters_techne_reports(tmp_path):
             assert "praxis_dispatch_queue_pending" in metrics
         await until(lambda: host.remote.waiting)
         await host.kernel.cancel(body["process_id"])
+        host.close()
+    asyncio.run(go())
+
+
+class Gated(Delegating):
+    """Also holds a run back until the test opens its gate."""
+
+    def __init__(self):
+        super().__init__()
+        self.gates, self.order = {}, []
+
+    async def _run(self, request):
+        name = request.spec.inputs["name"]
+        self.order.append(name)
+        if name in self.gates:
+            await self.gates[name].wait()
+        return await super()._run(request)
+
+
+def test_a_running_process_gets_the_child_it_asks_for_and_the_child_goes_first(tmp_path):
+    async def go():
+        holder = {}
+        lazy = type("Lazy", (), {"request": lambda self, *a: holder["node"].request(*a)})()
+        host = build_host(queue_config(tmp_path, 30), environ={"PRAXIS_DISPATCH_TOKEN": DISPATCH},
+                          remote_transports={"worker-1": lazy})
+        worker = HostWorker(worker_config(tmp_path), {"PRAXIS_WORKER_TOKEN": REGISTRATION},
+                            registry=ASGIJSON(host.app, REGISTRATION))
+        gated = Gated()
+        gated.gates = {"parent": asyncio.Event(), "other": asyncio.Event()}
+        worker.executors = {"remote": gated}
+        await worker.register()
+        holder["node"] = ASGIJSON(worker.app(), DISPATCH)
+        await worker.heartbeat()
+
+        async def submit(name, **inputs):
+            spec = {"objective": name, "executor": "remote", "inputs": {"name": name, **inputs}}
+            status, body = await call(host.app, "POST", "/v1/processes", MODULO, spec, user="alice")
+            assert status == 202, body
+            return body["process_id"]
+
+        parent = await submit("parent", child={"objective": "look at it", "inputs": {"name": "child"}})
+        await submit("other")
+        await until(lambda: len(gated.order) == 2)                 # both places of the worker are taken
+        later = await submit("later")
+        await until(lambda: later in host.remote.waiting)
+        gated.gates["parent"].set()
+        await until(lambda: len(host.remote.waiting) == 2)         # the child waits as well
+        gated.gates["other"].set()
+        outcome = await asyncio.wait_for(host.remote.tasks[parent], 30)
+        reply = json.loads(outcome.stdout)
+        assert (reply["state"], reply["approved"]) == ("completed", True), reply
+        await until(lambda: "later" in gated.order)
+        assert gated.order[2:] == ["child", "later"]
+        assert not host.remote.children
+        status, view = await call(host.app, "GET", f"/v1/processes/{parent}", MODULO, user="alice")
+        assert view["children"] == [reply["child_id"]]
+        status, view = await call(host.app, "GET", f"/v1/processes/{reply['child_id']}", MODULO, user="alice")
+        assert (status, view["state"], view["parent_id"]) == (200, "completed", parent)
+        await asyncio.gather(*host.remote.tasks.values())
+        await worker.stop()
         host.close()
     asyncio.run(go())

@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 import json
 import math
 from typing import Any
@@ -32,11 +32,14 @@ class ChildDelegation:
         *,
         max_depth: int = MAX_DEPTH,
         max_children: int = MAX_CHILDREN,
+        run: Callable[[str], Awaitable[Any]] | None = None,
     ):
+        """``run`` brings a child to its end; without it the scheduler places the child at once or not at all."""
         self.scheduler = scheduler
         self.kernel = scheduler.kernel
         self.policy_for = policy_for
         self.max_depth, self.max_children = max_depth, max_children
+        self.run = run or (lambda child_id: scheduler.run(child_id, policy_for(child_id)))
 
     def _depth(self, process_id: str) -> int:
         depth, seen, cursor = 0, set(), self.kernel.processes[process_id].parent_id
@@ -74,7 +77,7 @@ class ChildDelegation:
         for cap, actions, scope in plan:
             self.kernel.authority.delegate(process_id, child.process_id, cap.capability_id, actions=actions, scope=scope)
         try:
-            await self.scheduler.run(child.process_id, self.policy_for(child.process_id))
+            await self.run(child.process_id)
         except asyncio.CancelledError:
             await self.kernel.cancel(child.process_id, CancellationPolicy.TREE)
             raise
